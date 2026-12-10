@@ -143,8 +143,10 @@ body.locked .top, body.locked #main{display:none}
 </section>
 
 <style>
-.design{display:grid;grid-template-columns:304px minmax(0,1fr) 336px;height:100%;min-height:640px}
-.pal,.est{display:flex;flex-direction:column;min-height:0;background:var(--paper)} .pal{border-right:1px solid var(--line)} .est{border-left:1px solid var(--line)}
+/* 넓은 화면: 부품 | 입면 + 도면 | 견적. 가운데 칸은 입면 아래에 도면이 이어져 쪽이 길어질 수 있고, 양옆 칸은 화면 높이만큼만 차지한 채 붙어 있다 */
+.design{display:grid;grid-template-columns:304px minmax(0,1fr) 336px;grid-template-rows:minmax(max(480px,56vh),1fr) auto;min-height:100%}
+.pal,.est{display:flex;flex-direction:column;min-height:0;background:var(--paper);position:sticky;top:0;align-self:start;height:calc(100vh - 56px);height:calc(100dvh - 56px)} .pal{border-right:1px solid var(--line);grid-column:1;grid-row:1/3} .est{border-left:1px solid var(--line);grid-column:3;grid-row:1/3}
+.stage{grid-column:2;grid-row:1} .draw{grid-column:2;grid-row:2}
 .panel-head{flex:none;padding:14px 16px 10px;display:flex;align-items:center;gap:8px} .panel-head h2{margin-right:auto}
 .tabs{flex:none;display:flex;border-bottom:1px solid var(--line);padding:0 8px} .tabs button{border:0;background:none;padding:10px 8px;font-weight:600;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px} .tabs button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 .scroll{flex:1;min-height:0;overflow:auto;padding:14px 16px 20px}
@@ -175,14 +177,29 @@ body.locked .top, body.locked #main{display:none}
 .hint{position:absolute;left:14px;bottom:10px;font-size:12px;color:var(--mute);background:rgba(255,255,255,.82);padding:2px 8px;border-radius:4px;max-width:calc(100% - 28px)}
 .rpanel{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px} .rpanel>label:not(.check){flex:1 1 170px;max-width:260px} .rpanel>.note{flex-basis:100%} .rpanel .range input{accent-color:#fff} .rpanel .check input{accent-color:#fff} .rpanel .btn{border-color:#fff;background:#fff;color:#000} .rpanel .note{color:#c9c6c0} .rpanel label>span{display:block;color:#c9c6c0;font-size:12px;margin-bottom:2px}
 .stage-bar{display:flex;align-items:center;gap:14px;padding:8px 14px;background:var(--paper);border-top:1px solid var(--line);flex-wrap:wrap;font-size:13px}
-.stage-bar .room{margin-right:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
+.stage-bar .room{margin-right:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* 치수 입력칸: 공간 막대와 입면의 치수 옆에 같은 모양으로 쓴다 */
+.dimin{width:60px;height:28px;border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:0 6px;text-align:right;font-weight:800;font-size:13px} .dimin:hover{border-color:var(--mute)} .dimin:focus{border-color:var(--ink);outline:0} .dimin.bad{border-color:var(--danger);color:var(--danger)}
+.rooms{display:inline-flex;align-items:center;gap:6px;font-weight:800;white-space:nowrap}
+.dims{position:absolute;inset:0;pointer-events:none;overflow:hidden} .dims .dimin{position:absolute;pointer-events:auto;width:58px;height:26px} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
 .cams{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .lines{display:grid} .lines h3{font-size:12px;font-weight:600;color:var(--mute);padding:10px 0 4px;border-bottom:1px solid var(--line)} .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)} .line b{font-weight:600} .line .amt{font-weight:800;text-align:right} .line span{font-size:12px;color:var(--mute);grid-column:1/-1;display:flex;gap:8px;align-items:center}
 .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden} .step button{border:0;background:none;width:24px;height:22px;cursor:pointer;font-weight:800}
 .sumrow{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--soft)}
+/* 도면: 평면도·입면도를 올리면 방(벽)의 사각형을 찾아 공간 치수에 넣는다 */
+.draw{background:var(--paper);border-top:1px solid var(--line);min-width:0;container-type:inline-size}
+.draw-head h2{margin-right:0} .draw-head .seg{margin-right:auto} .seg.sm button{height:28px;padding:0 12px;font-size:13px} .seg button i{font-style:normal;display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--led);margin-left:6px;vertical-align:2px}
+.dempty{padding:0 16px 16px;color:var(--mute);font-size:13px;max-width:70ch}
+.dgrid{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;padding:0 16px 16px;align-items:start}
+.dview{position:relative;justify-self:center;max-width:100%;background:var(--mist);border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair;line-height:0} .dview canvas{position:absolute;display:block;max-width:none} .dview svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.dview .hd{cursor:move} .dview .ew{cursor:ew-resize} .dview .ns{cursor:ns-resize}
+.dside{display:grid;gap:12px;align-content:start;font-size:13px;min-width:0} .dside h3{font-size:12px;font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
+.dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+@container (max-width:620px){.dgrid{grid-template-columns:minmax(0,1fr)}}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:28px;font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-@media (max-width:1239px){.design{grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(420px,58%) minmax(0,1fr);height:100%;min-height:900px}.stage{grid-column:1;grid-row:1}.pal{grid-column:2;grid-row:1/3;border-right:0;border-left:1px solid var(--line)}.est{grid-column:1;grid-row:2;border-left:0;border-top:1px solid var(--line)}}
-@media (max-width:759px){.design{display:flex;flex-direction:column;height:auto;min-height:0}.stage{order:-1;flex:none;height:68vh;min-height:420px}.pal,.est{border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.now{width:150px}.now canvas{height:86px}.ctx{max-width:calc(100% - 176px)}}
+/* 중간 폭: 왼쪽에 입면 → 도면 → 견적이 차례로 쌓이고, 부품 칸은 오른쪽에 붙어 있다 */
+@media (max-width:1239px){.design{grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(max(420px,56vh),1fr) auto auto}.stage{grid-column:1;grid-row:1}.draw{grid-column:1;grid-row:2}.pal{grid-column:2;grid-row:1/4;border-right:0;border-left:1px solid var(--line)}.est{grid-column:1;grid-row:3;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.est .scroll{flex:none;overflow:visible}}
+@media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;height:68vh;min-height:420px}.pal,.est{position:static;height:auto;border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.now{width:150px}.now canvas{height:86px}.ctx{max-width:calc(100% - 176px)}}
 </style>
 <section id="v-design" class="view design" hidden>
   <aside class="pal" aria-label="부품">
@@ -202,6 +219,7 @@ body.locked .top, body.locked #main{display:none}
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
       <div id="elev" class="elev" hidden></div>
+      <div id="dims" class="dims" hidden></div>
       <div id="glMsg" class="gl-msg" hidden></div>
       <div class="ctx" id="ctx" hidden></div>
       <div class="now" id="now">
@@ -219,7 +237,7 @@ body.locked .top, body.locked #main{display:none}
       </div>
     </div>
     <div class="stage-bar">
-      <div class="room"><b id="roomSum"></b><span class="walls" id="walls" aria-label="벽 색상"></span></div>
+      <div class="room"><span class="rooms" id="roomEdit"><b>공간</b><input class="dimin" id="rmW" type="text" inputmode="numeric" autocomplete="off" aria-label="공간 가로 폭 mm"><span>×</span><input class="dimin" id="rmD" type="text" inputmode="numeric" autocomplete="off" aria-label="공간 깊이 mm"><span>×</span><input class="dimin" id="rmH" type="text" inputmode="numeric" autocomplete="off" aria-label="공간 천장 높이 mm"><span>mm</span></span><span class="walls" id="walls" aria-label="벽 색상"></span></div>
       <span class="note" id="tip2d" hidden>부품을 누르면 선택되고, 끌면 위치가 바뀝니다. 빈 칸을 누르면 칸이 선택됩니다.</span>
       <div class="cams" id="camBar">
         <button type="button" class="btn sm quiet" data-cam="home">기본</button><button type="button" class="btn sm quiet" data-cam="front">정면</button><button type="button" class="btn sm quiet" data-cam="left">좌측</button><button type="button" class="btn sm quiet" data-cam="right">우측</button><button type="button" class="btn sm quiet" data-cam="inside">실내 시점</button>
@@ -227,6 +245,15 @@ body.locked .top, body.locked #main{display:none}
       </div>
     </div>
   </div>
+
+  <section class="draw" id="dwgSec" aria-label="도면">
+    <div class="panel-head draw-head">
+      <h2>도면</h2>
+      <div class="seg sm" id="dwgTabs" aria-label="도면 종류"><button type="button" data-dk="plan">평면도</button><button type="button" data-dk="elev">입면도</button></div>
+      <label class="btn sm" id="dwgUp" for="dwgFile">도면 첨부</label><input type="file" id="dwgFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div id="dwgBody"></div>
+  </section>
 
   <aside class="est" aria-label="견적">
     <div class="panel-head"><h2>견적</h2><span class="tag" id="sampleTag" hidden>샘플 단가</span><span class="note">자동 계산</span></div>

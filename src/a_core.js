@@ -398,7 +398,7 @@ const Store = {
     S.projects = Object.keys(m).map(k => m[k]); this.emit('projects');
   },
   async deleteProject(p){
-    const ids = [].concat(p.photos || [], p.room && p.room.plan ? [p.room.plan] : [], (p.parts || []).map(x => x.woodTex).filter(Boolean));
+    const ids = [].concat(p.photos || [], p.room && p.room.plan ? [p.room.plan] : [], (p.parts || []).map(x => x.woodTex).filter(Boolean), [p.room && p.room.face, p.draw && p.draw.plan && p.draw.plan.img, p.draw && p.draw.elev && p.draw.elev.img].filter(Boolean));
     if(this.mode === 'account'){
       await this.mine().doc(p.id).delete();
       ids.forEach(id => { this.imgs().doc(id).delete().catch(() => {}); });
@@ -408,11 +408,12 @@ const Store = {
     const im = LS.get('klant.images.v1', {}); ids.forEach(id => { delete im[id]; }); LS.set('klant.images.v1', im);
     S.projects = Object.keys(m).map(k => m[k]); this.emit('projects');
   },
-  async putImage(dataUrl){
-    const id = rid('i'); IMG.set(id, dataUrl);
+  async putImage(dataUrl){ const id = rid('i'); await this.keepImage(id, dataUrl); return id; },
+  /* 번호를 미리 정해 둔 이미지를 올린다(도면에서 만든 그림은 프로젝트를 저장할 때 올린다) */
+  async keepImage(id, dataUrl){
+    IMG.set(id, dataUrl);
     if(this.mode === 'account') await this.imgs().doc(id).set({kind: 'image', dataUrl, at: Date.now()});
     else { const im = LS.get('klant.images.v1', {}); im[id] = dataUrl; if(!LS.set('klant.images.v1', im)) throw {code: 'quota_exceeded'}; }
-    return id;
   },
   async getImage(id){
     if(!id) return null;

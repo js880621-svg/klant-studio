@@ -151,7 +151,7 @@ function renderProjects(){
 }
 
 /* ───────── 설계 ───────── */
-function renderDesign(){ if(!S.cur) return; renderTop(); renderPal(); renderCtx(); renderEst(); renderStage(); renderBar(); }
+function renderDesign(){ if(!S.cur) return; renderTop(); renderPal(); renderCtx(); renderEst(); renderStage(); renderBar(); renderDraw(); }
 function changed(o){
   S.dirty = true; if(V.ok) V.rebuild();
   renderTop(); renderCtx(); renderEst(); if(!(o && o.keepPal)) renderPal(); if(S.stage === 'elev') renderElev(); drawNow();
@@ -176,7 +176,7 @@ function renderTop(){
 }
 function renderStage(){
   const st = S.stage, elev = st === 'elev', kit = catOf(S.cur) === 'kitchen';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
   const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
   if(elev) renderElev();
@@ -192,9 +192,57 @@ function applyStage(m){
   if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
 }
 function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev') requestAnimationFrame(() => V.fit()); }
+/* ───────── 치수 입력칸: 치는 동안 바로 반영한다 ─────────
+   범위를 벗어난 값은 반영하지 않고, 칸을 떠날 때 마지막으로 반영된 값으로 되돌린다. 위·아래 화살표는 10mm(Shift는 100mm)씩 바꾼다 */
+const ROOMDIM = {w: {lo: 600, hi: 8000, label: '가로 폭'}, d: {lo: 600, hi: 6000, label: '깊이'}, h: {lo: 1800, hi: 3500, label: '천장 높이'}};
+function dimShow(el, v){ el._v = v; if(document.activeElement !== el){ el.value = v == null ? '' : fmt(v); el.classList.remove('bad'); } }
+function dimWire(el, get){
+  let t = 0, touched = false;
+  const read = () => { const d = el.value.replace(/[^0-9]/g, ''); return d ? Number(d) : NaN; };
+  const run = commit => {
+    clearTimeout(t); const m = get(); if(!m || !S.cur) return;
+    const v = read(), ok = v >= m.lo && v <= m.hi; let done = true;
+    if(ok && v !== el._v){ done = m.apply(v) !== false; if(done){ el._v = v; touched = true; } }
+    el.classList.toggle('bad', !(ok && done) && !isNaN(v));
+    if(commit){
+      if(!ok && !isNaN(v) && v !== el._v) toast(m.label + ' 값은 ' + fmt(m.lo) + '~' + fmt(m.hi) + 'mm 사이로 입력하세요.');
+      el.value = el._v == null ? '' : fmt(el._v); el.classList.remove('bad');
+      if(touched){ touched = false; if(m.done) m.done(); }
+    }
+  };
+  el.addEventListener('focus', () => { el.value = el._v == null ? '' : String(el._v); el.select(); });
+  el.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => run(false), 180); });
+  el.addEventListener('blur', () => run(true));
+  el.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); el.blur(); }
+    else if(e.key === 'Escape'){ e.stopPropagation(); el.value = el._v == null ? '' : String(el._v); el.blur(); }   /* 값만 되돌리고, 고른 부품은 그대로 둔다 */
+    else if(e.key === 'ArrowUp' || e.key === 'ArrowDown'){
+      const m = get(); if(!m) return; e.preventDefault();
+      const cur = read(), step = (e.shiftKey ? 100 : 10) * (e.key === 'ArrowUp' ? 1 : -1);
+      el.value = String(clamp((isNaN(cur) ? num(el._v, m.lo) : cur) + step, m.lo, m.hi)); run(false);
+    }
+  });
+}
+/* 공간 치수를 바꾼다(여러 개를 한 번에): 입면·3D·견적이 따라 바뀐다 */
+function setRoom(o){
+  const p = S.cur, rm = p.room; let any = false;
+  Object.keys(o).forEach(k => { if(rm[k] !== o[k]){ rm[k] = o[k]; any = true; } });
+  if(!any) return false;
+  p.parts.forEach(x => { if(x.type === 'post') x.h = Math.min(x.h, rm.h); });
+  S.dirty = true; if(V.ok){ V.buildRoom(); V.rebuild(); }
+  renderTop(); renderCtx(); renderEst(); renderBar(); if(S.stage === 'elev') renderElev(); drawNow();
+  return true;
+}
+function setRoomDim(k, v){ const o = {}; o[k] = v; setRoom(o); }
+function roomSettled(){
+  const p = S.cur; if(!p) return;
+  if(V.ok) V.setCam('home');
+  if(p.parts.some(x => (x.type === 'post' ? x.x : x.x + x.w) > p.room.w)) toast('바뀐 공간 폭을 넘는 부품이 있습니다. 위치를 확인하세요.');
+}
+const roomDim = k => ({lo: ROOMDIM[k].lo, hi: ROOMDIM[k].hi, label: ROOMDIM[k].label, apply: v => setRoomDim(k, v), done: roomSettled});
 function renderBar(){
   const p = S.cur, rm = p.room, flat = S.stage === 'elev';
-  $('#roomSum').textContent = '공간 ' + fmt(rm.w) + ' × ' + fmt(rm.d) + ' × ' + fmt(rm.h) + ' mm';
+  dimShow($('#rmW'), rm.w); dimShow($('#rmD'), rm.d); dimShow($('#rmH'), rm.h);
   const w = $('#walls'); w.textContent = ''; w.hidden = flat; w.append(h('span', {class: 'note', text: '벽 색상'}));
   Object.keys(WALLS).forEach(k => w.append(h('button', {type: 'button', title: WALLS[k][0], 'aria-label': '벽 색상 ' + WALLS[k][0], 'aria-pressed': p.wall === k ? 'true' : 'false', style: 'background:' + WALLS[k][1], onclick: () => { p.wall = k; S.dirty = true; if(V.ok){ V.buildRoom(); V.need = true; } renderBar(); }})));
   const shots = $('#camShots'); shots.textContent = '';
@@ -497,14 +545,20 @@ function elevUp(){
 }
 /* 입면 */
 function renderElev(){
-  const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, H = rm.h, padX = Math.max(340, W * .1), padT = 240, padB = 560, fs = Math.max(56, Math.round(W / 46));
+  const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, H = rm.h, padT = 240, padB = 560, fs = Math.max(56, Math.round(W / 46));
+  /* 세로 치수 옆 입력칸이 잘리지 않게, 무대가 좁으면 양옆 여백을 넓힌다 */
+  let padX = Math.max(340, W * .1); const hw = host.clientWidth - 16;
+  if(hw > 160) padX = Math.min(Math.max(padX, (36 * W + 192 * hw) / (hw - 72)), Math.max(padX, W));
+  const marks = [];
   host.textContent = '';
   const root = svg('svg', {viewBox: [-padX, -padT, W + padX * 2, H + padT + padB].join(' '), role: 'img', 'aria-label': '정면 입면도, 단위 mm', preserveAspectRatio: 'xMidYMid meet'});
   const Y = y => H - y;
   const T = (x, y, s, o) => { o = o || {}; return svg('text', {x, y, 'font-size': o.size || fs, 'text-anchor': o.anchor || 'middle', fill: o.fill || '#000', 'font-weight': o.bold ? 800 : 400}, s); };
   const ln = (x1, y1, x2, y2, st, sw) => svg('line', {x1, y1, x2, y2, stroke: st || '#000', 'stroke-width': sw || 2});
   root.append(svg('rect', {x: 0, y: 0, width: W, height: H, fill: '#fff', stroke: '#000', 'stroke-width': 5}));
-  if(num(rm.base) > 0) root.append(svg('rect', {x: 0, y: Y(rm.base), width: W, height: rm.base, fill: '#f4f3f1', stroke: '#c9c6c0', 'stroke-width': 2}));
+  const face = dwgFaceUrl(p);   /* 올린 입면도를 벽 크기에 맞춰 밑그림으로 깐다 */
+  if(face){ const im = svg('image', {x: 0, y: 0, width: W, height: H, preserveAspectRatio: 'none', opacity: .5, style: 'pointer-events:none'}); im.setAttribute('href', face); root.append(im); }
+  if(num(rm.base) > 0) root.append(svg('rect', {x: 0, y: Y(rm.base), width: W, height: rm.base, fill: '#f4f3f1', 'fill-opacity': face ? .45 : 1, stroke: '#c9c6c0', 'stroke-width': 2}));
   const bs = bays(p), ps = posts(p);
   bs.forEach(b => {
     const r = svg('rect', {x: b.x0, y: Y(b.top), width: b.x1 - b.x0, height: b.top, fill: '#e9a23b', 'fill-opacity': (!S.sel && S.bay === b.i) ? .16 : 0, style: 'cursor:pointer'});
@@ -536,14 +590,39 @@ function renderElev(){
     if(x.id === S.sel) g.append(svg('rect', {x: bb[0] - 14, y: bb[1] - 14, width: bb[2] + 28, height: bb[3] + 28, fill: 'none', stroke: '#e9a23b', 'stroke-width': 9, 'stroke-dasharray': '26 14'}));
     root.append(g);
   });
-  const dimH = (x0, x1, y, s, size) => root.append(ln(x0, y, x1, y), ln(x0, y - 24, x0, y + 24), ln(x1, y - 24, x1, y + 24), T((x0 + x1) / 2, y - 20, s, {size: size || fs, bold: true}));
-  const dimV = (x, y0, y1, s) => { const t = T(x - 22, Y((y0 + y1) / 2), s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + Y((y0 + y1) / 2) + ')'); root.append(ln(x, Y(y0), x, Y(y1)), ln(x - 24, Y(y0), x + 24, Y(y0)), ln(x - 24, Y(y1), x + 24, Y(y1)), t); };
-  dimH(0, W, -120, fmt(W)); dimV(-170, 0, H, fmt(H));
-  bs.forEach(b => dimH(b.x, b.x + b.w, H + 130, fmt(b.w), fs * .9));
-  if(ps.length){ dimV(W + 200, 0, Math.max.apply(null, ps.map(q => q.h)), '포스트 ' + fmt(Math.max.apply(null, ps.map(q => q.h)))); if(ps[0].x > POST.w) dimH(0, ps[0].x - POST.w / 2, H + 130 + fs * 2.6, fmt(ps[0].x - POST.w / 2), fs * .8); }
+  const dimH = (x0, x1, y, s, size) => { const t = T((x0 + x1) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(x0, y, x1, y), ln(x0, y - 24, x0, y + 24), ln(x1, y - 24, x1, y + 24), t); return t; };
+  const dimV = (x, y0, y1, s) => { const t = T(x - 22, Y((y0 + y1) / 2), s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + Y((y0 + y1) / 2) + ')'); root.append(ln(x, Y(y0), x, Y(y1)), ln(x - 24, Y(y0), x + 24, Y(y0)), ln(x - 24, Y(y1), x + 24, Y(y1)), t); return t; };
+  /* 치수 글자 옆에 입력칸을 붙인다(가로 치수는 오른쪽, 세로 치수는 아래). 값을 치면 바로 반영된다 */
+  marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, -120, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'h', kind: 'v', el: dimV(-170, 0, H, fmt(H)), v: H}, roomDim('h')));
+  bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, H + 130, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+  if(ps.length){
+    const top = Math.max.apply(null, ps.map(q => q.h));
+    marks.push({id: 'post', kind: 'v', el: dimV(W + 200, 0, top, '포스트 ' + fmt(top)), v: top, lo: 600, hi: rm.h, label: '포스트 높이', apply: v => { ps.forEach(q => { q.h = v; }); changed(); }});
+    if(ps[0].x > POST.w) dimH(0, ps[0].x - POST.w / 2, H + 130 + fs * 2.6, fmt(ps[0].x - POST.w / 2), fs * .8);
+  }
   const e = estimate(p);
   root.append(T(0, H + padB - 60, '정면 입면 · 단위 mm · 조명 12V (1M : 10W) · 조명 합계 ' + (Math.round(e.ledLen / 10) / 100) + 'm, ' + (Math.round(e.ledW * 10) / 10) + 'W', {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
+  placeDims(marks, root);
+}
+/* 입면 위의 치수 입력칸: 그림은 매번 새로 그리지만 입력칸은 그대로 두어, 치는 도중에 초점을 잃지 않는다 */
+const DIMIN = new Map();
+function placeDims(marks, root){
+  const box = $('#dims'), o = box.getBoundingClientRect(), keep = new Set(), w = 58, hh = 26;
+  if(!o.width) return;   /* 화면에 보이지 않을 때는 자리를 잡을 수 없다 */
+  marks.forEach(m => {
+    keep.add(m.id);
+    let el = DIMIN.get(m.id);
+    if(!el){ el = h('input', {class: 'dimin', type: 'text', inputmode: 'numeric', autocomplete: 'off'}); dimWire(el, () => el._m); DIMIN.set(m.id, el); box.append(el); }
+    el._m = m; el.setAttribute('aria-label', m.label + ' mm'); dimShow(el, m.v);
+    const r = m.el.getBoundingClientRect(); let x, y;
+    if(m.swap){ m.el.setAttribute('visibility', 'hidden'); x = r.left + r.width / 2 - w / 2; y = r.top + r.height / 2 - hh / 2; }   /* 칸 폭은 칸마다 나란히 있어, 글자 자리에 입력칸만 둔다 */
+    else if(m.kind === 'h'){ x = r.right + 6; y = r.top + r.height / 2 - hh / 2; }
+    else { x = r.left + r.width / 2 - w / 2; y = r.bottom + 6; }
+    el.style.left = Math.round(clamp(x - o.left, 2, o.width - w - 2)) + 'px'; el.style.top = Math.round(clamp(y - o.top, 2, o.height - hh - 2)) + 'px';
+  });
+  DIMIN.forEach((el, id) => { if(!keep.has(id)){ if(document.activeElement === el) el.blur(); el.remove(); DIMIN.delete(id); } });
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
@@ -611,7 +690,8 @@ async function saveCurrent(){
   try{
     p.cat = catOf(p); p.updatedAt = Date.now(); p.total = estimate(p).total; p.count = p.parts.length;
     if(V.ok){ try{ p.thumb = V.snap(640, 400, {cam: 'front', mode: 'render', q: .72}); }catch(e){} }
-    await Store.saveProject(p); S.dirty = false; S.pSel = p.id; S.pcat = p.cat; S.seg = p.seg; toast('프로젝트를 저장했습니다.');
+    await dwgFlush(p);   /* 도면에서 만든 그림을 먼저 올린다 */
+    await Store.saveProject(p); dwgSaved(p); S.dirty = false; S.pSel = p.id; S.pcat = p.cat; S.seg = p.seg; toast('프로젝트를 저장했습니다.');
   }catch(e){ toast(saveError(e)); }
   saving = false; btn.disabled = false; btn.textContent = '프로젝트 저장';
 }
@@ -869,6 +949,9 @@ function wire(){
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); S.dirty = true; renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
+  dwgInit();
+  dimWire($('#rmW'), () => roomDim('w')); dimWire($('#rmD'), () => roomDim('d')); dimWire($('#rmH'), () => roomDim('h'));
+  if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && S.stage === 'elev') renderElev(); }); }).observe($('#elev')); }
   $('#btnSave').addEventListener('click', saveCurrent);
   $('#btnCsv').addEventListener('click', saveCsv); $('#btnCopy').addEventListener('click', copyEst); $('#btnPng').addEventListener('click', savePng);
   $('#kelvin').addEventListener('input', e => { S.cur.render.kelvin = num(e.target.value, 3000); $('#kVal').textContent = S.cur.render.kelvin + 'K'; S.dirty = true; V.applyLight(); });
