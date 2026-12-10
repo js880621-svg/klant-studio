@@ -4,7 +4,9 @@
    도면 원본은 어디에도 올리지 않는다. 프로젝트에는 줄인 그림과 사각형, 축척만 남고, 그것도 '프로젝트 저장'을 눌러야 저장된다. */
 const DKIND = {plan: {name: '평면도', what: '평면', a: '가로', b: '깊이', kb: 'd'}, elev: {name: '입면도', what: '입면', a: '가로', b: '높이', kb: 'h'}};
 const DWALL = [['top', '위'], ['bottom', '아래'], ['left', '왼쪽'], ['right', '오른쪽']];
-const DRAW = {tab: 'plan', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0}, pend: new Set(), trash: [], ocr: 0, ui: null, todo: false};
+const DSLOT = ['elev', 'elev2', 'elev3', 'elev4'];   /* 입면도 자리(최대 4장). 평면도 자리는 'plan' 하나다 */
+function dk(key){ return DKIND[key === 'plan' ? 'plan' : 'elev']; }
+const DRAW = {tab: 'plan', es: 'elev', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0, elev2: 0, elev3: 0, elev4: 0}, pend: new Set(), trash: [], ocr: 0, ui: null, todo: false};
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 const DPEN = 7;   /* 이 굵기(px) 이하는 펜으로 그은 선, 그보다 굵으면 채워 그린 벽으로 본다 */
 function dwgData(kind, make){
@@ -13,7 +15,7 @@ function dwgData(kind, make){
   if(!p.draw[kind] && make) p.draw[kind] = {wall: 'top', under: true};
   return p.draw[kind] || null;
 }
-function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.todo = false; DRAW.job.plan++; DRAW.job.elev++; }
+function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.todo = false; DRAW.es = 'elev'; Object.keys(DRAW.job).forEach(k => DRAW.job[k]++); }
 
 /* ── 1. 그림에서 긴 가로선·세로선 찾기 ── */
 /* 한 줄씩 훑어 이어진 점(3점까지 끊겨도 잇는다)을 찾고, 위아래로 겹치는 것끼리 묶어 '굵기가 있는 선'으로 만든다 */
@@ -232,12 +234,14 @@ function dwgNice(mm, kind, i){
 function dwgDims(kind){ const D = dwgData(kind), n = dwgSides(kind); return n && D.mmw ? [dwgNice(n[0] * D.mmw, kind, 0), dwgNice(n[1] * D.mmw, kind, 1)] : null; }
 /* 도면에서 잰 값이 넣을 수 있는 범위인지 본다(공간은 바꾸지 않는다) */
 function dwgCheck(kind){
-  const K = DKIND[kind], D = dwgData(kind), dm = dwgDims(kind); if(!D) return;
+  const K = dk(kind), D = dwgData(kind), dm = dwgDims(kind); if(!D) return;
   const ra = ROOMDIM.w, rb = ROOMDIM[K.kb];
   D.over = !dm ? '' : (dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : ''));
 }
 /* 정면으로 쓰는 입면도 자리 */
-function eFront(p){ return 'elev'; }
+function eFront(p){ const d = p && p.draw; if(!d) return 'elev'; if(d.front && d[d.front] && d[d.front].rect) return d.front; return DSLOT.find(k => d[k] && d[k].rect) || 'elev'; }
+/* 지금 도면 칸에서 보고 있는 자리 */
+function dwgCur(){ return DRAW.tab === 'elev' ? DRAW.es : DRAW.tab; }
 /* 실행을 누르면 공간에 넣을 값: 벽체 > 평면도(가로·깊이) > 정면 입면도(높이, 평면도가 없으면 가로도) */
 function dwgWant(){
   const p = S.cur, o = {any: false, over: '', src: []}; if(!p) return o;
@@ -304,7 +308,7 @@ function dwgCrop(kind){
   S.dirty = true;
 }
 function dwgFaceUrl(p){
-  const D = p.draw && p.draw.elev, id = p.room && p.room.face; if(!D || !id || D.under === false) return '';
+  const D = p.draw && p.draw[eFront(p)], id = p.room && p.room.face; if(!D || !id || D.under === false) return '';
   if(IMG.has(id)) return safeImg(IMG.get(id));
   if(DRAW.faceWait !== id){ DRAW.faceWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
   return '';
@@ -316,7 +320,7 @@ function dwgPlanUrl(p){
   if(DRAW.planWait !== id){ DRAW.planWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
   return '';
 }
-function dwgImages(p){ return [p.room && p.room.face].concat(['plan', 'elev'].map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean); }
+function dwgImages(p){ return [p.room && p.room.face].concat(['plan'].concat(DSLOT).map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean); }
 async function dwgFlush(p){
   const ids = dwgImages(p).concat(p.room && p.room.plan ? [p.room.plan] : []);
   for(const id of ids){ if(DRAW.pend.has(id) && IMG.has(id)){ await Store.keepImage(id, IMG.get(id)); DRAW.pend.delete(id); } }
@@ -324,9 +328,9 @@ async function dwgFlush(p){
 function dwgSaved(p){ const live = new Set(dwgImages(p).concat([p.room.plan])); DRAW.trash.splice(0).forEach(id => { if(!live.has(id)){ DRAW.pend.delete(id); Store.dropImage(id); } }); }
 
 /* ── 6. 올리기 ── */
-function dwgBusy(kind, text){ DRAW.busy[kind] = text || ''; const u = DRAW.ui; if(u && u.kind === kind) dwgNote(); else if(DRAW.tab === kind && S.cur && inWork()) renderDraw(); }
+function dwgBusy(kind, text){ DRAW.busy[kind] = text || ''; const u = DRAW.ui; if(u && u.kind === kind) dwgNote(); else if(dwgCur() === kind && S.cur && inWork()) renderDraw(); }
 async function dwgAttach(file){
-  const kind = DRAW.tab, p = S.cur; if(!p || !file) return;
+  const kind = dwgCur(), p = S.cur; if(!p || !file) return;
   const pdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name), pic = /^image\/(png|jpeg|webp)$/.test(file.type);
   if(!pdf && !pic){ toast('PDF나 이미지(JPG, PNG) 도면을 올려 주세요.'); return; }
   if(file.size > 60 * 1048576){ toast('60MB를 넘는 파일은 올릴 수 없습니다.'); return; }
@@ -414,14 +418,21 @@ function dwgRemove(kind){
   if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} }
   delete DRAW.mem[kind]; DRAW.job[kind]++; DRAW.busy[kind] = '';
   dwgKeep('', D.img);
-  if(kind === 'plan'){ p.room.plan = dwgKeep('', p.room.plan); if(V.ok){ V.buildRoom(); V.need = true; } } else p.room.face = dwgKeep('', p.room.face);
-  delete p.draw[kind]; S.dirty = true; renderDraw(); if(S.stage === 'elev') renderElev();
-  toast(DKIND[kind].name + '를 뺐습니다. 공간 치수는 그대로 둡니다.');
+  const front = kind !== 'plan' && eFront(p) === kind;
+  if(kind === 'plan'){ p.room.plan = dwgKeep('', p.room.plan); if(V.ok){ V.buildRoom(); V.need = true; } } else if(front) p.room.face = dwgKeep('', p.room.face);
+  delete p.draw[kind];
+  if(kind !== 'plan'){   /* 정면 입면도를 빼면 남은 첫 장이 정면이 된다(밑그림은 실행할 때 다시 깐다) */
+    if(p.draw.front === kind) delete p.draw.front;
+    if(front && DSLOT.some(k => p.draw[k] && p.draw[k].rect)) DRAW.todo = true;
+    if(DRAW.es === kind) DRAW.es = eFront(p);
+  }
+  S.dirty = true; renderDraw(); if(S.stage === 'elev') renderElev();
+  toast(dk(kind).name + '를 뺐습니다. 공간 치수는 그대로 둡니다.');
 }
 
 /* ── 7. 화면 ── */
 function dwgDimSpec(kind, i){
-  const K = DKIND[kind], R = i ? ROOMDIM[K.kb] : ROOMDIM.w;
+  const K = dk(kind), R = i ? ROOMDIM[K.kb] : ROOMDIM.w;
   return {lo: R.lo, hi: R.hi, label: K.name + ' ' + (i ? K.b : K.a), apply: v => {
     const D = dwgData(kind), n = dwgSides(kind); if(!D || !n || !(n[i] > 0)) return false;
     D.mmw = v / n[i]; D.how = 'user'; D.fix = i; D.n = 0; S.dirty = true; dwgSettle(kind); dwgPaint();
@@ -429,7 +440,7 @@ function dwgDimSpec(kind, i){
 }
 function dwgNote(){
   const u = DRAW.ui; if(!u) return;
-  const D = dwgData(u.kind), K = DKIND[u.kind], m = DRAW.mem[u.kind], busy = DRAW.busy[u.kind]; if(!D) return;
+  const D = dwgData(u.kind), K = dk(u.kind), m = DRAW.mem[u.kind], busy = DRAW.busy[u.kind]; if(!D) return;
   const one = D.n === 1 ? ' 치수가 하나뿐이니 값을 확인해 주세요.' : '';
   u.note.textContent = busy ? busy
     : D.how === 'text' ? '축척: 도면 속 치수 글자 ' + D.n + '개로 맞췄습니다.' + one
@@ -456,13 +467,19 @@ function dwgPaint(){
 }
 function renderDraw(){
   const p = S.cur, body = $('#dwgBody'); if(!p || !body) return;
-  if(DRAW.own !== p){ dwgForget(); DRAW.own = p; }
-  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk, on = k === 'wall' ? !!p.walls : !!(p.draw && p.draw[k] && p.draw[k].rect); b.textContent = k === 'wall' ? '벽체' : DKIND[k].name; if(on) b.append(h('i', {title: '첨부됨'})); press(b, k === DRAW.tab); });
+  if(DRAW.own !== p){ dwgForget(); DRAW.own = p; DRAW.es = eFront(p); }
+  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk, on = k === 'wall' ? !!p.walls : (k === 'elev' ? DSLOT : [k]).some(q => p.draw && p.draw[q] && p.draw[q].rect); b.textContent = k === 'wall' ? '벽체' : DKIND[k].name; if(on) b.append(h('i', {title: '첨부됨'})); press(b, k === DRAW.tab); });
   $('#dwgFile').accept = DRAW.tab === 'wall' ? '.json,application/json' : 'application/pdf,image/png,image/jpeg,image/webp';
   if(DRAW.tab === 'wall'){ body.textContent = ''; DRAW.ui = null; dwgRunBtn(); renderWall(body); return; }
-  const kind = DRAW.tab, K = DKIND[kind], D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
+  const kind = dwgCur(), K = dk(kind), D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
   $('#dwgUp').textContent = K.name + (D && D.rect ? ' 바꾸기' : ' 첨부');
   body.textContent = ''; DRAW.ui = null; dwgRunBtn();
+  if(kind !== 'plan'){   /* 입면도는 여러 장: 이름표로 고르고, 한 장을 정면으로 쓴다 */
+    const has = k => !!(p.draw && p.draw[k] && p.draw[k].rect), used = DSLOT.filter(k => has(k) || DRAW.busy[k] || k === kind), fr = eFront(p), any = DSLOT.some(has), free = DSLOT.find(k => used.indexOf(k) < 0);
+    const bar = h('div', {class: 'eslots chips', role: 'group', 'aria-label': '입면도 목록'}, used.map(k => chip('입면도 ' + (DSLOT.indexOf(k) + 1) + (any && k === fr ? ' · 정면' : ''), k === kind, () => { DRAW.es = k; renderDraw(); })));
+    if(free && has(kind)) bar.append(h('button', {type: 'button', class: 'btn sm quiet', text: '입면도 추가', onclick: () => { DRAW.es = free; renderDraw(); $('#dwgFile').click(); }}));
+    body.append(bar);
+  }
   if(!D || !D.rect){
     body.append(h('p', {class: 'dempty', text: busy || (kind === 'plan' ? '평면도 PDF를 올리면 방의 벽선을 찾아 가로 × 깊이를 읽습니다. 실행을 누르면 공간 치수에 넣고 3D 바닥에 도면을 깝니다.' : '입면도 PDF를 올리면 벽의 가로 × 높이를 읽습니다. 실행을 누르면 공간 치수에 넣고 2D 화면 뒤에 밑그림으로 깝니다.')}));
     return;
@@ -487,7 +504,8 @@ function renderDraw(){
     h('div', {class: 'file'}, h('b', {text: D.name || K.name, title: D.name || ''}), pager),
     h('div', null, h('h3', {text: '인식한 ' + K.what}), h('div', {class: 'big'}, h('span', {text: K.a}), ia, h('span', {text: '×'}), h('span', {text: K.b}), ib, h('span', {text: 'mm'})), note, warn),
     kind === 'plan' ? h('div', null, h('h3', {text: '설치 벽 (2D 화면에서 정면으로 보는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '설치 벽'}, DWALL.map(w => chip(w[1], (D.wall || 'top') === w[0], () => { D.wall = w[0]; S.dirty = true; dwgSettle(kind); renderDraw(); }))))
-      : h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '2D 화면에 밑그림으로 깔기'),
+      : (kind === eFront(p) ? h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '2D 화면에 밑그림으로 깔기')
+        : h('div', null, h('button', {type: 'button', class: 'btn sm', text: '정면으로 쓰기', onclick: () => { p.draw.front = kind; p.room.face = dwgKeep('', p.room.face); S.dirty = true; DRAW.todo = true; renderDraw(); if(S.stage === 'elev') renderElev(); }}), h('p', {class: 'note', text: '정면으로 쓰는 입면도만 2D 화면 밑에 깔리고 높이 인식에 쓰입니다.'}))),
     kind === 'plan' ? h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '평면 화면에 밑그림으로 깔기') : null,
     h('p', {class: 'note', text: '방 안쪽을 누르면 그 방에 맞추고, 사각형 변을 끌면 벽선에 달라붙습니다.'}),
     h('div', {class: 'file'}, D.found ? h('button', {type: 'button', class: 'btn sm quiet', text: m.full ? '잡힌 곳 크게 보기' : '전체 도면 보기', onclick: () => { m.full = !m.full; dwgZoom(kind); renderDraw(); }}) : null,

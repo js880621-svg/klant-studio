@@ -398,7 +398,7 @@ const Store = {
     S.projects = Object.keys(m).map(k => m[k]); this.emit('projects');
   },
   async deleteProject(p){
-    const ids = [].concat(p.photos || [], p.room && p.room.plan ? [p.room.plan] : [], (p.parts || []).map(x => x.woodTex).filter(Boolean), [p.room && p.room.face, p.draw && p.draw.plan && p.draw.plan.img, p.draw && p.draw.elev && p.draw.elev.img].filter(Boolean));
+    const ids = [].concat(p.photos || [], p.room && p.room.plan ? [p.room.plan] : [], (p.parts || []).map(x => x.woodTex).filter(Boolean), [p.room && p.room.face].concat(['plan', 'elev', 'elev2', 'elev3', 'elev4'].map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean));
     if(this.mode === 'account'){
       await this.mine().doc(p.id).delete();
       ids.forEach(id => { this.imgs().doc(id).delete().catch(() => {}); });
