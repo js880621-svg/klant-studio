@@ -1,6 +1,6 @@
 
 /* ───────── 3D ───────── */
-const V = {ok: false, mode: 'design', spots: [], discs: [], leds: [], selObjs: [], need: true};
+const V = {ok: false, mode: 'design', spots: [], discs: [], leds: [], selObjs: [], need: true, modelCache: new Map(), maxLiveLeds: 8, dragState: null};
 let PV = {ok: false};
 const LOOK = {hemiD: 1.0, keyD: .62, expD: 1.12, hemiR: .05, expR: .95, spot: 1.75, led: 380, fill: .07, room: .16, envR: .3};
 function col(hex){ return new THREE.Color(hex).convertSRGBToLinear(); }
@@ -16,23 +16,24 @@ function makeCtx(r){
   return {r, env, mats: new Map(), tex: new Map()};
 }
 function M(ctx, key, make){ let m = ctx.mats.get(key); if(!m){ m = make(); ctx.mats.set(key, m); } return m; }
+function textureRandom(seed){ let value = seed >>> 0; return () => { value = (Math.imul(value, 1664525) + 1013904223) >>> 0; return value / 4294967296; }; }
 function grainTex(ctx){
-  if(ctx.grain) return ctx.grain;
+  if(ctx.grain) return ctx.grain; const random = textureRandom(20261211);
   const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 128);
-  for(let i = 0; i < 90; i++){ const y = Math.random() * 128; g.strokeStyle = 'rgba(60,40,20,' + (0.02 + Math.random() * 0.05) + ')'; g.lineWidth = 0.5 + Math.random() * 1.2; g.beginPath(); g.moveTo(0, y); for(let x = 64; x <= 512; x += 64) g.lineTo(x, y + (Math.random() - .5) * 5); g.stroke(); }
+  for(let i = 0; i < 90; i++){ const y = random() * 128; g.strokeStyle = 'rgba(60,40,20,' + (0.02 + random() * 0.05) + ')'; g.lineWidth = 0.5 + random() * 1.2; g.beginPath(); g.moveTo(0, y); for(let x = 64; x <= 512; x += 64) g.lineTo(x, y + (random() - .5) * 5); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; ctx.grain = t; return t;
 }
 function floorTex(ctx){
-  if(ctx.floor) return ctx.floor;
+  if(ctx.floor) return ctx.floor; const random = textureRandom(1401);
   const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d'), rows = 8, ph = 1024 / rows;
   for(let r = 0; r < rows; r++){
-    let x = -Math.random() * 300;
+    let x = -random() * 300;
     while(x < 1024){
-      const len = 300 + Math.random() * 320;
-      g.fillStyle = 'rgb(' + Math.round(198 + Math.random() * 14) + ',' + Math.round(180 + Math.random() * 12) + ',' + Math.round(152 + Math.random() * 12) + ')'; g.fillRect(x, r * ph, len, ph);
+      const len = 300 + random() * 320;
+      g.fillStyle = 'rgb(' + Math.round(198 + random() * 14) + ',' + Math.round(180 + random() * 12) + ',' + Math.round(152 + random() * 12) + ')'; g.fillRect(x, r * ph, len, ph);
       g.strokeStyle = 'rgba(70,50,30,.22)'; g.lineWidth = 1.5; g.strokeRect(x + .5, r * ph + .5, len, ph);
-      for(let i = 0; i < 14; i++){ const yy = r * ph + Math.random() * ph; g.strokeStyle = 'rgba(90,60,30,' + (0.03 + Math.random() * 0.06) + ')'; g.lineWidth = .6 + Math.random(); g.beginPath(); g.moveTo(x, yy); g.lineTo(x + len, yy + (Math.random() - .5) * 6); g.stroke(); }
+      for(let i = 0; i < 14; i++){ const yy = r * ph + random() * ph; g.strokeStyle = 'rgba(90,60,30,' + (0.03 + random() * 0.06) + ')'; g.lineWidth = .6 + random(); g.beginPath(); g.moveTo(x, yy); g.lineTo(x + len, yy + (random() - .5) * 6); g.stroke(); }
       x += len;
     }
   }
@@ -41,10 +42,12 @@ function floorTex(ctx){
 const mMetal = (ctx, hex) => M(ctx, 'm' + hex, () => new THREE.MeshStandardMaterial({color: col(hex), metalness: .82, roughness: .36}));
 const mDark = ctx => M(ctx, 'dark', () => new THREE.MeshStandardMaterial({color: col('#1b1b1b'), metalness: .6, roughness: .5}));
 const mLed = ctx => M(ctx, 'led', () => new THREE.MeshBasicMaterial({color: kelvin(3000), toneMapped: false}));
-function mWood(ctx, hex, texId){
-  return M(ctx, 'w' + hex + '|' + (texId || ''), () => {
+function mWood(ctx, hex, texId, part){
+  const scale = part && part.woodTexScale, tw = scale && num(scale.w), th = scale && num(scale.h);
+  const rw = tw > 0 && part ? Math.max(.001, part.w / tw) : 1, rh = th > 0 && part ? Math.max(.001, part.d / th) : 1;
+  return M(ctx, 'w' + hex + '|' + (texId || '') + '|' + rw + '|' + rh, () => {
     const m = new THREE.MeshStandardMaterial({color: col(hex), metalness: 0, roughness: .6, envMapIntensity: .5, map: grainTex(ctx)});
-    if(texId) Store.getImage(texId).then(u => { if(!u) return; new THREE.TextureLoader().load(u, t => { t.encoding = THREE.sRGBEncoding; m.map = t; m.color = new THREE.Color(1, 1, 1); m.needsUpdate = true; V.need = true; if(PV.ok && PV.last) drawPV(PV.last); }); });
+    if(texId) Store.getImage(texId).then(u => { if(!u) return; new THREE.TextureLoader().load(u, t => { t.encoding = THREE.sRGBEncoding; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rw, rh); t.anisotropy = Math.min(8, ctx.r.capabilities.getMaxAnisotropy()); m.map = t; m.color = new THREE.Color(1, 1, 1); m.needsUpdate = true; V.need = true; if(PV.ok && PV.last) drawPV(PV.last); }); });
     return m;
   });
 }
@@ -55,7 +58,101 @@ function mGlass(ctx, p){
 function box(w, hh, d, m, x, y, z){
   const me = new THREE.Mesh(new THREE.BoxGeometry(w * MM, hh * MM, d * MM), m); me.position.set(x * MM, y * MM, z * MM); me.castShadow = true; me.receiveShadow = true; return me;
 }
+/* GLB geometry is separate from production dimensions and prices. Embedded resources only. */
+let glbLoaderReady = null;
+function modelData(part){
+  /* Explicit null records the absence of an asset when the part was placed. */
+  if(Object.prototype.hasOwnProperty.call(part, 'model')) return part.model;
+  const it = (S.catalog || []).find(x => part.catalogId ? x.id === part.catalogId : (part.code && x.code === part.code && x.key === keyOf(part)));
+  return it && it.model || (part.modelRef || it && it.modelRef ? {ref: part.modelRef || it.modelRef} : null);
+}
+function checkedGlb(buffer){
+  if(!(buffer instanceof ArrayBuffer) || buffer.byteLength < 20 || buffer.byteLength > 5 * 1024 * 1024) throw new Error('GLB 파일은 5MB 이하로 등록하세요.');
+  const d = new DataView(buffer);
+  if(d.getUint32(0, true) !== 0x46546c67 || d.getUint32(4, true) !== 2 || d.getUint32(8, true) !== buffer.byteLength) throw new Error('glTF 2.0 GLB 파일만 지원합니다. 3DS 원본은 GLB로 변환해 등록하세요.');
+  const jsonLen = d.getUint32(12, true);
+  if(d.getUint32(16, true) !== 0x4e4f534a || jsonLen > buffer.byteLength - 20) throw new Error('GLB 정보가 손상되었습니다.');
+  let json; try{ json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLen)).replace(/\0+$/, '').trim()); }catch(e){ throw new Error('GLB 정보를 읽을 수 없습니다.'); }
+  if((json.buffers || []).concat(json.images || []).some(x => x.uri && !/^data:/i.test(x.uri))) throw new Error('외부 파일 참조가 있습니다. 재질과 이미지를 포함한 GLB로 내보내세요.');
+  if((json.skins || []).length || (json.animations || []).length) throw new Error('움직임이 없는 가구 부품 GLB로 등록하세요.');
+  const verts = (json.accessors || []).reduce((s, a) => s + (a.type === 'VEC3' ? Number(a.count) || 0 : 0), 0);
+  if(verts > 1500000) throw new Error('모델이 너무 복잡합니다. 정점 수를 줄인 GLB로 등록하세요.');
+  return json;
+}
+function glbBuffer(data){
+  if(typeof data !== 'string' || !/^data:model\/gltf-binary;base64,/i.test(data)) throw new Error('등록한 GLB 데이터가 없습니다.');
+  const raw = atob(data.slice(data.indexOf(',') + 1)), bytes = new Uint8Array(raw.length); for(let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); return bytes.buffer;
+}
+function loadGlbParser(){
+  if(window.THREE && THREE.GLTFLoader) return Promise.resolve();
+  if(!glbLoaderReady) glbLoaderReady = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = 'vendor/GLTFLoader.r147.js'; s.crossOrigin = 'anonymous';
+    s.onload = () => THREE.GLTFLoader ? resolve() : reject(new Error('3D 모델 로더를 사용할 수 없습니다.'));
+    s.onerror = () => { glbLoaderReady = null; s.remove(); reject(new Error('3D 모델 로더를 불러오지 못했습니다. 네트워크를 확인하세요.')); }; document.head.append(s);
+  });
+  return glbLoaderReady;
+}
+async function parseGlb(buffer, meta){
+  checkedGlb(buffer); await loadGlbParser();
+  const manager = new THREE.LoadingManager(); manager.setURLModifier(u => { if(!/^(data:|blob:)/i.test(u)) throw new Error('외부 모델 리소스는 허용하지 않습니다.'); return u; });
+  const gltf = await new Promise((resolve, reject) => new THREE.GLTFLoader(manager).parse(buffer, '', resolve, reject));
+  const holder = new THREE.Group(); holder.add(gltf.scene);
+  const rotation = Array.isArray(meta.rotation) ? meta.rotation : [0, 0, 0]; holder.rotation.set(...rotation.map(x => num(x) * Math.PI / 180)); holder.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(holder), size = bounds.getSize(new THREE.Vector3());
+  if(![size.x, size.y, size.z].every(x => Number.isFinite(x) && x > 0)) throw new Error('부품의 폭·높이·깊이를 읽을 수 없습니다.');
+  return {scene: holder, bounds, size};
+}
+V.importModel = async function(file, meta){
+  meta = meta || {}; if(!file || !/\.glb$/i.test(file.name || '')) throw new Error('GLB 파일을 선택하세요.'); if(file.size > 5 * 1024 * 1024) throw new Error('GLB 파일은 5MB 이하로 등록하세요.');
+  const buffer = await file.arrayBuffer(), parsed = await parseGlb(buffer, meta), factor = meta.unit === 'mm' ? 1 : 1000;
+  const nominal = {w: parsed.size.x * factor, h: parsed.size.y * factor, d: parsed.size.z * factor};
+  if(Object.values(nominal).some(x => x < .1 || x > 30000)) throw new Error('모델 단위를 확인하세요. 치수는 0.1~30,000mm 범위여야 합니다.');
+  const bytes = new Uint8Array(buffer); let raw = ''; for(let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  const model = {format: 'glb', name: String(file.name).slice(0, 120), data: 'data:model/gltf-binary;base64,' + btoa(raw), unit: meta.unit === 'mm' ? 'mm' : 'm', rotation: (meta.rotation || [0, 0, 0]).map(x => num(x)), nominal, stretchAxes: (meta.stretchAxes || []).filter(x => ['w', 'h', 'd'].includes(x))};
+  V.modelCache.set(model.data, {status: 'ready', parsed}); THUMBS.clear(); return model;
+};
+function modelTarget(p, model){
+  const n = model.nominal || {}, post = p.type === 'post', shelf = p.type === 'shelf', hanger = p.type === 'hanger';
+  return {w: post ? n.w : p.w, h: post ? p.h : (shelf ? n.h : (hanger ? n.h : p.h)), d: post ? n.d : (hanger ? n.d : p.d)};
+}
+V.modelStatus = function(p){
+  let m = modelData(p); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
+  const c = V.modelCache.get(m.ref || m.data);
+  if(!m.nominal && c && c.model) m = c.model;
+  if(m.ref && !m.nominal) return {status: c ? c.status : 'loading', message: c && c.message || '등록 모델 정보 불러오는 중'};
+  if(m.format !== 'glb' || !m.nominal || !['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
+  const target = modelTarget(p, m), axes = m.stretchAxes || [];
+  const mismatch = ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001));
+  if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(k => ({w:'폭',h:'높이',d:'깊이'})[k]).join('·') + ' 변경 불가'};
+  const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef;
+  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · 원본 재질 유지' : '등록 GLB 형상 · 원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
+};
+function detailedPart(p){
+  let model = modelData(p); if(!model || (!model.data && !model.ref)) return null;
+  const key = model.ref || model.data; let cached = V.modelCache.get(key);
+  if(!cached){
+    cached = {status: 'loading'}; V.modelCache.set(key, cached);
+    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const parsed = await parseGlb(glbBuffer(descriptor.data || descriptor.dataUrl), descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
+    return null;
+  }
+  if(V.modelStatus(p).status !== 'ready') return null;
+  if(cached.model) model = cached.model;
+  const parsed = cached.parsed, target = modelTarget(p, model), local = new THREE.Group(), visual = parsed.scene.clone(true), wrapper = new THREE.Group();
+  local.add(visual); local.scale.set(target.w * MM / parsed.size.x, target.h * MM / parsed.size.y, target.d * MM / parsed.size.z);
+  local.position.set(-parsed.bounds.min.x * local.scale.x, -parsed.bounds.min.y * local.scale.y, -parsed.bounds.min.z * local.scale.z);
+  wrapper.add(local); wrapper.userData.partId = p.id; wrapper.userData.model = true;
+  const zb = POST.gap + POST.d;
+  wrapper.position.set((p.type === 'post' ? p.x - target.w / 2 : p.x) * MM, (p.type === 'post' ? 0 : (p.type === 'shelf' ? p.y - target.h : (p.type === 'hanger' ? p.y - target.h / 2 : p.y))) * MM, (p.type === 'post' ? POST.gap : (p.type === 'hanger' ? zb + num(p.z, 280) - target.d / 2 : zb)) * MM);
+  visual.traverse(o => { if(o.isMesh){ o.geometry = o.geometry.clone(); o.castShadow = true; o.receiveShadow = true; } });
+  if(p.type === 'shelf' && p.led && lightingLength(p) > 0){ const lw = lightingLength(p), yl = p.y - target.h - 4, zl = zb + p.d - clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)) - 6; wrapper.userData.led = {x:p.x + p.w / 2,y:yl - 3,z:zl,w:lw}; }
+  return wrapper;
+}
 function buildPart(p, ctx){
+  const detail = detailedPart(p);
+  if(detail){
+    if(detail.userData.led){ const L = detail.userData.led, g = new THREE.Group(), bar = box(L.w, 5, 12, mLed(ctx), L.x, L.y + 3, L.z); bar.castShadow = false; bar.receiveShadow = false; bar.userData.ledBar = true; g.userData.partId = p.id; g.userData.led = L; g.add(detail, bar); return g; }
+    return detail;
+  }
   const g = new THREE.Group(); g.userData.partId = p.id; const zb = POST.gap + POST.d, metal = mMetal(ctx, finHex(p));
   if(p.type === 'post'){
     g.add(box(POST.w, p.h, POST.d, metal, p.x, p.h / 2, POST.gap + POST.d / 2));
@@ -68,12 +165,12 @@ function buildPart(p, ctx){
       g.add(box(p.w, t, 3, metal, cx, yT - t / 2, zb + p.d - 1.5)); g.add(box(p.w, t, 3, metal, cx, yT - t / 2, zb + 1.5));
       g.add(box(3, t, p.d, metal, p.x + 1.5, yT - t / 2, zb + p.d / 2)); g.add(box(3, t, p.d, metal, p.x + p.w - 1.5, yT - t / 2, zb + p.d / 2));
     } else {
-      const m = p.mat === 'wood' ? mWood(ctx, p.woodColor || '#b08d6a', p.woodTex) : mGlass(ctx, p);
+      const m = p.mat === 'wood' ? mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p) : mGlass(ctx, p);
       const s = box(Math.max(20, p.w - 8), t, p.d, m, cx, yT - t / 2, zb + p.d / 2); if(p.mat === 'glass') s.castShadow = false; g.add(s);
       g.add(box(4, 34, p.d * .92, metal, p.x + 2, yT - t - 17, zb + p.d * .46)); g.add(box(4, 34, p.d * .92, metal, p.x + p.w - 2, yT - t - 17, zb + p.d * .46));
     }
-    if(p.led){
-      const off = clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)), zl = zb + p.d - off - 6, yl = yT - t - 4, lw = Math.max(40, p.w - 60);
+    if(p.led && lightingLength(p) > 0){
+      const off = clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)), zl = zb + p.d - off - 6, yl = yT - t - 4, lw = lightingLength(p);
       const bar = box(lw, 5, 12, mLed(ctx), cx, yl, zl); bar.castShadow = false; bar.receiveShadow = false; bar.userData.ledBar = true; g.add(bar);
       g.userData.led = {x: cx, y: yl - 3, z: zl, w: lw};
     }
@@ -82,7 +179,7 @@ function buildPart(p, ctx){
     cyl.rotation.z = Math.PI / 2; cyl.position.set((p.x + p.w / 2) * MM, p.y * MM, zc * MM); cyl.castShadow = true; cyl.receiveShadow = true; g.add(cyl);
     const arm = num(p.z, 280) + 14; g.add(box(6, 26, arm, metal, p.x + 3, p.y, zb + arm / 2)); g.add(box(6, 26, arm, metal, p.x + p.w - 3, p.y, zb + arm / 2));
   } else {
-    const body = p.mat === 'metal' ? metal : mWood(ctx, p.woodColor || '#b08d6a', p.woodTex), cx = p.x + p.w / 2, rows = clamp(Math.round(num(p.rows, 3)), 1, 6), rh = p.h / rows;
+    const body = p.mat === 'metal' ? metal : mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p), cx = p.x + p.w / 2, rows = clamp(Math.round(num(p.rows, 3)), 1, 6), rh = p.h / rows;
     g.add(box(p.w, p.h, Math.max(40, p.d - 20), body, cx, p.y + p.h / 2, zb + (p.d - 20) / 2));
     for(let i = 0; i < rows; i++){
       g.add(box(p.w - 4, rh - 4, 18, body, cx, p.y + rh * i + rh / 2, zb + p.d - 9));
@@ -133,25 +230,47 @@ function initMain(){
     return o ? {id: o.userData.partId, point: hits[0].point, group: o} : null;
   };
   let drag = null, down = null;
+  const redrawDrag = () => {
+    if(!drag || !drag.proposal) return;
+    V.rebuild(drag.proposal.project);
+    const obj = V.partsG.children.find(g => g.userData.partId === drag.id);
+    if(obj){ const mark = new THREE.BoxHelper(obj, drag.proposal.valid ? 0x2376d6 : 0xd34242); mark.material.depthTest = false; mark.renderOrder = 10; V.scene.add(mark); V.selObjs.push(mark); }
+    V.need = true;
+  };
+  const resetDrag = () => {
+    if(!drag) return; const pointerId = drag.pointerId; drag = null; V.dragState = null; controls.enabled = true; down = null;
+    try{ if(canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId); }catch(e){}
+    V.rebuild(); const part = partById(S.sel); if(part && V.onDrag) V.onDrag(part);
+  };
+  V.cancelDrag = resetDrag;
   canvas.addEventListener('pointerdown', ev => {
     if(!S.cur) return; down = {x: ev.clientX, y: ev.clientY};
     const hit = ev.button === 0 ? pick(ev) : null;
-    if(hit && hit.id === S.sel){
+    if(hit && hit.id === S.sel && V.mode !== 'render'){
       const part = partById(hit.id);
-      drag = {id: hit.id, group: hit.group, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z), start: hit.point.clone(), x0: part.x, y0: num(part.y, 0), moved: false};
+      drag = {id: hit.id, project:S.cur, pointerId: ev.pointerId, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z), start: hit.point.clone(), x0: part.x, y0: num(part.y, 0), moved: false, proposal: null};
       controls.enabled = false; try{ canvas.setPointerCapture(ev.pointerId); }catch(e){}
     }
   }, true);
   canvas.addEventListener('pointermove', ev => {
-    if(!drag) return; aim(ev); const pt = new THREE.Vector3(); if(!ray.ray.intersectPlane(drag.plane, pt)) return;
-    const part = partById(drag.id); if(!part) return; const rm = S.cur.room;
-    if(part.type === 'post'){ part.x = snap10(clamp(drag.x0 + (pt.x - drag.start.x) / MM, POST.w / 2, rm.w - POST.w / 2)); drag.group.position.x = (part.x - drag.x0) * MM; }
-    else { const lo = part.type === 'drawer' ? 0 : 60, hi = rm.h - (part.type === 'drawer' ? part.h : 0); part.y = snap10(clamp(drag.y0 + (pt.y - drag.start.y) / MM, lo, hi)); drag.group.position.y = (part.y - drag.y0) * MM; }
-    if(part.x !== drag.x0 || num(part.y, 0) !== drag.y0) drag.moved = true;
-    V.need = true; if(V.onDrag) V.onDrag(part);
+    if(!drag) return; if(S.cur !== drag.project){ resetDrag(); return; } aim(ev); const pt = new THREE.Vector3(); if(!ray.ray.intersectPlane(drag.plane, pt)) return;
+    const part = partById(drag.id); if(!part) return;
+    const patch = part.type === 'post' ? {x: snap10(drag.x0 + (pt.x - drag.start.x) / MM)} : {y: snap10(drag.y0 + (pt.y - drag.start.y) / MM)};
+    drag.moved = drag.moved || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 4;
+    drag.proposal = proposalMove(S.cur, drag.id, patch);
+    V.dragState = {valid: drag.proposal.valid, issues: drag.proposal.issues || []}; redrawDrag();
+    if(V.onDrag) V.onDrag(drag.proposal.part || drag.proposal.project.parts.find(x => x.id === drag.id), V.dragState);
   });
   const finish = ev => {
-    if(drag){ const moved = drag.moved; drag = null; controls.enabled = true; if(moved){ down = null; if(V.onDrop) V.onDrop(); return; } }
+    if(drag && S.cur !== drag.project){ resetDrag(); return; }
+    if(drag && drag.moved){
+      const d = drag, valid = d.proposal && d.proposal.valid; drag = null; V.dragState = null; controls.enabled = true; down = null;
+      try{ if(canvas.hasPointerCapture(d.pointerId)) canvas.releasePointerCapture(d.pointerId); }catch(e){}
+      if(valid){ S.cur.parts = d.proposal.project.parts; V.rebuild(); if(V.onDrop) V.onDrop({partId:d.id}); }
+      else { V.rebuild(); const part = partById(d.id); if(part && V.onDrag) V.onDrag(part); if(V.onInvalidMove) V.onInvalidMove(d.proposal && d.proposal.issues || []); }
+      return;
+    }
+    if(drag){ drag = null; V.dragState = null; controls.enabled = true; }
     if(down && ev && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 5 && ev.button === 0){
       const hit = pick(ev);
       if(hit){ if(V.onPick) V.onPick(hit.id, null); }
@@ -164,7 +283,9 @@ function initMain(){
     down = null;
   };
   canvas.addEventListener('pointerup', finish);
-  canvas.addEventListener('pointercancel', () => { if(drag){ drag = null; controls.enabled = true; if(V.onDrop) V.onDrop(); } down = null; });
+  canvas.addEventListener('pointercancel', resetDrag);
+  canvas.addEventListener('lostpointercapture', resetDrag);
+  window.addEventListener('keydown', ev => { if(ev.key === 'Escape' && drag){ ev.preventDefault(); resetDrag(); } });
   if(window.ResizeObserver) new ResizeObserver(() => V.fit()).observe($('#stageBody'));
   window.addEventListener('resize', () => V.fit());
   const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
@@ -176,6 +297,20 @@ V.fit = function(){
   V.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix(); V.need = true;
   if(V.camPending){ const c = V.camPending; V.camPending = null; V.setCam(c); }
 };
+/* Split a wall into rectangles so door/window openings are actual holes. All values mm. */
+function wallSegments(wall, roomHeight){
+  const length = Math.hypot(num(wall.x2) - num(wall.x1), num(wall.z2) - num(wall.z1)), height = num(wall.height, roomHeight);
+  if(!(length > 0 && height > 0 && num(wall.thickness) > 0)) return [];
+  const holes = (wall.openings || []).map(o => ({a: clamp(num(o.offset), 0, length), b: clamp(num(o.offset) + num(o.width), 0, length), lo: clamp(o.type === 'door' ? 0 : num(o.sill), 0, height), hi: clamp((o.type === 'door' ? 0 : num(o.sill)) + num(o.height), 0, height)})).filter(o => o.b > o.a && o.hi > o.lo);
+  const cuts = Array.from(new Set([0, length].concat(holes.flatMap(o => [o.a, o.b])))).sort((a, b) => a - b), out = [];
+  for(let i = 0; i < cuts.length - 1; i++){
+    const a = cuts[i], b = cuts[i + 1], mid = (a + b) / 2, intervals = holes.filter(o => mid > o.a && mid < o.b).sort((x, y) => x.lo - y.lo); let bottom = 0;
+    for(const hole of intervals){ if(hole.lo > bottom) out.push({start:a,end:b,base:bottom,height:hole.lo - bottom}); bottom = Math.max(bottom, hole.hi); }
+    if(bottom < height) out.push({start:a,end:b,base:bottom,height:height - bottom});
+  }
+  return out;
+}
+V.wallSegments = wallSegments;
 V.buildRoom = function(){
   const p = S.cur, rm = p.room, W = rm.w * MM, D = rm.d * MM, H = rm.h * MM, ctx = V.ctx;
   clearGroup(V.roomG); V.spots.forEach(s => { V.lightsG.remove(s); V.lightsG.remove(s.target); if(s.shadow && s.shadow.map) s.shadow.map.dispose(); }); V.spots = []; V.discs = [];
@@ -187,18 +322,25 @@ V.buildRoom = function(){
   V.roomMats.push([floorM, .45]);
   const plane = (w, hh, m) => { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); me.receiveShadow = true; return me; };
   const fl = plane(W, D, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, 0, D / 2); V.roomG.add(fl);
-  const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); V.roomG.add(bw);
-  if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); V.roomG.add(lw); }
-  if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); V.roomG.add(rw); }
+  const customWalls = Array.isArray(rm.walls) && rm.walls.length > 0;
+  if(customWalls){
+    rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
+      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; V.roomG.add(me); });
+    });
+  } else {
+    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); V.roomG.add(bw);
+    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); V.roomG.add(lw); }
+    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); V.roomG.add(rw); }
+  }
   const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color: col('#f4f3f0'), roughness: .95, metalness: 0, envMapIntensity: .2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
   const shell = new THREE.Group(), EXT = 9; V.shell = shell; V.roomG.add(shell);
   const stretch = (me, k) => { const uv = me.geometry.attributes.uv; for(let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * k); uv.needsUpdate = true; return me; };
   const f2 = stretch(plane(W, EXT, floorM), EXT / D); f2.rotation.x = -Math.PI / 2; f2.position.set(W / 2, 0, D + EXT / 2); shell.add(f2);
   const c2 = plane(W, EXT, ce.material); c2.rotation.x = Math.PI / 2; c2.position.set(W / 2, H, D + EXT / 2); shell.add(c2);
-  if(rm.left !== false){ const l2 = plane(EXT, H, wallM); l2.rotation.y = Math.PI / 2; l2.position.set(0, H / 2, D + EXT / 2); shell.add(l2); }
-  if(rm.right !== false){ const r2 = plane(EXT, H, wallM); r2.rotation.y = -Math.PI / 2; r2.position.set(W, H / 2, D + EXT / 2); shell.add(r2); }
+  if(!customWalls && rm.left !== false){ const l2 = plane(EXT, H, wallM); l2.rotation.y = Math.PI / 2; l2.position.set(0, H / 2, D + EXT / 2); shell.add(l2); }
+  if(!customWalls && rm.right !== false){ const r2 = plane(EXT, H, wallM); r2.rotation.y = -Math.PI / 2; r2.position.set(W, H / 2, D + EXT / 2); shell.add(r2); }
   const bb = num(rm.base, 0);
-  if(bb > 0){
+  if(bb > 0 && !customWalls){
     const bm = tmpMat(new THREE.MeshStandardMaterial({color: col('#e2dfd9'), roughness: .7}));
     V.roomG.add(box(rm.w, bb, 10, bm, rm.w / 2, bb / 2, 5));
     if(rm.left !== false) V.roomG.add(box(10, bb, rm.d, bm, 5, bb / 2, rm.d / 2));
@@ -221,14 +363,15 @@ V.buildRoom = function(){
   const sz = Math.max(W, H) * .75 + .6, kc = V.key.shadow.camera; kc.left = -sz; kc.right = sz; kc.top = sz; kc.bottom = -sz; kc.near = .5; kc.far = 24; kc.updateProjectionMatrix();
   V.applyMode();
 };
-V.rebuild = function(){
-  if(!V.ok || !S.cur) return; const p = S.cur;
+V.rebuild = function(project){
+  if(!V.ok || !S.cur) return; const p = project || S.cur;
   clearGroup(V.partsG); V.leds.forEach(l => V.lightsG.remove(l)); V.leds = [];
   const edges = !!(p.render && p.render.edges);
   for(const part of p.parts){
     const g = buildPart(part, V.ctx); V.partsG.add(g);
-    if(edges) g.children.slice().forEach(o => { if(o.isMesh && !o.userData.ledBar){ const ls = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 25), V.edgeMat); ls.raycast = function(){}; o.add(ls); } });
-    if(g.userData.led && V.leds.length < 8){ const L = g.userData.led, light = new THREE.RectAreaLight(0xffffff, LOOK.led, L.w * MM, .016); light.position.set(L.x * MM, L.y * MM, L.z * MM); light.rotation.x = -Math.PI / 2; V.lightsG.add(light); V.leds.push(light); }
+    const edgeMeshes = []; if(edges) g.traverse(o => { if(o.isMesh && !o.userData.ledBar) edgeMeshes.push(o); });
+    if(edges) edgeMeshes.forEach(o => { if(o.isMesh && !o.userData.ledBar){ const ls = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 25), V.edgeMat); ls.raycast = function(){}; o.add(ls); } });
+    if(g.userData.led && V.leds.length < V.maxLiveLeds){ const L = g.userData.led, light = new THREE.RectAreaLight(0xffffff, LOOK.led, L.w * MM, .016); light.position.set(L.x * MM, L.y * MM, L.z * MM); light.rotation.x = -Math.PI / 2; V.lightsG.add(light); V.leds.push(light); }
   }
   V.mark(); V.applyLight(); V.applyMode();
 };
@@ -264,22 +407,40 @@ V.setCam = function(name){
   const bx = new THREE.Box3(new THREE.Vector3(-W / 2, 0, 0), new THREE.Vector3(W / 2, H, .5));
   V.controls.target.copy(fitCam(cam, bx, dir, 1.06)); V.controls.update(); V.need = true;
 };
-V.getCam = function(){ return {pos: V.cam.position.toArray().map(x => Math.round(x * 1000) / 1000), tgt: V.controls.target.toArray().map(x => Math.round(x * 1000) / 1000), fov: V.cam.fov}; };
-V.putCam = function(c){ if(!V.ok || !c) return; if(c.fov){ V.cam.fov = c.fov; V.cam.updateProjectionMatrix(); } V.cam.position.fromArray(c.pos); V.controls.target.fromArray(c.tgt); V.controls.update(); V.need = true; };
-V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); V.setCam('home'); V.camPending = 'home'; };
-/* 지정한 크기로 한 장 그려 데이터 URL을 돌려준다(목록 미리보기, PNG 저장) */
+V.getCam = function(){ if(!V.ok) return null; return {pos: V.cam.position.toArray().map(x => Math.round(x * 100000) / 100000), tgt: V.controls.target.toArray().map(x => Math.round(x * 100000) / 100000), fov: V.cam.fov}; };
+V.putCam = function(c){
+  if(!V.ok || !c || ![c.pos, c.tgt].every(a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n) && Math.abs(n) < 1000))) return false;
+  if(c.pos.every((n, i) => Math.abs(n - c.tgt[i]) < .00001)) return false;
+  V.cam.fov = clamp(num(c.fov, 36), 15, 100); V.cam.updateProjectionMatrix(); V.cam.position.fromArray(c.pos); V.controls.target.fromArray(c.tgt); V.controls.update(); V.need = true; return true;
+};
+V.cameraSnapshot = function(){ const c = V.getCam(); return c ? Object.assign(c, {unit:'m',mode:V.mode}) : null; };
+V.applyCamera = function(c){ return V.putCam(c); };
+V.saveCamera = function(name){
+  if(!S.cur || !V.ok) return null; const list = S.cur.cameras || (S.cur.cameras = []); if(list.length >= 12) throw new Error('저장한 카메라는 최대 12개입니다. 기존 구도를 지운 뒤 추가하세요.');
+  const c = Object.assign(V.cameraSnapshot(), {id:rid('cam'),name:String(name || '카메라 ' + (list.length + 1)).slice(0, 60)}); list.push(c); return c.id;
+};
+V.useCamera = function(id){ const c = S.cur && (S.cur.cameras || []).find(x => x.id === id); return c ? V.applyCamera(c) : false; };
+V.renderStats = function(){
+  const parts = S.cur && S.cur.parts || [], ledTotal = parts.filter(p => p.type === 'shelf' && p.led && lightingLength(p) > 0).length;
+  return {method:'WebGL 실시간 검토',ledTotal,liveLedCount:V.leds.length,ledLimit:V.maxLiveLeds,approximation:ledTotal > V.maxLiveLeds,models:parts.map(p => Object.assign({partId:p.id},V.modelStatus(p))),message:ledTotal > V.maxLiveLeds ? '발광 표시는 전체 적용, 공간 조도 계산은 처음 ' + V.maxLiveLeds + '개 선반으로 제한됩니다.' : '실시간 조명·그림자 근사 표현이며 최종 물리 렌더링과 다를 수 있습니다.'};
+};
+V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); const c = S.cur.render && S.cur.render.camera; if(c && V.putCam(c)){ V.camPending = null; } else { V.setCam('home'); V.camPending = 'home'; } };
+/* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
 V.snap = function(w, hh, o){
   if(!V.ok || !S.cur) return ''; o = o || {};
-  const size = V.r.getSize(new THREE.Vector2()), pr = V.r.getPixelRatio(), keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode};
-  V.r.setPixelRatio(1); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
-  if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
-  if(o.cam) V.setCam(o.cam);
-  V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
-  V.r.render(V.scene, V.cam); const url = V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
-  V.selObjs.forEach(x => { x.visible = true; }); V.markG.visible = true;
-  if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
-  V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam); V.need = true;
-  return url;
+  if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
+  const size = V.r.getSize(new THREE.Vector2()), pr = V.r.getPixelRatio(), keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark:V.markG.visible, selection:V.selObjs.map(x => [x,x.visible])};
+  try{
+    V.r.setPixelRatio(1); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
+    if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
+    if(o.cam){ if(typeof o.cam === 'string') V.setCam(o.cam); else if(!V.putCam(o.cam)) throw new Error('저장 카메라 정보를 확인하세요.'); }
+    V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
+    V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
+  } finally {
+    if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
+    V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
+    keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.need = true;
+  }
 };
 
 function initPV(){
@@ -295,7 +456,7 @@ function drawPV(part, w, hh){
   if(!PV.ok || !part) return; w = w || 448; hh = hh || 256;
   PV.r.setSize(w, hh, false); PV.cam.aspect = w / hh; clearGroup(PV.holder);
   const list = Array.isArray(part) ? part : [part], one = list.length === 1;
-  list.forEach((x, i) => { const q = Object.assign({}, x, {id: 'pv' + i}); if(one && q.type === 'post') q.h = Math.min(q.h, 620); PV.holder.add(buildPart(q, PV.ctx)); });
+  list.forEach((x, i) => { const q = Object.assign({}, x, {id: 'pv' + i}); if(one && q.type === 'post' && !modelData(q)) q.h = Math.min(q.h, 620); else if(one && q.type === 'post' && modelData(q).nominal) q.h = modelData(q).nominal.h; PV.holder.add(buildPart(q, PV.ctx)); });
   const bx = new THREE.Box3().setFromObject(PV.holder);
   const dir = (one && list[0].type === 'post' ? new THREE.Vector3(.75, .3, 1) : (one ? new THREE.Vector3(.55, .5, 1) : new THREE.Vector3(.45, .18, 1))).normalize();
   fitCam(PV.cam, bx, dir, one ? 1.18 : 1.1); PV.r.render(PV.scene, PV.cam);
@@ -303,17 +464,20 @@ function drawPV(part, w, hh){
 }
 const THUMBS = new Map();
 function partFromItem(it){
-  const k = it.key, base = {finish: S.fin, ral: S.ral, ralCode: S.ralCode};
-  if(k === 'post') return newPart('post', Object.assign({x: 0, h: 620}, base));
-  if(k.indexOf('shelf') === 0) return newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: num(it.dim, 400) || 400, mat: k.split('-')[1]}, base));
-  if(k === 'hanger') return newPart('hanger', Object.assign({x: 0, w: 860, y: 100, z: num(it.dim, 280) || 280}, base));
-  if(k === 'drawer') return newPart('drawer', Object.assign({x: 0, w: 860, y: 0, h: num(it.dim, 560) || 560}, base));
-  if(k === 'led') return newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: 400, mat: 'metal', led: true}, base));
-  return null;
+  const k = it.key, base = {finish: S.fin, ral: S.ral, ralCode: S.ralCode, catalogId:it.id, model:it.model || null, modelRef:it.modelRef || null}; let part = null;
+  if(k === 'post') part = newPart('post', Object.assign({x: 0, h: 620}, base));
+  else if(k.indexOf('shelf') === 0) part = newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: num(it.dim, 400) || 400, mat: k.split('-')[1]}, base));
+  else if(k === 'hanger') part = newPart('hanger', Object.assign({x: 0, w: 860, y: 100, z: num(it.dim, 280) || 280}, base));
+  else if(k === 'drawer') part = newPart('drawer', Object.assign({x: 0, w: 860, y: 0, h: num(it.dim, 560) || 560}, base));
+  else if(k === 'led') part = newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: 400, mat: 'metal', led: true}, base));
+  if(part && it.model && it.model.nominal){ const n = it.model.nominal; ['w','h','d'].forEach(axis => { if(part[axis] != null) part[axis] = n[axis]; }); if(part.type === 'shelf') part.y = n.h + 30; }
+  return part;
 }
+
 function itemThumb(it){
   const part = partFromItem(it); if(!part || !PV.ok) return '';
-  const k = [it.key, it.dim, part.finish, part.ral].join('|'); if(THUMBS.has(k)) return THUMBS.get(k);
+  const k = [it.id,it.key,it.dim,it.updatedAt,part.finish,part.ral,it.model && (it.model.ref || it.model.name),it.modelRef].join('|'); if(THUMBS.has(k)) return THUMBS.get(k);
   let u = ''; try{ drawPV(part, 288, 216); u = PV.c.toDataURL('image/jpeg', .86); }catch(e){}
   THUMBS.set(k, u); return u;
 }
+

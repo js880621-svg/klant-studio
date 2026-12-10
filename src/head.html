@@ -5,22 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KLANT 설계·견적 프로그램</title>
 <meta name="claude:search" content="KLANT 드레스룸 시스템(PAAVO·LASDUN)을 부품 단위로 배치하는 3D 설계·견적 도구. 포스트, 선반, 행거바, 서랍, LED 조명을 누르거나 품목 코드를 입력하면 칸에 자동 배치되고 입면도, 견적, 조명 소비전력이 계산되며 실내 렌더링 이미지를 저장한다. 검정 머리띠와 흰 작업면의 단색 화면. 클로짓 컨피규레이터, 붙박이장 플래너.">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <style>
 :root{ /* 검정 머리띠 + 흰 작업면 + 회색 보조면. 색은 제품 마감과 조명에서만 나온다. 왼쪽 정렬, 3D 무대가 주인공 */
-  --ink:#000; --paper:#fff; --mist:#f4f3f1; --line:#e2e0dc; --soft:#3c3b39; --mute:#6f6d69; --led:#e9a23b; --danger:#b3261e;
-  --font:"Pretendard Variable",Pretendard,"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif; color-scheme:light }
+  --ink:#171819; --paper:#fff; --mist:#f5f5f3; --line:#dedfdd; --soft:#434744; --mute:#666c68; --led:#e9a23b; --danger:#b3261e;
+  --font:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif; color-scheme:light }
 *{box-sizing:border-box} [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 14px/1.5 var(--font);letter-spacing:-.01em;display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 h1,h2,h3,p,figure{margin:0} h1{font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.2;text-wrap:balance} h2{font-size:16px;font-weight:800}
 button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--ink);border-radius:6px;background:var(--paper);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 14px;border:1px solid var(--ink);border-radius:6px;background:var(--paper);font-weight:600;cursor:pointer;white-space:nowrap}
 .btn:hover{background:var(--mist)} .btn.primary{background:var(--ink);color:var(--paper)} .btn.primary:hover{background:#2a2a2a} .btn.quiet{border-color:var(--line);font-weight:400}
-.btn.sm{height:28px;padding:0 10px;font-size:13px} .btn.lg{height:44px;padding:0 20px;font-size:16px} .btn.danger{border-color:var(--danger);color:var(--danger)} .btn:disabled{opacity:.4;cursor:default}
-.seg{display:inline-flex;border:1px solid var(--ink);border-radius:6px;overflow:hidden;background:var(--paper)} .seg button{border:0;background:none;height:34px;padding:0 14px;font-weight:600;cursor:pointer} .seg button+button{border-left:1px solid var(--ink)} .seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
-.fld{display:grid;gap:4px;min-width:0} .fld>span:first-child{font-size:12px;color:var(--mute)} .inp{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--paper);height:36px;min-width:0} .inp:focus-within{border-color:var(--ink)} .inp input,.inp select{border:0;background:none;width:100%;min-width:0;height:100%;padding:0 10px;outline:0} .inp i{font-style:normal;font-size:12px;color:var(--mute);padding-right:10px}
+.btn.sm{height:34px;padding:0 10px;font-size:13px} .btn.lg{height:44px;padding:0 20px;font-size:16px} .btn.danger{border-color:var(--danger);color:var(--danger)} .btn:disabled{opacity:.4;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:6px;overflow:hidden;background:var(--paper)} .seg button{border:0;background:none;height:38px;padding:0 14px;font-weight:600;cursor:pointer} .seg button+button{border-left:1px solid var(--ink)} .seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.fld{display:grid;gap:4px;min-width:0} .fld>span:first-child{font-size:12px;color:var(--mute)} .inp{display:flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--paper);height:40px;min-width:0} .inp:focus-within{border-color:var(--ink)} .inp input,.inp select{border:0;background:none;width:100%;min-width:0;height:100%;padding:0 10px;outline:0} .inp i{font-style:normal;font-size:12px;color:var(--mute);padding-right:10px}
 textarea.area{border:1px solid var(--line);border-radius:6px;padding:8px 10px;width:100%;min-height:72px;resize:vertical}
 .tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:4px;padding:0 6px;line-height:20px;color:var(--soft);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -128,7 +127,7 @@ body.locked .top, body.locked #main{display:none}
     <div class="p-head">
       <h1 id="pTitle">Walk-In &amp; Wardrobe</h1>
       <div class="seg" id="segSeg" aria-label="프로젝트 구분"><button type="button" data-seg="B2C">B2C</button><button type="button" data-seg="B2B">B2B</button></div>
-      <button type="button" class="btn primary" id="btnNew">새 프로젝트</button>
+      <button type="button" class="btn quiet" id="pTrash">휴지통</button><button type="button" class="btn quiet" id="pAdminAll" hidden>전체 담당자 프로젝트</button><button type="button" class="btn primary" id="btnNew">새 프로젝트</button>
     </div>
     <p class="p-note" id="pNote">내가 저장한 프로젝트만 이 목록에 보입니다. 같은 링크로 들어온 다른 사람에게는 보이지 않습니다.</p>
     <div id="pRows" class="rows"></div>
@@ -136,17 +135,24 @@ body.locked .top, body.locked #main{display:none}
   <aside class="p-view" aria-live="polite">
     <figure class="shot"><img id="pShot" alt="선택한 프로젝트의 실내 렌더링" hidden><figcaption id="pShotCap">미리보기를 준비하고 있습니다</figcaption></figure>
     <div class="p-title"><h2 id="pName"></h2><span id="pTags"></span><button type="button" class="btn primary" id="pOpen">설계 열기</button><button type="button" class="btn quiet" id="pDel">삭제</button></div>
-    <div class="confirm" id="pConfirm" hidden><span>이 프로젝트를 지우면 되돌릴 수 없습니다.</span><button type="button" class="btn sm danger" id="pDelYes">지우기</button><button type="button" class="btn sm quiet" id="pDelNo">취소</button></div>
+    <div class="confirm" id="pConfirm" hidden><span>휴지통으로 이동합니다. 휴지통에서 복원할 수 있습니다.</span><button type="button" class="btn sm danger" id="pDelYes">휴지통으로 이동</button><button type="button" class="btn sm quiet" id="pDelNo">취소</button></div>
     <dl class="facts" id="pFacts"></dl>
     <div class="stats" id="pStats" hidden></div>
   </aside>
 </section>
 
 <style>
-/* 넓은 화면: 부품 | 입면 + 도면 | 견적. 가운데 칸은 입면 아래에 도면이 이어져 쪽이 길어질 수 있고, 양옆 칸은 화면 높이만큼만 차지한 채 붙어 있다 */
-.design{display:grid;grid-template-columns:304px minmax(0,1fr) 336px;grid-template-rows:minmax(max(480px,56vh),1fr) auto;min-height:100%}
-.pal,.est{display:flex;flex-direction:column;min-height:0;background:var(--paper);position:sticky;top:0;align-self:start;height:calc(100vh - 56px);height:calc(100dvh - 56px)} .pal{border-right:1px solid var(--line);grid-column:1;grid-row:1/3} .est{border-left:1px solid var(--line);grid-column:3;grid-row:1/3}
-.stage{grid-column:2;grid-row:1} .draw{grid-column:2;grid-row:2}
+/* 카탈로그와 속성 위치를 유지하고, 중앙 작업면 아래에서 견적을 펼친다. */
+.design{display:grid;grid-template-columns:280px minmax(0,1fr) 320px;grid-template-rows:minmax(600px,calc(100dvh - 56px)) auto auto;min-height:100%;align-items:start}
+.pal,.inspector{display:flex;flex-direction:column;min-height:0;background:var(--paper);position:sticky;top:0;align-self:start;height:calc(100dvh - 56px)}
+.pal{border-right:1px solid var(--line);grid-column:1;grid-row:1/4}.inspector{border-left:1px solid var(--line);grid-column:3;grid-row:1/4}
+.stage{grid-column:2;grid-row:1;height:100%}.est{grid-column:2;grid-row:2;min-width:0;background:var(--paper);border-top:1px solid var(--ink)}.draw{grid-column:2;grid-row:3}
+.work-panel{min-height:0;display:flex;flex-direction:column;flex:1}.work-panel>summary{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;cursor:pointer;padding:14px 16px;font-weight:800;border-bottom:1px solid var(--line);min-height:48px}.work-panel>summary::-webkit-details-marker{display:none}.work-panel>summary::after{content:'−';font-size:20px;font-weight:400}.work-panel:not([open])>summary::after{content:'+'}.work-panel:not([open])>.panel-content{display:none}
+.panel-content{min-height:0;display:flex;flex-direction:column;flex:1;overflow:hidden}.inspector .work-panel{height:100%}.inspector-empty{padding:12px 0 24px;color:var(--mute);font-size:13px;line-height:1.8}.inspector-empty strong{display:block;color:var(--ink);font-size:16px;margin-bottom:8px}
+.quote-details>summary{display:flex;align-items:center;gap:12px;list-style:none;cursor:pointer;padding:14px 18px;min-height:64px}.quote-details>summary::-webkit-details-marker{display:none}.quote-details>summary::after{content:'펼치기 +';margin-left:auto;font-size:12px;color:var(--mute);white-space:nowrap}.quote-details[open]>summary::after{content:'접기 −'}.quote-details .total{gap:16px}.quote-details .total b{font-size:22px}.quote-details #estBody{max-height:380px;overflow:auto;padding:0 18px 18px}.quote-details .est-foot{border-top:1px solid var(--line)}.quote-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.quote-meta #quoteStatus{font-size:12px;color:var(--mute)}
+.save-status{font-size:12px;color:var(--mute);white-space:nowrap}.save-status[data-state="error"]{color:var(--danger);font-weight:700}.save-status[data-state="saved"]{color:var(--soft)}
+.toolbar-more{position:relative}.toolbar-more>summary{list-style:none;user-select:none}.toolbar-more>summary::-webkit-details-marker{display:none}.toolbar-more .more-actions{position:absolute;right:0;top:calc(100% + 6px);z-index:6;display:grid;gap:6px;min-width:170px;background:var(--paper);padding:8px;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #00000016}.toolbar-more:not([open])>.more-actions{display:none}.toolbar-more[open]>summary{border-color:var(--ink)}
+.history-actions{display:flex;gap:4px}.history-actions button{min-width:34px;padding:0 8px}.stage-save{margin-left:auto}.stage-top .pill{font-size:12px}.stage-tabs{flex:none}.stage-top{position:relative;z-index:2}.stage-top #stageName{font-size:13px}
 .panel-head{flex:none;padding:14px 16px 10px;display:flex;align-items:center;gap:8px} .panel-head h2{margin-right:auto}
 .tabs{flex:none;display:flex;border-bottom:1px solid var(--line);padding:0 8px} .tabs button{border:0;background:none;padding:10px 8px;font-weight:600;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px} .tabs button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 .scroll{flex:1;min-height:0;overflow:auto;padding:14px 16px 20px}
@@ -197,24 +203,35 @@ body.locked .top, body.locked #main{display:none}
 .dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 @container (max-width:620px){.dgrid{grid-template-columns:minmax(0,1fr)}}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:28px;font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-/* 중간 폭: 왼쪽에 입면 → 도면 → 견적이 차례로 쌓이고, 부품 칸은 오른쪽에 붙어 있다 */
-@media (max-width:1239px){.design{grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(max(420px,56vh),1fr) auto auto}.stage{grid-column:1;grid-row:1}.draw{grid-column:1;grid-row:2}.pal{grid-column:2;grid-row:1/4;border-right:0;border-left:1px solid var(--line)}.est{grid-column:1;grid-row:3;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.est .scroll{flex:none;overflow:visible}}
-@media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;height:68vh;min-height:420px}.pal,.est{position:static;height:auto;border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.now{width:150px}.now canvas{height:86px}.ctx{max-width:calc(100% - 176px)}}
+@media (max-width:1350px){.design{grid-template-columns:248px minmax(0,1fr) 290px}.stage-top{gap:8px}.stage-top #stageName{flex-basis:100%}.stage-top .pill{margin-right:0}.ctx{max-width:calc(100% - 24px)}.now{top:auto;bottom:58px;width:160px}.now canvas{height:90px}}
+@media (max-width:1099px){.design{grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(560px,75dvh) auto auto auto}.stage{grid-column:2;grid-row:1}.pal{grid-column:1;grid-row:1/5}.inspector{grid-column:2;grid-row:2;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.inspector .scroll{max-height:440px}.est{grid-column:2;grid-row:3}.draw{grid-column:2;grid-row:4}}
+@media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;width:100%;height:72dvh;min-height:500px}.pal,.inspector,.est,.draw{position:static;width:100%;height:auto;border:0;border-top:1px solid var(--line)}.pal .scroll,.inspector .scroll{max-height:50dvh;overflow:auto}.pal-head{padding-bottom:10px}.panel-content{overflow:visible}.now{display:none}.ctx{max-width:calc(100% - 24px);border-radius:8px;padding:6px 8px}.ctx .chips{gap:4px}.stage-top{padding:10px 12px;gap:8px}.stage-top #btnSwap{display:none}.stage-top .pill{margin-left:auto}.stage-tabs button{padding:0 12px}.stage-bar{padding:10px 12px;gap:8px}.stage-bar .cams{max-width:100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.rpanel{left:8px;right:8px;bottom:8px;max-height:45%;overflow:auto}.rpanel label>span{margin-bottom:0}.rpanel .note{font-size:11px}.quote-details>summary{flex-wrap:wrap;padding:12px 16px}.quote-meta{flex-basis:100%}.quote-details .total{margin-right:auto}.quote-details>summary::after{margin-left:0}.quote-details .est-foot .two{grid-template-columns:1fr}.rooms{gap:4px}.rooms .dimin{width:58px}.hint{font-size:11px;left:8px;max-width:calc(100% - 16px)}}
+@media (pointer:coarse){.btn,.btn.sm,.seg button,.seg.sm button,.chips button,.tabs button,.step button{min-height:44px}.check{min-height:44px}.check input{width:20px;height:20px}.inp{height:44px}.dimin{min-height:36px}.walls button{width:32px;height:32px}.who{min-height:36px}.photos button{width:28px;height:28px}.sw button{min-height:68px}}
 </style>
 <section id="v-design" class="view design" hidden>
   <aside class="pal" aria-label="부품">
     <a class="crumb pal-crumb" id="curBack" href="#design"></a>
     <div class="pal-head"><div class="cur"><b id="curName"></b><span class="tag" id="curTag"></span></div><button type="button" class="btn sm quiet" id="btnInfo">프로젝트 정보</button></div>
-    <div class="tabs" id="palTabs"><button type="button" data-ptab="add">부품 추가</button><button type="button" data-ptab="list">배치 목록 <span id="cntParts"></span></button></div>
-    <div class="scroll" id="palBody"></div>
+    <details class="work-panel" id="catalogPanel" open>
+      <summary>부품 카탈로그</summary>
+      <div class="panel-content">
+        <div class="tabs" id="palTabs"><button type="button" data-ptab="add">부품 추가</button><button type="button" data-ptab="list">배치 목록 <span id="cntParts"></span></button></div>
+        <div class="scroll" id="palBody"></div>
+      </div>
+    </details>
   </aside>
 
   <div class="stage">
     <div class="stage-top">
       <b class="stage-name" id="stageName">정면 입면 · 2D</b>
+      <div class="seg stage-tabs" id="stageTabs" aria-label="설계 보기"><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
+      <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <div class="pill" id="pill"></div>
-      <button type="button" class="btn sm" id="btnSwap">3D Render로 보기</button>
+      <button type="button" class="btn sm quiet" id="btnSwap">3D Render로 보기</button>
+      <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
+      <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
+      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button></div></details>
     </div>
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
@@ -233,7 +250,7 @@ body.locked .top, body.locked #main{display:none}
         <label><span>밝기 <b id="bVal">100%</b></span><span class="range"><input type="range" id="bright" min="50" max="160" step="5" value="100" aria-label="밝기"><b>160%</b></span></label>
         <label class="check"><input type="checkbox" id="edges"> 제품 외곽선 표시(펜으로 그은 듯한 선)</label>
         <button type="button" class="btn" id="btnPng">렌더링 이미지 저장 (PNG)</button>
-        <p class="note">실시간 물리 기반 렌더링이라 노이즈가 생기지 않습니다. GPT 실사화는 OpenAI API 키를 서버에 등록해야 해서 이 화면에는 넣지 않았습니다.</p>
+        <p class="note">실시간 3D 검토용입니다. 실제 유리 반사·간접광을 계산하는 최종 CG 렌더링과 다를 수 있습니다.</p>
       </div>
     </div>
     <div class="stage-bar">
@@ -255,15 +272,23 @@ body.locked .top, body.locked #main{display:none}
     <div id="dwgBody"></div>
   </section>
 
-  <aside class="est" aria-label="견적">
-    <div class="panel-head"><h2>견적</h2><span class="tag" id="sampleTag" hidden>샘플 단가</span><span class="note">자동 계산</span></div>
-    <div class="scroll" id="estBody"></div>
-    <div class="est-foot">
-      <div class="total"><span>예상 견적</span><b id="totalWon">0원</b></div>
-      <button type="button" class="btn primary lg" id="btnSave">프로젝트 저장</button>
-      <div class="two"><button type="button" class="btn sm quiet" id="btnCsv">견적 CSV 저장</button><button type="button" class="btn sm quiet" id="btnCopy">견적 표 복사</button></div>
-    </div>
+  <aside class="inspector" aria-label="선택 부품 속성">
+    <details class="work-panel" id="inspectorPanel" open>
+      <summary>선택 부품 속성</summary>
+      <div class="panel-content"><div class="scroll" id="inspectorBody"><p class="inspector-empty"><strong>부품을 선택하세요.</strong>작업면에서 부품을 누르면 치수, 마감, 연결 상태와 제작 조건을 이곳에서 확인할 수 있습니다.</p></div></div>
+    </details>
   </aside>
+  <section class="est" aria-label="견적 및 품목표">
+    <details class="quote-details" id="quoteDetails">
+      <summary id="quoteSummary"><span class="quote-meta"><strong>견적 · 품목표</strong><span class="tag" id="sampleTag" hidden>샘플 단가</span><span id="quoteStatus">배치한 품목을 확인합니다</span></span><span class="total"><span>확정 단가 소계</span><b id="totalWon">0원</b></span></summary>
+      <div id="estBody"></div>
+      <div class="est-foot">
+        <p class="note">단가와 제작 조건이 확인되지 않은 항목은 별도로 표시합니다. 고객 제안은 현재 설계와 견적을 함께 보관합니다.</p>
+        <div class="two"><button type="button" class="btn quiet" id="btnCsv">견적 CSV 저장</button><button type="button" class="btn quiet" id="btnCopy">견적 표 복사</button></div>
+        <button type="button" class="btn primary" id="quoteSnapshot">설계 · 견적 제안본 저장</button>
+      </div>
+    </details>
+  </section>
 </section>
 
 <style>
@@ -338,7 +363,11 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 <div id="toast" class="toast" role="status" hidden></div>
 
 <!--site:firebase-->
+<style>
+.validation{display:grid;gap:8px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f6f7f8;font-size:14px;line-height:1.65}.validation b,.validation span{display:block}.validation .btn{white-space:normal;text-align:left;height:auto;min-height:36px}.inspector .note{font-size:14px;line-height:1.6}.inspector .tabs{margin:12px -4px;padding:0;flex-wrap:wrap}.inspector .group>h3{font-size:14px}.proposal{line-height:1.75}.proposal>svg{display:block;width:100%;max-height:460px;border:1px solid var(--line);margin:12px 0 24px}.proposal table{width:100%;border-collapse:collapse;margin:12px 0 24px}.proposal th,.proposal td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:14px}.proposal .bigimg{max-height:600px;object-fit:contain}.proposal h3{margin-top:24px}
+</style>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/lights/RectAreaLightUniformsLib.js"></script>
+
