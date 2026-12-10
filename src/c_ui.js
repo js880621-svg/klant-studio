@@ -87,6 +87,7 @@ function tidy(p){
   p.parts = p.parts || []; p.acc = p.acc || []; p.photos = p.photos || []; p.wall = p.wall || 'white';
   p.render = Object.assign({kelvin: 3000, bright: 100, edges: false, cams: []}, p.render || {});
   p.room = Object.assign({w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}, p.room || {});
+  if(p.walls && !(Array.isArray(p.walls.walls) && Array.isArray(p.walls.opens) && Array.isArray(p.walls.room) && p.walls.room.length === 4)) delete p.walls;   /* 벽체: 모양이 맞지 않으면 버린다 */
   return p;
 }
 function setCur(p){

@@ -55,7 +55,7 @@ KLANT 드레스룸 시스템(PAAVO·LASDUN)을 부품 단위로 배치하고 견
 | 파일 | 내용 |
 | --- | --- |
 | `index.html` | 사이트 본체. `src/`의 조각을 묶어 만든 파일이라 직접 고치지 않습니다. |
-| `src/` | 화면과 동작의 원본. `head.html`(화면·스타일), `a_core.js`(계산·저장), `b_view.js`(3D), `c_site.js`(로그인·계정), `c_draw.js`(도면 읽기), `c_ui.js`(화면 동작) |
+| `src/` | 화면과 동작의 원본. `head.html`(화면·스타일), `a_core.js`(계산·저장), `b_view.js`(3D), `c_site.js`(로그인·계정), `c_draw.js`(도면 읽기), `c_wall.js`(벽체 파일), `c_ui.js`(화면 동작) |
 | `vendor/` | Firebase 웹 SDK |
 | `firebase-config.json` | 사이트가 서버를 찾는 데 쓰는 값. 브라우저로 그대로 내려가는 공개 식별자이며 비밀 값이 아닙니다. |
 | `firestore.rules` | 누가 무엇을 읽고 쓸 수 있는지 정한 서버 규칙. Firebase 콘솔의 Firestore > 규칙에 같은 내용이 들어가 있어야 합니다. |

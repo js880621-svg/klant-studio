@@ -450,8 +450,10 @@ function dwgPaint(){
 function renderDraw(){
   const p = S.cur, body = $('#dwgBody'); if(!p || !body) return;
   if(DRAW.own !== p){ dwgForget(); DRAW.own = p; }
+  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk, on = k === 'wall' ? !!p.walls : !!(p.draw && p.draw[k] && p.draw[k].rect); b.textContent = k === 'wall' ? '벽체' : DKIND[k].name; if(on) b.append(h('i', {title: '첨부됨'})); press(b, k === DRAW.tab); });
+  $('#dwgFile').accept = DRAW.tab === 'wall' ? '.json,application/json' : 'application/pdf,image/png,image/jpeg,image/webp';
+  if(DRAW.tab === 'wall'){ body.textContent = ''; DRAW.ui = null; dwgRunBtn(); renderWall(body); return; }
   const kind = DRAW.tab, K = DKIND[kind], D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
-  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk; b.textContent = DKIND[k].name; if(p.draw && p.draw[k] && p.draw[k].rect) b.append(h('i', {title: '첨부됨'})); press(b, k === kind); });
   $('#dwgUp').textContent = K.name + (D && D.rect ? ' 바꾸기' : ' 첨부');
   body.textContent = ''; DRAW.ui = null; dwgRunBtn();
   if(!D || !D.rect){
@@ -532,9 +534,9 @@ function dwgWire(view, kind){
 }
 function dwgInit(){
   $$('#dwgTabs button').forEach(b => b.addEventListener('click', () => { DRAW.tab = b.dataset.dk; renderDraw(); }));
-  $('#dwgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(f) dwgAttach(f); });
+  $('#dwgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(f) (DRAW.tab === 'wall' ? wallAttach(f) : dwgAttach(f)); });
   $('#dwgRun').addEventListener('click', dwgRun);
   const sec = $('#dwgSec');
   sec.addEventListener('dragover', e => { if(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) e.preventDefault(); });
-  sec.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f){ e.preventDefault(); dwgAttach(f); } });
+  sec.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f){ e.preventDefault(); (DRAW.tab === 'wall' ? wallAttach(f) : dwgAttach(f)); } });
 }
