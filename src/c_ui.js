@@ -492,7 +492,12 @@ function renderCtx(){
 /* 오른쪽: 견적 */
 function renderEst(){
   const p = S.cur, e = estimate(p), body = $('#estBody'); body.textContent = '';
-  $('#sampleTag').hidden = !S.catSample; $('#totalWon').textContent = won(e.total); $('#quoteStatus').textContent='확정 소계 · 미확정 '+(e.unresolved||[]).length+'건';
+  const qualifications = [S.catSample ? '샘플' : '', e.unresolved.length ? '미확정 ' + e.unresolved.length + '건' : ''].filter(Boolean);
+  $('#sampleTag').hidden = !S.catSample;
+  $('#stageQuoteTotal').textContent = $('#totalWon').textContent = won(e.total);
+  $('#stageQuoteStatus').textContent = qualifications.length ? '· ' + qualifications.join(' · ') : '';
+  $('#quoteStatus').textContent = '확정 소계 · 미확정 ' + e.unresolved.length + '건';
+  $('#btnPrintQuote').disabled = !e.lines.length && !e.unresolved.length;
   if(e.unresolved.length)body.append(h('div',{class:'validation'},h('b',{text:'미확정 '+e.unresolved.length+'건'}),e.unresolved.map(x=>h('p',{class:'note',text:(x.code||KEYS[x.key]||x.key)+' · '+x.reason}))));
   if(!e.lines.length){ body.append(h('p', {class: 'note', text: catOf(p) === 'kitchen' ? 'Kitchen 품목이 준비되면 견적이 여기에 계산됩니다.' : '부품을 넣으면 수량과 금액이 자동으로 계산됩니다.'})); return; }
   const box = h('div', {class: 'lines'});
@@ -509,6 +514,29 @@ function renderEst(){
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
   if(S.catSample) body.append(h('p', {class: 'note', text: '지금 단가는 예시 값입니다. Products에서 실제 단가로 바꾸면 견적이 따라 바뀝니다.'}));
+}
+function openQuote(){
+  const details = $('#quoteDetails'), summary = $('#quoteSummary');
+  details.open = true;
+  summary.focus({preventScroll: true});
+  details.scrollIntoView({block: 'start'});
+}
+function printQuote(){
+  const p = S.cur, output = $('#printEstimate');
+  const lines = $('#estBody').cloneNode(true);
+  lines.removeAttribute('id');
+  lines.querySelectorAll('.step').forEach(el => el.remove());
+  output.replaceChildren(
+    h('h1', {text: 'KLANT 견적 · 품목표'}),
+    h('h2', {text: p.name || '프로젝트'}),
+    h('p', {text: [p.manager, p.line, '공간 ' + [p.room.w, p.room.d, p.room.h].map(fmt).join(' × ') + ' mm'].filter(Boolean).join(' · ')}),
+    h('p', {text: (S.catSample ? '샘플 단가 · ' : '') + $('#quoteStatus').textContent}),
+    h('p', {text: '확정 단가 소계 ' + $('#totalWon').textContent + ' (미확정 제외)'}),
+    lines
+  );
+  document.body.classList.add('print-estimate');
+  try{ window.print(); }
+  finally{ document.body.classList.remove('print-estimate'); output.replaceChildren(); }
 }
 function estRows(){
   const p = S.cur, e = estimate(p), rows = [['프로젝트', p.name], ['담당자', p.manager], ['제품군', CATS[catOf(p)]], ['구분', p.seg], ['모델 라인', p.line], ['공간(mm)', p.room.w + ' x ' + p.room.d + ' x ' + p.room.h], [], ['코드', '품목', '규격', '수량', '단위', '단가', '금액']];
@@ -1023,6 +1051,8 @@ function wire(){
   dimWire($('#rmW'), () => roomDim('w')); dimWire($('#rmD'), () => roomDim('d')); dimWire($('#rmH'), () => roomDim('h'));
   if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && (S.stage === 'elev'||S.stage==='plan')) redrawFlat(); }); }).observe($('#elev')); }
   $('#btnSave').addEventListener('click', saveCurrent);
+  $('#openQuote').addEventListener('click', openQuote);
+  $('#btnPrintQuote').addEventListener('click', printQuote);
   $('#btnCsv').addEventListener('click', saveCsv); $('#btnCopy').addEventListener('click', copyEst); $('#btnPng').addEventListener('click', savePng);
   $('#kelvin').addEventListener('input', e => { S.cur.render.kelvin = clamp(num(e.target.value,3000),3000,6500); $('#kVal').textContent = S.cur.render.kelvin + 'K'; noteEdit(); V.applyLight(); });
   $('#bright').addEventListener('input', e => { S.cur.render.bright = num(e.target.value, 100); $('#bVal').textContent = S.cur.render.bright + '%'; noteEdit(); V.applyLight(); });
