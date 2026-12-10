@@ -26,9 +26,16 @@ const PLUG_BASE = [
     {where: 'Design · 도면 칸', note: '글자가 그림으로 된 도면에서 치수 숫자 읽기. 필요할 때만 불러옴', go: '#design'}]},
   {id: 'jsdelivr', kind: 'site', name: 'jsDelivr', what: '라이브러리를 내려받는 곳(CDN)', uses: [
     {where: '사이트 전체', note: 'three.js, pdf.js, Tesseract.js를 여기서 불러옴', go: ''}]},
-  {id: 'claude', kind: 'build', name: 'Claude', what: '설계부터 코드, 시험, 올리기까지 맡은 AI', uses: [
-    {where: '사이트 전체', note: '화면 설계, 코드 작성, 자동 시험, GitHub에 올리기', go: ''},
-    {where: 'Design · 벽체 탭', note: '평면도·입면도에서 벽과 문 자리를 읽어 벽체 파일 만들기', go: '#design'}]},
+  {id: 'claude', kind: 'build', name: 'Claude', what: '사이트를 처음 만들고 로그인, 도면·벽체, Plug-in 쪽을 맡은 AI', uses: [
+    {where: '사이트 전체', note: '첫 화면 설계와 코드, 로그인과 역할, 자동 시험, GitHub에 올리기', go: ''},
+    {where: 'Design · 벽체 탭', note: '평면도·입면도에서 벽과 문 자리를 읽어 벽체 파일 만들기', go: '#design'},
+    {where: 'Plug-in', note: '이 화면', go: '#plugin'}]},
+  {id: 'gpt', kind: 'build', name: 'GPT/Codex', what: '부품 설계, 견적, 저장 이력 쪽을 고친 AI. 쓴 도구는 저장소의 docs/GPT_TOOLKIT.md에 적혀 있습니다.', uses: [
+    {where: 'Design', note: '카탈로그·무대·속성 배치, 부품 연결과 제작 조건 확인, 실행 취소, 저장 이력과 휴지통', go: '#design'},
+    {where: 'Design · 견적', note: '견적 소계 표시, 견적 인쇄·PDF 저장, 고객 제안', go: '#design'},
+    {where: 'Design · 도면 칸', note: '도면과 벽체를 검토한 뒤 반영하는 창', go: '#design'},
+    {where: '3D Render', note: '부품 3D 모델(GLB) 읽기', go: '#render'},
+    {where: '올리기', note: '자동 시험(node --test)과 GitHub Actions 검증', go: ''}]},
   {id: 'superpowers', kind: 'build', name: 'Superpowers (Claude 플러그인)', what: '설계 문서, 구현 계획, 시험 먼저 순서로 일하게 하는 플러그인', uses: [
     {where: 'Design · 도면 칸', note: '실행 버튼, 벽체 탭, 입면도 여러 장', go: '#design'},
     {where: 'Design · 무대', note: '평면·입면 버튼', go: '#design'},

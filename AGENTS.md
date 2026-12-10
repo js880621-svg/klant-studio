@@ -11,7 +11,7 @@
 ## 소스와 생성물
 
 - `src/head.html`: HTML·CSS·화면 구조. `src/a_core.js`: 품목·치수·제작 조건·견적·저장. `src/b_view.js`: 3D·GLB·조명·카메라.
-- `src/c_site.js`: 로그인·역할. `src/c_wall.js`: 벽체 JSON. `src/c_draw.js`: 도면·축척·입면. `src/c_workflow.js`: 작업 이력·속성·고객 제안. `src/c_ui.js`: 화면 이벤트.
+- `src/c_site.js`: 로그인·역할. `src/c_wall.js`: 벽체 JSON. `src/c_draw.js`: 도면·축척·입면. `src/c_workflow.js`: 작업 이력·속성·고객 제안. `src/c_plug.js`: Plug-in 화면(관리자 전용 프로그램·플러그인 목록). `src/c_ui.js`: 화면 이벤트.
 - `index.html`은 `tools/build.js`가 만드는 생성물입니다. 직접 수정하지 말고 `src/`를 수정한 뒤 다시 빌드합니다.
 - 새 기능이 있으면 연결된 화면·계산·저장·견적이 같은 프로젝트 데이터를 쓰는지 확인합니다. 배포에 필요한 `vendor/`와 라이선스 파일을 유지합니다.
 
