@@ -309,6 +309,13 @@ function dwgFaceUrl(p){
   if(DRAW.faceWait !== id){ DRAW.faceWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
   return '';
 }
+/* 평면 그림 밑에 까는 평면도(반영한 것) */
+function dwgPlanUrl(p){
+  const D = p.draw && p.draw.plan, id = p.room && p.room.plan; if(!D || !id || D.under === false) return '';
+  if(IMG.has(id)) return safeImg(IMG.get(id));
+  if(DRAW.planWait !== id){ DRAW.planWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
+  return '';
+}
 function dwgImages(p){ return [p.room && p.room.face].concat(['plan', 'elev'].map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean); }
 async function dwgFlush(p){
   const ids = dwgImages(p).concat(p.room && p.room.plan ? [p.room.plan] : []);
@@ -481,6 +488,7 @@ function renderDraw(){
     h('div', null, h('h3', {text: '인식한 ' + K.what}), h('div', {class: 'big'}, h('span', {text: K.a}), ia, h('span', {text: '×'}), h('span', {text: K.b}), ib, h('span', {text: 'mm'})), note, warn),
     kind === 'plan' ? h('div', null, h('h3', {text: '설치 벽 (2D 화면에서 정면으로 보는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '설치 벽'}, DWALL.map(w => chip(w[1], (D.wall || 'top') === w[0], () => { D.wall = w[0]; S.dirty = true; dwgSettle(kind); renderDraw(); }))))
       : h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '2D 화면에 밑그림으로 깔기'),
+    kind === 'plan' ? h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '평면 화면에 밑그림으로 깔기') : null,
     h('p', {class: 'note', text: '방 안쪽을 누르면 그 방에 맞추고, 사각형 변을 끌면 벽선에 달라붙습니다.'}),
     h('div', {class: 'file'}, D.found ? h('button', {type: 'button', class: 'btn sm quiet', text: m.full ? '잡힌 곳 크게 보기' : '전체 도면 보기', onclick: () => { m.full = !m.full; dwgZoom(kind); renderDraw(); }}) : null,
       h('button', {type: 'button', class: 'btn sm quiet', text: K.name + ' 빼기', onclick: () => dwgRemove(kind)})));

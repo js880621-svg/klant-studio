@@ -91,7 +91,7 @@ function tidy(p){
   return p;
 }
 function setCur(p){
-  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
+  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.view2 = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   if(V.ok){ V.mode = 'design'; V.load(); }
 }
 function openProject(p){
@@ -165,7 +165,7 @@ function select(id, bay){
 }
 function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev';
-  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
+  $('#viewSeg').hidden = !flat; $$('#viewSeg button').forEach(b => press(b, b.dataset.view2 === S.view2)); $('#modeSeg').hidden = flat;
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D Render로 보기' : '2D Design으로 돌아가기';
   const pill = $('#pill'); pill.textContent = '';
@@ -178,7 +178,7 @@ function renderTop(){
 function renderStage(){
   const st = S.stage, elev = st === 'elev', kit = catOf(S.cur) === 'kitchen';
   $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
-  $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
+  $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit || S.view2 === 'plan';
   const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
   if(elev) renderElev();
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
@@ -546,6 +546,7 @@ function elevUp(){
 }
 /* 입면 */
 function renderElev(){
+  if(S.view2 === 'plan') return renderPlan();
   const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, H = rm.h, padT = 240, padB = 560, fs = Math.max(56, Math.round(W / 46));
   /* 세로 치수 옆 입력칸이 잘리지 않게, 무대가 좁으면 양옆 여백을 넓힌다 */
   let padX = Math.max(340, W * .1); const hw = host.clientWidth - 16;
@@ -624,6 +625,46 @@ function placeDims(marks, root){
     el.style.left = Math.round(clamp(x - o.left, 2, o.width - w - 2)) + 'px'; el.style.top = Math.round(clamp(y - o.top, 2, o.height - hh - 2)) + 'px';
   });
   DIMIN.forEach((el, id) => { if(!keep.has(id)){ if(document.activeElement === el) el.blur(); el.remove(); DIMIN.delete(id); } });
+}
+
+/* 평면: 위에서 본 그림(정면 벽이 위, 방은 아래로 깊이만큼). 공간 가로·깊이와 칸 폭을 여기서도 고칠 수 있다. 부품 높이는 입면에서 고친다 */
+function renderPlan(){
+  const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, D = rm.d, zb = POST.gap + POST.d;
+  const WB = p.walls && p.walls.on ? wallBoxes(p.walls).filter(b => b.g < 2) : null;
+  let x0 = 0, x1 = W, z0 = 0, z1 = D;
+  if(WB) WB.forEach(b => { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1); });
+  const fs = Math.max(56, Math.round((x1 - x0) / 46));   /* 벽체가 있으면 그림이 넓어지므로 글자도 그만큼 키운다 */
+  const padT = 300, padB = 430; let padX = Math.max(340, W * .1); const hw = host.clientWidth - 16;
+  if(hw > 160) padX = Math.min(Math.max(padX, (36 * W + 192 * hw) / (hw - 72)), Math.max(padX, W));
+  const marks = [];
+  host.textContent = '';
+  const root = svg('svg', {viewBox: [x0 - padX, z0 - padT, x1 - x0 + padX * 2, z1 - z0 + padT + padB].join(' '), role: 'img', 'aria-label': '평면도(위에서 본 그림), 단위 mm', preserveAspectRatio: 'xMidYMid meet'});
+  const T = (x, y, s, o) => { o = o || {}; return svg('text', {x, y, 'font-size': o.size || fs, 'text-anchor': o.anchor || 'middle', fill: o.fill || '#000', 'font-weight': o.bold ? 800 : 400}, s); };
+  const ln = (xa, ya, xb, yb, st, sw) => svg('line', {x1: xa, y1: ya, x2: xb, y2: yb, stroke: st || '#000', 'stroke-width': sw || 2});
+  root.append(svg('rect', {x: 0, y: 0, width: W, height: D, fill: '#fff', stroke: WB ? 'none' : '#000', 'stroke-width': 5}));
+  const under = dwgPlanUrl(p);   /* 반영한 평면도를 방 크기에 맞춰 밑그림으로 깐다 */
+  if(under){ const im = svg('image', {x: 0, y: 0, width: W, height: D, preserveAspectRatio: 'none', opacity: .5, style: 'pointer-events:none'}); im.setAttribute('href', under); root.append(im); }
+  if(WB){
+    WB.slice().sort((a, b) => b.g - a.g).forEach(b => root.append(svg('rect', {class: 'pwall', x: b.x0, y: b.z0, width: b.x1 - b.x0, height: b.z1 - b.z0, fill: b.g ? '#b9b4aa' : '#55585c'})));
+    p.walls.opens.forEach(o => { const s = wallSpan(p.walls, o.r); root.append(svg('rect', {class: 'popen', x: s.x0, y: s.z0, width: s.x1 - s.x0, height: s.z1 - s.z0, fill: '#2f9e5a', 'fill-opacity': .5})); });
+  }
+  root.append(ln(0, 0, W, 0, '#e9a23b', 14));   /* 정면 벽 */
+  const bs = bays(p), ps = posts(p);
+  bs.forEach(b => {
+    const ds = p.parts.filter(x => x.type !== 'post' && midX(x) > b.x0 && midX(x) < b.x1).map(x => num(x.d, 0)), dep = ds.length ? Math.max.apply(null, ds) : 0;
+    const r = svg('rect', {class: 'pbay', x: b.x, y: zb, width: b.w, height: Math.max(dep, 40), fill: '#e9a23b', 'fill-opacity': (!S.sel && S.bay === b.i) ? .3 : .12, stroke: '#000', 'stroke-width': 2, style: 'cursor:pointer'});
+    r.addEventListener('click', () => select(null, b.i)); root.append(r);
+    if(dep) root.append(T(b.x + b.w / 2, zb + dep + fs, '깊이 ' + fmt(dep), {size: fs * .75, fill: '#6f6d69'}));
+  });
+  ps.forEach(q => root.append(svg('rect', {x: q.x - POST.w / 2, y: POST.gap, width: POST.w, height: POST.d, fill: '#000'})));
+  const dimH = (xa, xb, y, s, size) => { const t = T((xa + xb) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(xa, y, xb, y), ln(xa, y - 24, xa, y + 24), ln(xb, y - 24, xb, y + 24), t); return t; };
+  const dimV = (x, ya, yb, s) => { const t = T(x - 22, (ya + yb) / 2, s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + (ya + yb) / 2 + ')'); root.append(ln(x, ya, x, yb), ln(x - 24, ya, x + 24, ya), ln(x - 24, yb, x + 24, yb), t); return t; };
+  marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, z0 - 130, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'd', kind: 'v', el: dimV(x0 - 170, 0, D, fmt(D)), v: D}, roomDim('d')));
+  bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, z1 + 140, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+  root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
+  host.append(root);
+  placeDims(marks, root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
@@ -946,6 +987,7 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $$('#viewSeg button').forEach(b => b.addEventListener('click', () => { S.view2 = b.dataset.view2; renderTop(); renderStage(); }));
   $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); S.dirty = true; renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
