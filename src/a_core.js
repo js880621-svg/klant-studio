@@ -36,7 +36,7 @@ const won = n => fmt(n) + '원';
 const rid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const day = t => { if(!t) return ''; const d = new Date(t); return d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
 
-/* ───────── 제품 상수 ───────── */
+/* ───────── 화면용 샘플 형상 상수(제조 규격이 아님) ───────── */
 const MM = 0.001;
 const POST = {w: 40, d: 30, gap: 10};
 const THICK = {metal: 20, wood: 22, glass: 10};
@@ -79,7 +79,7 @@ const SAMPLE_CATALOG = [
 /* ───────── 상태 ───────── */
 const S = {
   view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
-  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
+  catalog: SAMPLE_CATALOG, catalogDb: [], catalogInitialized: false, catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
   admin: false, role: null, prod: 'items', lastGone: null, codeText: '', codeMsg: null
@@ -98,63 +98,231 @@ function bays(p){
   return out;
 }
 const midX = x => x.x + (x.w || 0) / 2;
-function inBay(p, bay){ return p.parts.filter(x => x.type !== 'post' && midX(x) >= bay.x0 && midX(x) < bay.x1); }
-function bayOfPart(p, part){ return bays(p).find(b => midX(part) >= b.x0 && midX(part) < b.x1) || null; }
+function inBay(p, bay){ return p.parts.filter(x => x.type !== 'post' && (x.leftPostId || x.rightPostId ? x.leftPostId === bay.a.id && x.rightPostId === bay.b.id : midX(x) >= bay.x0 && midX(x) < bay.x1)); }
+function bayOfPart(p, part){ return bays(p).find(b => part.leftPostId || part.rightPostId ? part.leftPostId === b.a.id && part.rightPostId === b.b.id : midX(part) >= b.x0 && midX(part) < b.x1) || null; }
 function describe(p){
   if(p.type === 'post') return '높이 ' + fmt(p.h) + ' · 왼쪽 벽에서 ' + fmt(p.x);
   if(p.type === 'shelf') return MAT[p.mat] + ' · ' + fmt(p.w) + ' × ' + fmt(p.d) + ' · 바닥에서 ' + fmt(p.y) + (p.led ? ' · 조명' : '');
   if(p.type === 'hanger') return fmt(p.w) + ' · 바닥에서 ' + fmt(p.y);
   return fmt(p.w) + ' × ' + fmt(p.h) + ' × ' + fmt(p.d) + ' · ' + p.rows + '단';
 }
-function catFind(key, code){ return S.catalog.find(i => i.key === key && i.code === code) || S.catalog.find(i => i.key === key) || null; }
+/* 식별자를 지정했으면 다른 품목으로 대체하지 않는다. 식별자 없는 기본 선택은 단일 후보일 때만 가능하다. */
+function catFind(key, code, catalogId){
+  const rows = S.catalog.filter(i => i.key === key);
+  if(catalogId) return rows.find(i => i.id === catalogId) || null;
+  const exact = String(code == null ? '' : code).trim();
+  const matches = exact ? rows.filter(i => String(i.code || '').trim() === exact) : rows;
+  return matches.length === 1 ? matches[0] : null;
+}
+const registeredNumber = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
+function lightingLength(part){
+  if(registeredNumber(part.ledLength)) return Number(part.ledLength);
+  /* 기존 프로젝트의 30mm 양끝 여유는 시각 배치 샘플 값이다. 실제 길이를 입력하면 이를 우선한다. */
+  return Math.max(0, num(part.w) - 2 * (registeredNumber(part.ledEndOffset) ? Number(part.ledEndOffset) : 30));
+}
+function lightingIssue(part){
+  if(part.ledLength != null && !registeredNumber(part.ledLength)) return '조명 길이를 숫자로 입력하세요.';
+  if(part.ledEndOffset != null && (!registeredNumber(part.ledEndOffset) || Number(part.ledEndOffset) < 0)) return '조명 끝 여유는 0mm 이상이어야 합니다.';
+  const length = lightingLength(part);
+  if(!Number.isFinite(length) || length <= 0) return '조명 길이는 0mm보다 커야 합니다.';
+  if(length > num(part.w) + .01) return '조명 길이가 선반 폭을 넘습니다.';
+  if(part.ledOff != null && (!registeredNumber(part.ledOff) || Number(part.ledOff) < 0 || Number(part.ledOff) > num(part.d))) return '조명 깊이 위치는 선반 앞쪽부터 깊이 범위 안에 입력하세요.';
+  return '';
+}
 function estimate(p){
-  const by = new Map(), missing = new Set(); let ledLen = 0;
-  const add = (it, qty) => { const L = by.get(it.id) || {item: it, qty: 0}; L.qty += qty; by.set(it.id, L); };
-  for(const part of p.parts){
-    const k = keyOf(part), it = catFind(k, part.code);
-    if(it) add(it, it.unit === 'M' ? lenOf(part) / 1000 : 1); else missing.add(k);
-    if(part.type === 'shelf' && part.led) ledLen += Math.max(0, part.w - 60);
+  const by = new Map(), missing = new Set(), unresolved = []; let ledLen = 0;
+  const issue = (key, part, reason) => { missing.add(key); unresolved.push({partId: part && part.id || null, key, code: part && part.code || '', reason}); };
+  const add = (it, qty, part, key) => {
+    const dims = part && part.type ? {w: part.w == null ? null : part.w, h: part.h == null ? null : part.h, d: part.d == null ? null : part.d} : null;
+    const finish = part && part.finish || '', token = JSON.stringify([it.id, dims, finish, part && part.ralCode || '']);
+    const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && part.type ? finName(part) : '', sample: !!it.sample};
+    if(!registeredNumber(qty) || Number(qty) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
+    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id); by.set(token, L);
+  };
+  for(const part of p.parts || []){
+    const key = keyOf(part), it = part.catalogId || String(part.code || '').trim() ? catFind(key, part.code, part.catalogId) : null;
+    if(it) add(it, it.unit === 'M' ? lenOf(part) / 1000 : 1, part, key);
+    else issue(key, part, part.catalogId || part.code ? '연결된 품목이 없거나 같은 코드가 중복됩니다.' : '견적 품목을 선택하세요.');
+    if(part.type === 'shelf' && part.led){
+      const lightingError = lightingIssue(part);
+      if(lightingError){ issue('led', part, lightingError); continue; }
+      const length = lightingLength(part); ledLen += length;
+      const ref = part.ledCatalogId || p.ledCatalogId, code = part.ledCode || p.ledCode;
+      const led = catFind('led', code, ref);
+      if(led) add(led, led.unit === 'M' ? length / 1000 : 1, {id: part.id, code: code || led.code}, 'led');
+      else issue('led', part, 'LED 견적 품목을 선택하세요. 여러 LED 품목을 임의로 대체하지 않습니다.');
+    }
   }
-  if(ledLen > 0){ const it = catFind('led'); if(it) add(it, it.unit === 'M' ? ledLen / 1000 : 1); else missing.add('led'); }
-  for(const a of (p.acc || [])){ const it = S.catalog.find(i => i.id === a.ref); if(it) add(it, num(a.qty, 1)); }
-  const lines = Array.from(by.values()).map(L => Object.assign(L, {amount: Math.round(L.qty * num(L.item.price))}));
-  return {lines, total: lines.reduce((s, l) => s + l.amount, 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M, missing: Array.from(missing)};
+  for(const a of p.acc || []){
+    const it = S.catalog.find(i => i.id === a.ref);
+    if(it) add(it, a.qty, {id: a.id || a.ref, code: it.code}, it.key);
+    else issue('acc', {id: a.id || a.ref, code: a.code || a.ref}, '등록되지 않은 부속입니다.');
+  }
+  const lines = Array.from(by.values()).map(L => {
+    const it = L.item, reasons = [];
+    if(it.pricing && it.pricing.finishPrices && L.finish){
+      const finishKey = L.finish === 'ral' ? 'ral' : L.finish;
+      if(Object.prototype.hasOwnProperty.call(it.pricing.finishPrices, finishKey)) it.price = it.pricing.finishPrices[finishKey];
+      else it.price = null;
+    }
+    if(!registeredNumber(it.price) || Number(it.price) < 0) reasons.push('단가 확인 필요');
+    if(!['M', 'EA'].includes(it.unit)) reasons.push('산정 단위 확인 필요');
+    if(reasons.length){ L.amount = null; L.status = 'unresolved'; reasons.forEach(reason => issue(it.key, {id: L.partIds[0], code: it.code}, reason)); }
+    else { L.amount = Math.round(L.qty * Number(it.price)); L.status = 'confirmed'; }
+    return L;
+  });
+  return {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
+    missing: Array.from(missing), unresolved, confirmedCount: lines.filter(l => l.status === 'confirmed').length,
+    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample)};
+}
+
+/* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */
+function attachToBay(part, bay){
+  part.leftPostId = bay.a.id; part.rightPostId = bay.b.id;
+  part.attachmentMode = 'span'; part.x = bay.x; part.w = bay.w;
+  delete part.attachmentReview; return part;
+}
+function reconcileAssembly(p){
+  if(!p || !Array.isArray(p.parts)) return p;
+  const bs = bays(p), map = new Map(p.parts.map(part => [part.id, part]));
+  for(const part of p.parts){
+    if(part.type === 'post') continue;
+    if(!part.leftPostId && !part.rightPostId && part.attachmentMode !== 'free'){
+      const b = bs.find(b => Math.abs(b.x - num(part.x)) < .5 && Math.abs(b.w - num(part.w)) < .5);
+      if(b){ attachToBay(part, b); part.attachmentReview = true; }
+    }
+    if(!part.leftPostId || !part.rightPostId) continue;
+    const left = map.get(part.leftPostId), right = map.get(part.rightPostId);
+    if(!left || !right || left.type !== 'post' || right.type !== 'post') continue;
+    part.x = num(left.x) + POST.w / 2;
+    /* 고정 규격 부품은 폭을 늘리지 않고 제작 검토에서 불일치를 알린다. */
+    const it = catFind(keyOf(part), part.code, part.catalogId), fixed = it && it.constraints && it.constraints.fixed;
+    if(!(fixed && registeredNumber(fixed.w))) part.w = num(right.x) - num(left.x) - POST.w;
+  }
+  return p;
+}
+function validateDesign(p){
+  const errors = [], warnings = [], checks = [], push = (list, part, code, message) => list.push({partId: part && part.id || null, code, message});
+  const r = p && p.room || {}, all = p && p.parts || [], map = new Map(all.map(part => [part.id, part]));
+  if(!['w', 'd', 'h'].every(k => registeredNumber(r[k]) && Number(r[k]) > 0)) push(errors, null, 'room-dimensions', '공간의 폭·깊이·높이는 0보다 큰 실제 치수여야 합니다.');
+  const ids = new Set();
+  for(const part of all){
+    if(!part.id || ids.has(part.id)) push(errors, part, 'duplicate-id', '부품 ID가 없거나 중복됩니다.'); ids.add(part.id);
+    const isPost = part.type === 'post', y = num(part.y), w = isPost ? POST.w : num(part.w), low = isPost ? 0 : (part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y), high = isPost ? num(part.h) : part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y;
+    const x = isPost ? num(part.x) - POST.w / 2 : num(part.x);
+    const required = isPost ? ['x', 'h'] : part.type === 'drawer' ? ['x', 'y', 'w', 'h', 'd'] : part.type === 'shelf' ? ['x', 'y', 'w', 'd'] : ['x', 'y', 'w', 'z'];
+    if(!TYPE[part.type] || !required.every(k => registeredNumber(part[k])) || w <= 0 || high <= low || (part.d != null && num(part.d) <= 0) || (part.z != null && num(part.z) <= 0)) push(errors, part, 'part-dimensions', '부품 치수가 비어 있거나 올바르지 않습니다.');
+    if(x < -.5 || x + w > num(r.w) + .5 || low < -.5 || high > num(r.h) + .5 || num(part.d || part.z) > num(r.d) + .5) push(errors, part, 'room-bounds', '부품이 공간 경계를 벗어납니다.');
+    const left = map.get(part.leftPostId), right = map.get(part.rightPostId);
+    if(part.leftPostId || part.rightPostId){
+      if(!left || !right || left.type !== 'post' || right.type !== 'post' || right.x <= left.x) push(errors, part, 'attachment-missing', '연결된 좌우 포스트를 확인하세요.');
+      else {
+        if(high > Math.min(left.h, right.h) + .5) push(errors, part, 'parent-height', '부품이 연결된 포스트 높이를 넘습니다.');
+        if(Math.abs(part.x - (left.x + POST.w / 2)) > .5 || Math.abs(part.w - (right.x - left.x - POST.w)) > .5) push(errors, part, 'attachment-span', '좌우 포스트 사이 폭과 부품 폭이 다릅니다. 고정 규격을 확인하세요.');
+      }
+    }
+    if(part.type === 'shelf' && part.led){ const why = lightingIssue(part); if(why) push(errors, part, 'lighting-limits', why); }
+    if(part.attachmentReview) push(warnings, part, 'attachment-review', '이전 배치를 포스트에 연결했습니다. 연결 위치를 확인하세요.');
+    const it = catFind(keyOf(part), part.code, part.catalogId), c = it && it.constraints;
+    if(!c || !Object.keys(c).length){ push(warnings, part, 'production-unregistered', '제작 확인 필요: 허용 치수·마감·조합 기준이 등록되지 않았습니다.'); continue; }
+    checks.push({partId: part.id, catalogId: it.id, source: c.source || it.source || '', status: 'registered'});
+    if(!c.source && !it.source) push(warnings, part, 'constraint-source', '등록된 제작 기준의 출처를 확인하세요.');
+    ['w', 'h', 'd', 'y', 'z'].forEach(k => {
+      const rule = c[k]; if(!rule || !registeredNumber(part[k])) return; const value = Number(part[k]);
+      if(registeredNumber(rule.min) && value < Number(rule.min) - .01 || registeredNumber(rule.max) && value > Number(rule.max) + .01) push(errors, part, 'constraint-' + k, k.toUpperCase() + ' 허용 치수 범위를 벗어납니다.');
+      if(registeredNumber(rule.step) && Number(rule.step) > 0){ const base = registeredNumber(rule.base) ? Number(rule.base) : registeredNumber(rule.min) ? Number(rule.min) : 0, q = (value - base) / Number(rule.step); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'step-' + k, k.toUpperCase() + ' 변경 단위는 ' + rule.step + 'mm입니다.'); }
+    });
+    if(c.fixed) Object.keys(c.fixed).forEach(k => { if(registeredNumber(c.fixed[k]) && Math.abs(num(part[k]) - Number(c.fixed[k])) > .01) push(errors, part, 'fixed-' + k, k.toUpperCase() + ' 고정 규격 ' + c.fixed[k] + 'mm를 유지해야 합니다.'); });
+    [['finishes', 'finish', '마감'], ['materials', 'mat', '재질'], ['hardware', 'hardware', '하드웨어']].forEach(([key, field, label]) => { if(Array.isArray(c[key]) && c[key].length && !c[key].includes(part[field])) push(errors, part, 'option-' + field, '등록된 ' + label + ' 옵션을 선택하세요.'); });
+    if(Array.isArray(c.incompatibleKeys) && c.incompatibleKeys.length){ const b = bayOfPart(p, part); if(b && inBay(p, b).some(q => q.id !== part.id && c.incompatibleKeys.includes(keyOf(q)))) push(errors, part, 'combination', '같은 칸의 부품 조합이 등록된 조건과 맞지 않습니다.'); }
+    if(registeredNumber(c.mountPitch) && Number(c.mountPitch) > 0 && !isPost){ const q = (y - num(c.mountOrigin)) / Number(c.mountPitch); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'mount-pitch', '등록된 설치 간격 ' + c.mountPitch + 'mm에 맞춰 위치를 지정하세요.'); }
+  }
+  const solids = all.filter(x => x.type !== 'post');
+  const box = part => { const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
+  for(let i = 0; i < solids.length; i++) for(let j = i + 1; j < solids.length; j++){
+    const a = box(solids[i]), b = box(solids[j]);
+    if(Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > .5 && Math.min(a[3], b[3]) - Math.max(a[2], b[2]) > .5){
+      push(errors, solids[i], 'collision', '다른 부품(' + (solids[j].code || TYPE[solids[j].type]) + ')과 겹칩니다.'); errors[errors.length - 1].relatedPartId = solids[j].id;
+    }
+  }
+  const ps = posts(p);
+  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ push(errors, ps[i], 'post-collision', '포스트가 다른 포스트와 겹칩니다.'); errors[errors.length - 1].relatedPartId = ps[i - 1].id; }
+  return {valid: errors.length === 0, errors, warnings, checks, issues: errors.concat(warnings)};
+}
+function proposalMove(p, id, patch){
+  const baseline = clone(p); reconcileAssembly(baseline);
+  const before = validateDesign(baseline), project = clone(baseline); let part = project.parts.find(x => x.id === id);
+  /* 복제 배치도 동일한 검증 경로를 쓴다. 새 부품은 전체 ID·종류를 명시했을 때만 후보에 추가한다. */
+  if(!part && patch && patch.id === id && TYPE[patch.type]){ part = clone(patch); project.parts.push(part); }
+  if(!part){ const errors = [{partId: id, code: 'missing-part', message: '이 부품이 없습니다.'}]; return {valid: false, projectValid: false, project, part: null, errors, warnings: [], issues: errors, newErrors: errors, blockingErrors: errors}; }
+  if(part.type !== 'post' && ('x' in patch || 'w' in patch) && !('leftPostId' in patch || 'rightPostId' in patch)){ delete part.leftPostId; delete part.rightPostId; delete part.attachmentReview; part.attachmentMode = 'free'; }
+  Object.assign(part, patch); reconcileAssembly(project);
+  const result = validateDesign(project), affected = new Set([id]);
+  baseline.parts.concat(project.parts).forEach(q => { if(q.leftPostId === id || q.rightPostId === id) affected.add(q.id); });
+  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const known = new Set(before.errors.map(fingerprint));
+  const newErrors = result.errors.filter(e => !known.has(fingerprint(e)));
+  const touches = e => affected.has(e.partId) || affected.has(e.relatedPartId);
+  const oldAffected = before.errors.filter(touches), blockingErrors = result.errors.filter(touches);
+  /* 기존의 다른 칸 오류가 수정 작업을 막지 않는다. 새 오류는 허용하지 않으며,
+     선택 부품·연결 부품의 남은 오류는 모두 해소되거나 개수가 줄어야 한다. */
+  const accepted = !newErrors.length && (!blockingErrors.length || blockingErrors.length < oldAffected.length);
+  return Object.assign({project, part}, result, {projectValid: result.valid, valid: accepted, newErrors, blockingErrors});
 }
 const qtyText = L => L.item.unit === 'M' ? (Math.round(L.qty * 100) / 100) + ' m' : fmt(L.qty) + ' EA';
 
+function modelSnapshot(item){
+  if(!item || !item.model) return null;
+  const out = {}, model = item.model;
+  /* 파일 본문은 별도 저장소에 둔다. 프로젝트에는 당시 모델의 참조·규격만 고정한다. */
+  ['format', 'ref', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'revision', 'hash', 'source'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
+  return out;
+}
 function newPart(type, o){
-  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: ''};
+  o = o || {};
+  const key = type === 'shelf' ? 'shelf-' + (o.mat || 'metal') : type;
+  const item = o.catalogId || o.code ? catFind(key, o.code, o.catalogId) : null;
+  const model = Object.prototype.hasOwnProperty.call(o, 'model') ? modelSnapshot({model: o.model}) : modelSnapshot(item);
+  o = Object.assign({}, o, {model});
+  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null, brand: item && item.brand || '', modelName: item && (item.modelName || item.line) || '', catalogSource: item && item.source || ''};
   if(type === 'post') return Object.assign(base, {x: 200, h: 2300}, o);
   if(type === 'shelf') return Object.assign(base, {x: 220, w: 860, y: 1800, d: 400, mat: 'metal', woodColor: '#b08d6a', woodTex: null, glass: 'clear', gOpacity: GLASS.clear.opacity, gReflect: GLASS.clear.reflect, led: false, ledOff: 30}, o);
   if(type === 'hanger') return Object.assign(base, {x: 220, w: 860, y: 1900, z: 280}, o);
   return Object.assign(base, {x: 220, w: 860, y: 150, h: 560, d: 450, rows: 3, mat: 'wood', woodColor: '#b08d6a', woodTex: null}, o);
 }
 /* 칸 추가: 필요한 포스트를 자동으로 세운다 */
-function addBay(p, wInner){
-  const ps = posts(p), r = p.room, hgt = ps.length ? ps[ps.length - 1].h : Math.min(2300, r.h - 50);
+function addBay(p, wInner, selectedItem){
+  addBay.lastError = '';
+  if(!registeredNumber(wInner) || Number(wInner) <= 0){ addBay.lastError = '칸 폭은 0보다 커야 합니다.'; return false; }
+  const next = clone(p), ps = posts(next), r = next.room;
+  const item = selectedItem ? catFind('post', selectedItem.code, selectedItem.id) : (ps.length ? catFind('post', ps[ps.length - 1].code, ps[ps.length - 1].catalogId) : catFind('post'));
+  const hgt = item && registeredNumber(item.dim) && Number(item.dim) > 0 ? Number(item.dim) : ps.length ? ps[ps.length - 1].h : Math.min(2300, r.h - 50);
+  const ref = {code: item && item.code || '', catalogId: item && item.id || null};
+  if(selectedItem && !item){ addBay.lastError = '선택한 포스트 품목을 찾을 수 없습니다.'; return false; }
   if(!ps.length){
-    const x0 = Math.min(200, Math.max(POST.w / 2, (r.w - wInner - POST.w) / 2));
-    if(x0 + wInner + POST.w + POST.w / 2 > r.w) return false;
-    p.parts.push(newPart('post', {x: snap10(x0), h: hgt, code: (catFind('post') || {}).code || ''}));
-    p.parts.push(newPart('post', {x: snap10(x0) + wInner + POST.w, h: hgt, code: (catFind('post') || {}).code || ''}));
+    const x0 = snap10(Math.min(200, Math.max(POST.w / 2, (r.w - Number(wInner) - POST.w) / 2)));
+    next.parts.push(newPart('post', Object.assign({x: x0, h: hgt}, ref)));
+    next.parts.push(newPart('post', Object.assign({x: x0 + Number(wInner) + POST.w, h: hgt}, ref)));
   } else {
-    const nx = ps[ps.length - 1].x + wInner + POST.w;
-    if(nx + POST.w / 2 > r.w) return false;
-    p.parts.push(newPart('post', {x: nx, h: hgt, finish: ps[ps.length - 1].finish, ral: ps[ps.length - 1].ral, ralCode: ps[ps.length - 1].ralCode, code: ps[ps.length - 1].code}));
+    const last = ps[ps.length - 1], nx = last.x + Number(wInner) + POST.w;
+    next.parts.push(newPart('post', Object.assign({x: nx, h: hgt, finish: last.finish, ral: last.ral, ralCode: last.ralCode}, ref)));
   }
-  return true;
+  const result = validateDesign(next);
+  if(!result.valid){ addBay.lastError = result.errors[0].message; return false; }
+  p.parts = next.parts; return true;
 }
 function setBayWidth(p, i, wInner){
-  const b = bays(p)[i]; if(!b) return false;
-  const delta = wInner - b.w; if(!delta) return true;
-  const ps = posts(p); if(ps[ps.length - 1].x + delta + POST.w / 2 > p.room.w) return false;
-  const inside = inBay(p, b), right = p.parts.filter(x => x.type !== 'post' && midX(x) >= b.x1);
-  ps.filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
-  inside.forEach(x => { x.w = Math.max(100, x.w + delta); });
-  right.forEach(x => { x.x += delta; });
-  return true;
+  if(!registeredNumber(wInner) || Number(wInner) <= 0) return false;
+  const next = clone(p); reconcileAssembly(next); const b = bays(next)[i]; if(!b) return false;
+  const delta = Number(wInner) - b.w; if(!delta) return true;
+  const detachedRight = next.parts.filter(x => x.type !== 'post' && !x.leftPostId && midX(x) >= b.x1);
+  posts(next).filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
+  detachedRight.forEach(q => { q.x += delta; }); reconcileAssembly(next);
+  const result = validateDesign(next); if(!result.valid) return false;
+  p.parts = next.parts; return true;
 }
 function removeBay(p, i){
+  reconcileAssembly(p);
   const b = bays(p)[i]; if(!b) return;
   const ps = posts(p), gone = new Set(inBay(p, b).map(x => x.id));
   const span = b.x1 - b.x0;
@@ -162,16 +330,16 @@ function removeBay(p, i){
   else if(i === 0){ gone.add(b.a.id); }
   else {
     gone.add(b.b.id);
-    p.parts.forEach(x => { if(!gone.has(x.id)){ if(x.type === 'post' ? x.x > b.x1 : midX(x) >= b.x1) x.x -= span; } });
+    p.parts.forEach(x => { if(!gone.has(x.id)){ if(x.type === 'post' ? x.x > b.x1 : midX(x) >= b.x1) x.x -= span; if(x.leftPostId === b.b.id) x.leftPostId = b.a.id; } });
   }
-  p.parts = p.parts.filter(x => !gone.has(x.id));
+  p.parts = p.parts.filter(x => !gone.has(x.id)); reconcileAssembly(p);
 }
 /* 자동 배치: 누른 품목을 선택한 칸의 빈 자리에 놓는다 */
 function autoPlace(p, item, bayIndex){
   let bs = bays(p);
   if(!bs.length){ if(!addBay(p, S.bayW)) return {err: '공간 폭이 좁아 칸을 만들 수 없습니다. 프로젝트 정보에서 공간 치수를 확인하세요.'}; bs = bays(p); bayIndex = 0; }
   const bay = bs[clamp(num(bayIndex, 0), 0, bs.length - 1)], used = inBay(p, bay), top = bay.top;
-  const base = {x: bay.x, w: bay.w, code: item.code};
+  const base = {x: bay.x, w: bay.w, code: item.code, catalogId: item.id, leftPostId: bay.a.id, rightPostId: bay.b.id, attachmentMode: 'span'};
   const key = item.key;
   if(key.indexOf('shelf') === 0){
     const mat = key.split('-')[1];
@@ -242,7 +410,7 @@ function swapPart(p, part, it){
   if((part.type === 'post') !== (k === 'post')) return {err: part.type === 'post' ? '포스트는 포스트 품목으로만 바꿀 수 있습니다.' : '포스트 품목으로는 바꿀 수 없습니다. 칸 추가를 쓰세요.'};
   const type = k.indexOf('shelf') === 0 ? 'shelf' : k, d = num(it.dim);
   if(type === part.type){
-    part.code = it.code;
+    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || '';
     if(type === 'shelf'){ part.mat = k.split('-')[1]; if(d) part.d = d; }
     if(type === 'hanger' && d) part.z = d;
     if(type === 'drawer' && d) part.h = d;
@@ -261,7 +429,7 @@ function swapPart(p, part, it){
     q = type === 'shelf' ? newPart('shelf', {x: part.x, w: part.w, y, d: d || 400, mat: k.split('-')[1], code: it.code}) : newPart('hanger', {x: part.x, w: part.w, y, z: d || 280, code: it.code});
     p.parts.splice(i, 1, q);
   }
-  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode;
+  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); q.brand = it.brand || ''; q.modelName = it.modelName || it.line || ''; q.catalogSource = it.source || ''; if(b) attachToBay(q, b);
   return {part: q};
 }
 /* 공간 폭에 맞춰 칸을 나누고 기본 구성을 채운다 */
@@ -282,6 +450,7 @@ function autoLayout(p, bayW){
     else if(kind === 1){ sh(T - 400, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect}); sh(T - 750, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect, led: true}); sh(T - 1100, 'wood', {}); p.parts.push(newPart('drawer', {x, w, y: 150, h: 560, code: code('drawer')})); }
     else { hg(T - 120); sh(Math.round((T - 120) / 2 / 10) * 10, 'metal', {led: true}); hg(Math.round((T - 120) / 2 / 10) * 10 - 120); }
   }
+  const bs = bays(p); p.parts.forEach(part => { const it = catFind(keyOf(part), part.code); if(it){ part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || ''; } if(part.type !== 'post'){ const b = bs.find(b => Math.abs(b.x - part.x) < .5); if(b) attachToBay(part, b); } });
 }
 function blankProject(o){
   return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', cat: S.pcat, seg: S.seg, line: S.pcat === 'kitchen' ? '' : 'PAAVO', wall: 'white',
@@ -298,7 +467,7 @@ function makeExample(){
 function stats(list){
   const n = list.length; if(!n) return null;
   const sum = {post: 0, shelf: 0, hanger: 0, drawer: 0, led: 0};
-  list.forEach(p => (p.parts || []).forEach(x => { sum[x.type] = (sum[x.type] || 0) + 1; if(x.type === 'shelf' && x.led) sum.led += Math.max(0, x.w - 60) / 1000; }));
+  list.forEach(p => (p.parts || []).forEach(x => { sum[x.type] = (sum[x.type] || 0) + 1; if(x.type === 'shelf' && x.led) sum.led += lightingLength(x) / 1000; }));
   return {n, rows: [['포스트', sum.post / n, '개'], ['선반', sum.shelf / n, '개'], ['행거바', sum.hanger / n, '개'], ['서랍', sum.drawer / n, '개'], ['조명', sum.led / n, 'm']]};
 }
 
@@ -335,11 +504,11 @@ const LS = {
 };
 const IMG = new Map();
 const Store = {
-  mode: 'pending', db: null, user: null, uid: null, dl: null, off: [], hooks: {},
+  mode: 'pending', db: null, user: null, uid: null, dl: null, off: [], hooks: {}, protectedImages: new Set(),
   emit(n){ if(this.hooks[n]) this.hooks[n](); },
   async init(){
     /* 외부 사이트로 열렸으면 아이디·비밀번호 로그인부터 한다(c_site.js) */
-    if(window.KLANT_FIREBASE && window.firebase){ Site.start(window.KLANT_FIREBASE); return; }
+    if(window.KLANT_FIREBASE){ Site.start(window.KLANT_FIREBASE); return; } /* 서버 설정이 있는 배포본은 SDK 오류 때 로컬 관리자 모드로 내려가지 않는다 */
     const use = n => { try{ return (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null); }catch(e){ return Promise.resolve(null); } };
     const late = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(undefined), ms))]);
     use('downloads').then(d => { this.dl = d || null; this.emit('caps'); });
@@ -354,8 +523,8 @@ const Store = {
   },
   goLocal(){
     this.mode = 'local'; S.admin = true;
-    const m = LS.get('klant.projects.v1', {}); S.projects = Object.keys(m).map(k => m[k]);
-    S.catalogDb = LS.get('klant.catalog.v1', []); this.useLibrary(LS.get('klant.library.v1', []));
+    const m = LS.get('klant.projects.v1', {}); this.useProjects(Object.keys(m).map(k => m[k]));
+    this.useCatalogRows(LS.get('klant.catalog.v1', [])); this.useLibrary(LS.get('klant.library.v1', []));
     this.emit('mode'); this.emit('projects'); this.emit('catalog'); this.emit('library');
   },
   async goAccount(db, user){
@@ -371,11 +540,11 @@ const Store = {
     try{
       this.off.push(db.collection('data/users/' + uid).onSnapshot(s => {
         if(fresh(s)) done();
-        S.projects = s.docs.map(d => d.data()).filter(x => x && x.kind === 'project').map(clone); /* 받은 문서는 고정되어 있어 사본으로 다룬다 */
+        this.useProjects(s.docs.map(d => Object.assign({id: d.id}, d.data())).filter(x => x && x.kind === 'project').map(clone)); /* 받은 문서는 고정되어 있어 사본으로 다룬다 */
         this.emit('projects');
       }, () => { done(); if(this.db === db) this.emit('fail'); }));
       this.off.push(db.collection('parts').onSnapshot(s => {
-        S.catalogDb = s.docs.map(d => Object.assign({}, d.data(), {id: d.id})); S.catFresh = fresh(s); this.emit('catalog');
+        this.useCatalogRows(s.docs.map(d => Object.assign({}, d.data(), {id: d.id}))); S.catFresh = fresh(s); this.emit('catalog');
       }, () => {}));
       this.off.push(db.collection('library').onSnapshot(s => {
         this.useLibrary(s.docs.map(d => Object.assign({}, d.data(), {id: d.id}))); this.emit('library');
@@ -384,29 +553,107 @@ const Store = {
   },
   /* 로그아웃: 받아 둔 내용을 모두 비운다(같은 기기를 다음 사람이 쓸 수 있다) */
   leave(){
+    if(typeof closeDlg==='function')closeDlg();
+    if(typeof HISTORY!=='undefined')clearTimeout(HISTORY.timer);
     this.off.forEach(f => { try{ f(); }catch(e){} }); this.off = []; this.db = null; this.user = null; this.uid = null; this.mode = 'pending';
-    S.projects = []; S.catalogDb = []; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
+    this.protectedImages.clear(); S.projects = []; S.trashProjects = []; S.catalogDb = []; S.catalogInitialized = false; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
     this.emit('catalog'); this.emit('projects'); this.emit('library');
   },
   mine(){ return this.db.collection('data/users/' + this.uid); },
   imgs(){ return this.db.collection('data/users/' + this.uid + '/lists/images'); },
-  async saveProject(p){
-    const body = clone(p); body.kind = 'project'; delete body.example;
-    if(this.mode === 'account'){ await this.mine().doc(body.id).set(body); return; }
-    const m = LS.get('klant.projects.v1', {}); m[body.id] = body;
-    if(!LS.set('klant.projects.v1', m)) throw {code: 'quota_exceeded'};
-    S.projects = Object.keys(m).map(k => m[k]); this.emit('projects');
+  /* 프로젝트 ID와 소유자는 저장·복원·임시 저장 모두 같은 범위로 검사한다. */
+  projectId(p){ const id = typeof p === 'string' ? p : p && p.id; if(typeof id !== 'string' || !id || id.length > 180 || /[\/]/.test(id)) throw {code: 'invalid-project'}; return id; },
+  ownerKey(){ if(this.mode === 'account'){ if(!this.uid) throw {code: 'permission-denied'}; return this.uid; } if(this.mode === 'local') return 'local'; throw {code: 'permission-denied'}; },
+  pinProject(p){ const walk = v => { if(typeof v === 'string'){ if(v.length < 200) this.protectedImages.add(v); } else if(Array.isArray(v)) v.forEach(walk); else if(v && typeof v === 'object') Object.values(v).forEach(walk); }; walk(p); },
+  useProjects(rows){
+    rows.forEach(p => this.pinProject(p));
+    S.projects = rows.filter(p => !p.deletedAt);
+    S.trashProjects = rows.filter(p => !!p.deletedAt);
   },
-  async deleteProject(p){
-    const ids = [].concat(p.photos || [], p.room && p.room.plan ? [p.room.plan] : [], (p.parts || []).map(x => x.woodTex).filter(Boolean), [p.room && p.room.face].concat(['plan', 'elev', 'elev2', 'elev3', 'elev4'].map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean));
+  async getProject(id, ownerUid){
+    id = this.projectId(id); const owner = ownerUid || this.ownerKey();
+    if(owner !== this.ownerKey() && !S.admin) throw {code: 'permission-denied'};
+    if(this.mode === 'account'){ const snap = await this.db.collection('data/users/' + owner).doc(id).get(); return snap.exists ? Object.assign({id, ownerUid: owner}, clone(snap.data())) : null; }
+    return clone(LS.get('klant.projects.v1', {})[id] || null);
+  },
+  async listProjects(ownerUid, options){
+    const owner = ownerUid || this.ownerKey(), includeDeleted = !!(options && options.includeDeleted);
+    if(owner !== this.ownerKey() && !S.admin) throw {code: 'permission-denied'};
+    let rows;
+    if(this.mode === 'account'){ const snap = await this.db.collection('data/users/' + owner).get(); rows = snap.docs.map(d => Object.assign({id: d.id}, clone(d.data()), {ownerUid: owner})).filter(p => p.kind === 'project'); }
+    else rows = Object.values(LS.get('klant.projects.v1', {}));
+    return rows.filter(p => includeDeleted || !p.deletedAt);
+  },
+  /* 관리자 취합은 명시적으로 요청할 때만. 다른 사람의 설계는 이 API에서 읽기만 한다. */
+  async listAdminProjects(options){
+    if(!S.admin || this.mode !== 'account') throw {code: 'permission-denied'};
+    const users = await this.db.collection('users').get(), out = [];
+    for(const u of users.docs){ const profile = u.data() || {}; const rows = await this.listProjects(u.id, options); rows.forEach(p => out.push(Object.assign(p, {ownerName: profile.name || profile.loginId || u.id}))); }
+    return out;
+  },
+  versionSnapshot(p){
+    const copy = clone(p); delete copy.versions; delete copy.thumb; delete copy.example; delete copy.proposals; delete copy.requests;
+    return copy;
+  },
+  projectBody(p, previous, expectedRevision){
+    const revision = previous ? num(previous.revision, 0) : 0;
+    if(revision !== expectedRevision) throw {code: 'conflict', remote: previous ? clone(previous) : null};
+    const body = clone(p); body.id = this.projectId(body); body.kind = 'project'; body.ownerUid = this.ownerKey(); delete body.example;
+    body.revision = revision + 1; body.updatedAt = Date.now();
+    const versions = previous && Array.isArray(previous.versions) ? clone(previous.versions) : [];
+    if(previous) versions.push({revision, savedAt: previous.updatedAt || 0, snapshot: this.versionSnapshot(previous)});
+    body.versions = versions.slice(-8);
+    /* Firestore 한 문서 한도를 넘으면 기존 저장을 덮지 않고 명확히 실패한다. */
+    const encoded = JSON.stringify(body), bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(encoded).byteLength : unescape(encodeURIComponent(encoded)).length;
+    if(bytes > 850 * 1024) throw {code: 'project-too-large'};
+    this.pinProject(body); return body;
+  },
+  async saveProject(p, options){
+    const owner = this.ownerKey(), id = this.projectId(p);
+    if(p.ownerUid && p.ownerUid !== owner) throw {code: 'permission-denied'};
+    const expectedRevision = options && options.expectedRevision != null ? Number(options.expectedRevision) : num(p.revision, 0);
+    if(!Number.isInteger(expectedRevision) || expectedRevision < 0) throw {code: 'invalid-project'};
     if(this.mode === 'account'){
-      await this.mine().doc(p.id).delete();
-      ids.forEach(id => { this.imgs().doc(id).delete().catch(() => {}); });
-      return;
+      if(typeof this.db.runTransaction !== 'function') throw {code: 'atomic-unavailable'};
+      const db=this.db,ref = this.mine().doc(id);
+      return db.runTransaction(async tx => {
+        const snap = await tx.get(ref), previous = snap.exists ? snap.data() : null;
+        if(this.mode!=='account'||this.db!==db||this.ownerKey()!==owner)throw {code:'session-changed'};
+        const body = this.projectBody(p, previous, expectedRevision); tx.set(ref, body); return clone(body);
+      });
     }
-    const m = LS.get('klant.projects.v1', {}); delete m[p.id]; LS.set('klant.projects.v1', m);
-    const im = LS.get('klant.images.v1', {}); ids.forEach(id => { delete im[id]; }); LS.set('klant.images.v1', im);
-    S.projects = Object.keys(m).map(k => m[k]); this.emit('projects');
+    const write = () => {
+      if(this.mode!=='local'||this.ownerKey()!==owner)throw {code:'session-changed'};
+      const m = LS.get('klant.projects.v1', {}), body = this.projectBody(p, m[id] || null, expectedRevision); m[id] = body;
+      if(!LS.set('klant.projects.v1', m)) throw {code: 'quota_exceeded'};
+      this.useProjects(Object.values(m)); this.emit('projects'); return clone(body);
+    };
+    /* Web Locks는 같은 브라우저의 두 탭 저장을 직렬화한다. 이전 브라우저도 revision을 확인한다. */
+    if(typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') return navigator.locks.request('klant-projects-' + owner, write);
+    return write();
+  },
+  draftKey(id){ return 'klant.draft.v2.' + encodeURIComponent(this.ownerKey()) + '.' + encodeURIComponent(this.projectId(id)); },
+  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
+  loadDraft(id){ const row = LS.get(this.draftKey(id), null); return row && row.ownerUid === this.ownerKey() ? row : null; },
+  clearDraft(id){ try{ localStorage.removeItem(this.draftKey(id)); return true; }catch(e){ return false; } },
+  async listVersions(id){ const p = await this.getProject(id); return p && Array.isArray(p.versions) ? clone(p.versions) : []; },
+  async restoreVersion(id, revision, expectedRevision){
+    const current = await this.getProject(id); if(!current) throw {code: 'not-found'};
+    const old = (current.versions || []).find(v => v.revision === revision); if(!old || !old.snapshot) throw {code: 'not-found'};
+    const body = Object.assign(clone(old.snapshot), {id, ownerUid: this.ownerKey(), revision: current.revision, restoredFrom: revision, proposals: current.proposals || [], requests: current.requests || []});
+    return this.saveProject(body, {expectedRevision: expectedRevision == null ? current.revision : expectedRevision});
+  },
+  /* 삭제는 휴지통으로 이동한다. 첨부 이미지는 복원·이전 저장본에서 계속 사용하므로 지우지 않는다. */
+  async deleteProject(p){
+    const current = await this.getProject(this.projectId(p)); if(!current) throw {code: 'not-found'};
+    const expected = p.revision == null ? num(current.revision, 0) : num(p.revision, 0);
+    const body = Object.assign(clone(current), {deletedAt: Date.now()});
+    const saved = await this.saveProject(body, {expectedRevision: expected}); this.clearDraft(p.id); return saved;
+  },
+  async restoreProject(p){
+    const current = await this.getProject(this.projectId(p)); if(!current) throw {code: 'not-found'};
+    const body = clone(current); delete body.deletedAt;
+    return this.saveProject(body, {expectedRevision: p.revision == null ? num(current.revision, 0) : num(p.revision, 0)});
   },
   async putImage(dataUrl){ const id = rid('i'); await this.keepImage(id, dataUrl); return id; },
   /* 번호를 미리 정해 둔 이미지를 올린다(도면에서 만든 그림은 프로젝트를 저장할 때 올린다) */
@@ -415,47 +662,90 @@ const Store = {
     if(this.mode === 'account') await this.imgs().doc(id).set({kind: 'image', dataUrl, at: Date.now()});
     else { const im = LS.get('klant.images.v1', {}); im[id] = dataUrl; if(!LS.set('klant.images.v1', im)) throw {code: 'quota_exceeded'}; }
   },
-  async getImage(id){
+  async getImage(id, ownerUid){
     if(!id) return null;
-    if(IMG.has(id)) return IMG.get(id);
+    const owner = ownerUid || (this.mode === 'account' && S.cur && S.cur.ownerUid) || this.uid;
+    if(this.mode === 'account' && owner !== this.uid && !S.admin) return null;
+    const key = this.mode === 'account' && owner !== this.uid ? owner + '::' + id : id;
+    if(IMG.has(key)) return IMG.get(key);
     let u = null;
     try{
-      if(this.mode === 'account'){ const s = await this.imgs().doc(id).get(); u = s.exists ? (s.data() || {}).dataUrl || null : null; }
+      if(this.mode === 'account'){ const s = await this.db.collection('data/users/' + owner + '/lists/images').doc(id).get(); u = s.exists ? (s.data() || {}).dataUrl || null : null; }
       else u = (LS.get('klant.images.v1', {}))[id] || null;
     }catch(e){ u = null; }
-    if(u) IMG.set(id, u);
+    if(u) IMG.set(key, u);
     return u;
   },
   dropImage(id){
+    /* 저장 이력·제안·휴지통에서 참조하는 원본은 보존한다. */
+    const known = [].concat(S.projects || [], S.trashProjects || [], S.cur ? [S.cur] : []);
+    if(this.protectedImages.has(id) || known.some(p => JSON.stringify(p).includes(JSON.stringify(id)))) return;
     IMG.delete(id);
     if(this.mode === 'account') this.imgs().doc(id).delete().catch(() => {});
     else { const im = LS.get('klant.images.v1', {}); delete im[id]; LS.set('klant.images.v1', im); }
   },
-  /* 제품·단가(공유): 관리자만 쓴다. 저장소가 비어 있으면 예시 품목을 함께 올린 뒤 고친다 */
-  async saveItem(item){
-    const body = clone(item); delete body.sample;
-    if(this.mode === 'account'){
-      if(!S.catalogDb.length){ for(const s of S.catalog){ if(s.id !== body.id){ const b = clone(s); await this.db.collection('parts').doc(b.id).set(b); } } }
-      await this.db.collection('parts').doc(body.id).set(body); return;
-    }
-    let list = S.catalogDb.length ? clone(S.catalogDb) : clone(S.catalog);
-    const i = list.findIndex(x => x.id === body.id); if(i >= 0) list[i] = body; else list.push(body);
-    LS.set('klant.catalog.v1', list); S.catalogDb = list; this.emit('catalog');
+  /* _meta는 품목이 아니다. 최초 관리 이후 빈 카탈로그도 모든 계정에서 빈 상태로 유지한다. */
+  useCatalogRows(rows){
+    rows = Array.isArray(rows) ? rows : [];
+    const meta = rows.find(row => row && row.id === '_meta');
+    S.catalogDb = rows.filter(row => row && row.id !== '_meta');
+    S.catalogInitialized = !!(meta && meta.initialized === true) || S.catalogDb.length > 0;
   },
-  async deleteItem(id){
+  async writeCatalogItem(body, deletedId){
+    if(!S.admin) throw {code: 'permission-denied'};
+    const id = body ? body.id : deletedId;
+    if(typeof id !== 'string' || !id || id === '_meta' || /[\/]/.test(id)) throw {code: 'invalid_argument'};
+    const meta = {id: '_meta', kind: 'catalog-meta', initialized: true, schema: 1, updatedAt: Date.now()};
     if(this.mode === 'account'){
-      if(!S.catalogDb.length){ for(const s of S.catalog){ if(s.id !== id){ const b = clone(s); await this.db.collection('parts').doc(b.id).set(b); } } return; }
-      await this.db.collection('parts').doc(id).delete(); return;
+      const collection = this.db.collection('parts'), marker = collection.doc('_meta'), ref = collection.doc(id);
+      /* Firebase에서는 메타와 변경을 한 번에 반영한다. 다른 저장소는 메타 저장 성공 후에만 품목을 변경한다. */
+      if(typeof this.db.batch === 'function'){
+        const batch = this.db.batch(); batch.set(marker, meta); if(body) batch.set(ref, body); else batch.delete(ref); await batch.commit();
+      } else {
+        await marker.set(meta); if(body) await ref.set(body); else await ref.delete();
+      }
+      return;
     }
-    const list = (S.catalogDb.length ? clone(S.catalogDb) : clone(S.catalog)).filter(x => x.id !== id);
-    LS.set('klant.catalog.v1', list); S.catalogDb = list; this.emit('catalog');
+    const list = clone(S.catalogDb || []).filter(row => row.id !== id && row.id !== '_meta');
+    if(body) list.push(body);
+    /* 기존 배열 안에 메타를 함께 보관하여 목록·초기화 여부가 한 localStorage 쓰기로 저장된다. */
+    if(!LS.set('klant.catalog.v1', [meta].concat(list))) throw {code: 'quota_exceeded'};
+    this.useCatalogRows([meta].concat(list)); this.emit('catalog');
+  },
+  /* 실제로 저장한 품목만 등록한다. 화면용 예시를 전체 복제하거나 자동으로 되살리지 않는다. */
+  async saveItem(item){
+    const body = clone(item); /* 출처가 확인되어 명시적으로 전환하기 전까지 sample 값을 유지한다. */
+    return this.writeCatalogItem(body);
+  },
+  async deleteItem(id){ return this.writeCatalogItem(null, id); },
+  /* GLB 원본은 공유 자료의 조각 저장소에 한 번만 보관한다. 프로젝트에는 modelRef만 저장한다. */
+  async putModel(descriptor){
+    if(!S.admin) throw {code: 'permission-denied'};
+    const body = clone(descriptor), raw = body.data || body.dataUrl;
+    if(body.format !== 'glb' || typeof raw !== 'string' || !/^data:(model\/gltf-binary|application\/octet-stream);base64,/.test(raw)) throw {code: 'invalid-model'};
+    const json = JSON.stringify(body);
+    if(json.length > 8 * 1024 * 1024) throw {code: 'model-too-large'};
+    const id = rid('model_'), row = {id, kind: 'model', name: String(body.name || 'GLB 모델').slice(0, 100), at: Date.now(), format: 'glb', modelEncoding: 'json'};
+    /* saveLib는 base64 문자열에 국한되지 않고 UTF-8 JSON 문자열도 그대로 나눠 저장한다. */
+    await this.saveLib(row, json); return id;
+  },
+  async getModel(id){
+    id = this.projectId(id);
+    let row;
+    if(this.mode === 'account'){ const snap = await this.db.collection('library').doc(id).get(); row = snap.exists ? Object.assign({id}, snap.data()) : null; }
+    else row = LS.get('klant.library.v1', []).find(x => x.id === id);
+    if(!row || row.kind !== 'model') throw {code: 'not-found'};
+    const text = await this.libData(row); let body;
+    try{ body = JSON.parse(text); }catch(e){ throw {code: 'invalid-model'}; }
+    if(body.format !== 'glb' || typeof (body.data || body.dataUrl) !== 'string') throw {code: 'invalid-model'};
+    return body;
   },
   /* 자료실: 목록에 보이는 정보(library/<id>)와 내용 조각(library/<id>/chunks/<번호>)을 따로 둔다.
      목록을 열 때는 작은 미리보기만 받고, 원본은 누를 때 받는다. 분류와 그 안의 폴더 이름은 library/_cats 문서에 있다 */
   useLibrary(rows){
     const c = rows.find(x => x.id === '_cats'), named = x => x && x.id && typeof x.name === 'string' && x.name.trim(), tidy = x => ({id: String(x.id), name: x.name.trim().slice(0, 30)});
     const list = c && Array.isArray(c.list) ? c.list.filter(named).map(x => Object.assign(tidy(x), {folders: Array.isArray(x.folders) ? x.folders.filter(named).map(tidy) : []})) : [];
-    S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats');
+    S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats' && x.kind !== 'model');
   },
   libChunks(id){ return this.db.collection('library/' + id + '/chunks'); },
   async saveCats(list){
@@ -468,7 +758,7 @@ const Store = {
   /* 내용(base64 글)을 문서 한 장에 들어가는 크기로 나눠 먼저 올리고, 목록 정보는 맨 끝에 적는다 */
   async saveLib(row, b64, onStep){
     if(this.mode === 'account'){
-      const size = Site.on ? 900000 : 180000, n = Math.max(1, Math.ceil(b64.length / size)), ref = this.libChunks(row.id);
+      const size = row.kind === 'model' ? 600000 : (Site.on ? 900000 : 180000), n = Math.max(1, Math.ceil(b64.length / size)), ref = this.libChunks(row.id);
       try{
         for(let i = 0; i < n; i++){ await ref.doc(String(i)).set({d: b64.slice(i * size, (i + 1) * size)}); if(onStep) onStep(i + 1, n); }
         await this.db.collection('library').doc(row.id).set(Object.assign({}, row, {n}));
@@ -500,16 +790,28 @@ const Store = {
   }
 };
 function useCatalog(){
-  const db = S.catalogDb || [];
+  const rows = S.catalogDb || [], meta = rows.find(x => x && x.id === '_meta');
+  const db = rows.filter(x => x && x.id !== '_meta');
+  if(meta && meta.initialized === true) S.catalogInitialized = true;
   const ord = Object.keys(KEYS), rank = x => { const i = ord.indexOf(x.key); return i < 0 ? 99 : i; };
-  if(db.length){ S.catalog = db.slice().sort((a, b) => rank(a) - rank(b) || String(a.code).localeCompare(String(b.code))); S.catSample = db.some(x => x.sample); }
+  if(S.catalogInitialized || db.length){ S.catalog = db.slice().sort((a, b) => rank(a) - rank(b) || String(a.code).localeCompare(String(b.code))); S.catSample = db.some(x => x.sample); }
   else { S.catalog = SAMPLE_CATALOG; S.catSample = true; }
 }
 function saveError(e){
   const c = e && e.code;
+  if(c==='session-changed')return '로그인 계정이 변경되어 저장을 중단했습니다. 원래 계정에서 프로젝트를 다시 열어 주세요.';
+  if(c==='project-too-large')return '프로젝트 저장 크기를 초과했습니다. 제안 이력을 별도 파일로 보관한 뒤 정리해 주세요.';
+  if(c==='atomic-unavailable')return '현재 저장소는 동시 저장 검증을 지원하지 않습니다. 계정 저장소 연결을 확인하세요.';
+  if(c==='conflict')return '다른 탭 또는 기기에서 먼저 저장했습니다. 최신 저장본을 확인하세요.';
+  if(c === 'model-too-large') return '3D 모델이 저장 한도를 넘었습니다. 텍스처와 메시를 최적화한 5MB 이하 GLB로 다시 시도하세요.';
+  if(c === 'invalid-model') return 'GLB 모델 형식이나 저장 데이터가 올바르지 않습니다.';
+  if(c === 'conflict') return '다른 탭에서 먼저 저장했습니다. 현재 변경은 임시 저장에 남아 있습니다. 최신 저장본을 열거나 별도 사본으로 저장하세요.';
+  if(c === 'atomic-unavailable') return '이 저장소는 동시 저장 충돌 검사를 지원하지 않습니다. 백업 파일로 보관한 뒤 관리자에게 문의하세요.';
+  if(c === 'project-too-large') return '프로젝트와 저장 이력이 문서 한도를 넘었습니다. 원본 이미지 크기를 줄인 사본을 저장하거나 관리자에게 문의하세요.';
   if(c === 'quota_exceeded') return '저장 공간이 가득 찼습니다. 쓰지 않는 프로젝트나 이미지를 지운 뒤 다시 저장하세요.';
   if(c === 'invalid_argument') return '이 계정에는 저장 권한이 없습니다. 링크 소유자에게 기여자 이상 권한을 요청하세요.';
   if(c === 'permission-denied') return '이 계정에는 이 작업을 할 권한이 없습니다. 관리자에게 문의하세요.';
   if(c === 'resource-exhausted') return '오늘 쓸 수 있는 서버 사용량을 넘었습니다. 내일 다시 시도하거나 관리자에게 알려 주세요.';
   return '저장하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하세요.';
 }
+

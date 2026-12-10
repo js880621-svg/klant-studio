@@ -1,0 +1,179 @@
+/* Shared project workflow. Pure design data is the source for every view and issued quote. */
+const HISTORY = {undo: [], redo: [], last: '', timer: null, applying: false, edit: 0, draftError: false};
+function historyValue(p){ const q = clone(p); delete q.versions; delete q.thumb; return q; }
+function historyBegin(){ clearTimeout(HISTORY.timer); HISTORY.undo = []; HISTORY.redo = []; HISTORY.last = JSON.stringify(historyValue(S.cur)); HISTORY.edit = 0; HISTORY.applying = false; historyButtons(); }
+function historyButtons(){ const u = $('#historyUndo'), r = $('#historyRedo'); if(u) u.disabled = !HISTORY.undo.length; if(r) r.disabled = !HISTORY.redo.length; updateSaveStatus(); }
+function updateSaveStatus(text){ const el = $('#saveStatus'); if(el) el.textContent = text || (saving ? '저장 중' : (S.dirty ? '저장하지 않은 변경' : '저장됨 · v' + num(S.cur && S.cur.revision))); }
+function noteEdit(){
+  if(!S.cur || HISTORY.applying) return;
+  const next = JSON.stringify(historyValue(S.cur)); if(next === HISTORY.last) return;
+  if(HISTORY.last) HISTORY.undo.push(HISTORY.last); if(HISTORY.undo.length > 40) HISTORY.undo.shift();
+  HISTORY.last = next; HISTORY.redo = []; HISTORY.edit++; S.dirty = true; historyButtons();
+  clearTimeout(HISTORY.timer); HISTORY.timer = setTimeout(() => {
+    try { if(!Store.saveDraft(S.cur))throw Error('quota'); HISTORY.draftError = false; }
+    catch(e){ if(!HISTORY.draftError){ HISTORY.draftError = true; toast('자동 임시 저장 공간이 부족합니다. 프로젝트 저장을 눌러 주세요.'); } }
+  }, 450);
+}
+function historyStep(redo){
+  if(!S.cur) return; const from = redo ? HISTORY.redo : HISTORY.undo, to = redo ? HISTORY.undo : HISTORY.redo; if(!from.length) return;
+  to.push(HISTORY.last); const next = from.pop(), live = S.cur;
+  S.cur = Object.assign(JSON.parse(next), {revision: live.revision, versions: live.versions, thumb: live.thumb});
+  HISTORY.last = next; HISTORY.edit++; HISTORY.applying = true; S.dirty = true; S.sel = null;
+  if(V.ok){ V.buildRoom(); V.rebuild(); } renderDesign(); HISTORY.applying = false; historyButtons(); if(!Store.saveDraft(S.cur))toast('임시 저장 공간이 부족합니다. 프로젝트 저장을 눌러 주세요.');
+}
+function svgPlan(p){
+  const r = p.room, fs = Math.max(52, r.w / 50), root = svg('svg', {viewBox: [-200,-250,r.w+400,r.d+500].join(' '), role:'img','aria-label':'평면도, 단위 mm', preserveAspectRatio:'xMidYMid meet'});
+  root.append(svg('rect',{x:0,y:0,width:r.w,height:r.d,fill:'#fafafa',stroke:'#aaa','stroke-width':3,'stroke-dasharray':(r.walls||[]).length?'20 12':null}));
+  const label=(x,y,text)=>svg('text',{x,y,'text-anchor':'middle','font-size':fs,fill:'#333'},text);
+  root.append(label(r.w/2,-90,fmt(r.w)+' mm'),label(r.w/2,r.d+150,'깊이 '+fmt(r.d)+' mm · 천장 '+fmt(r.h)+' mm'));
+  drawPlanWalls(root,p);
+  const shown=new Set();p.parts.slice().sort((a,b)=>num(b.y)-num(a.y)).forEach(q=>{
+    const post=q.type==='post', d=post?POST.d:(q.type==='hanger'?26:num(q.d,30)), x=post?q.x-POST.w/2:q.x, z=POST.gap+(post?0:POST.d)+(q.type==='hanger'?num(q.z,280)-13:0), w=post?POST.w:q.w;
+    const key=[q.type,x,z,w,d].join(':');if(shown.has(key)&&q.id!==S.sel)return;shown.add(key);
+    const g=svg('g',{style:'cursor:pointer'}); g.append(svg('rect',{x,y:z,width:w,height:d,fill:finHex(q),'fill-opacity':q.type==='shelf'?.35:.7,stroke:q.id===S.sel?'#b66c09':'#333','stroke-width':q.id===S.sel?12:3}));
+    if(!post && (q.id===S.sel || q.type==='drawer')) g.append(label(x+w/2,z+d/2,TYPE[q.type]+' '+fmt(q.w)));
+    g.addEventListener('click',()=>select(q.id)); root.append(g);
+  });
+  return root;
+}
+function drawPlanWalls(root,p){
+  const r=p.room;
+  if(p.walls&&p.walls.on){const bs=wallBoxes(p.walls).filter(b=>b.g<2);bs.forEach(b=>root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:b.g?'#b9b4aa':'#55585c'})));p.walls.opens.forEach(o=>{const b=wallSpan(p.walls,o.r);root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:'#2f9e5a','fill-opacity':.5}));});return;}
+  (r.walls || []).forEach(w=>{
+    root.append(svg('line',{x1:w.x1,y1:w.z1,x2:w.x2,y2:w.z2,stroke:'#555','stroke-width':Math.max(1,num(w.thickness,1))}));
+    const length=Math.hypot(w.x2-w.x1,w.z2-w.z1);if(!length)return;
+    (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
+  });
+}
+function renderPlan(){renderInteractivePlan();}
+function svgElevation(p){
+  const r=p.room,root=svg('svg',{viewBox:[-100,-150,r.w+200,r.h+350].join(' '),role:'img','aria-label':'제안 입면도, 단위 mm'});
+  root.append(svg('rect',{x:0,y:0,width:r.w,height:r.h,fill:'#fff',stroke:'#666','stroke-width':5}));
+  p.parts.forEach(q=>{const post=q.type==='post',w=post?POST.w:q.w,hh=post?q.h:(q.type==='shelf'?THICK[q.mat]:q.type==='hanger'?25:q.h),x=post?q.x-POST.w/2:q.x,y=post?r.h-q.h:r.h-num(q.y)-(q.type==='drawer'?q.h:0);root.append(svg('rect',{x,y,width:w,height:hh,fill:q.mat==='wood'?(q.woodColor||'#b08d6a'):finHex(q),stroke:'#444','stroke-width':2}));if(q.led){const l=lightingLength(q);root.append(svg('line',{x1:q.x+(q.w-l)/2,y1:y+hh+8,x2:q.x+(q.w+l)/2,y2:y+hh+8,stroke:'#dba645','stroke-width':12}));}});
+  root.append(svg('text',{x:r.w/2,y:-50,'font-size':Math.max(50,r.w/55),'text-anchor':'middle'},fmt(r.w)+' × '+fmt(r.h)+' mm'));
+  return root;
+}
+function redrawFlat(){ if(S.stage==='plan') renderPlan(); else if(S.stage==='elev') renderElev(); }
+function renderInspector(){
+  const body=$('#inspectorBody'); if(!body || !S.cur) return;
+  if(body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { renderValidationBadge(); return; }
+  body.textContent=''; const part=partById(S.sel);
+  if(!part){ body.append(h('h3',{text:'부품을 선택하세요'}),h('p',{class:'note',text:'평면·입면·3D에서 부품을 누르면 치수, 마감과 제작 조건을 확인할 수 있습니다.'})); renderValidationBadge(); return; }
+  const tabs=h('div',{class:'tabs',role:'group','aria-label':'선택 부품 속성'}), detail=h('div');
+  const tab=S.inspectorTab||'size'; [['size','치수·연결'],['finish','마감'],['rules','제작 조건']].forEach(a=>tabs.append(chip(a[1],tab===a[0],()=>{S.inspectorTab=a[0];renderInspector();})));
+  body.append(h('b',{text:TYPE[part.type]+' · '+(part.code||'코드 미지정')}),tabs,detail);
+  const modelStatus=V.modelStatus?V.modelStatus(part):null;if(modelStatus)body.append(h('p',{class:'note',text:'3D 모델: '+(modelStatus.message||modelStatus.status)}));
+  if(tab==='rules'){
+    const v=validateDesign(S.cur), list=v.errors.concat(v.warnings).filter(x=>x.partId===part.id);
+    detail.append(h('p',{class:'note',text:'기하 검토와 등록된 제작 조건을 함께 확인합니다. 미등록 규격은 제작 가능 여부를 보증하지 않습니다.'}));
+    list.forEach(x=>detail.append(h('p',{class:'note',text:x.message})));
+    const item=catFind(keyOf(part),part.code,part.catalogId);
+    detail.append(h('p',{text:'사양 출처: '+((item&&item.source)||'미등록')}),h('p',{text:'단가 출처: '+((item&&item.priceSource)||'미등록')}));
+    if(!list.length) detail.append(h('p',{text:'등록된 조건 내에서 위반이 발견되지 않았습니다.'}));
+  } else {
+    renderForm(detail);
+    Array.from(detail.children).forEach((node,i)=>{
+      if(i===0){ node.hidden=true; return; }
+      const title=(node.querySelector('h3')||{}).textContent||'';
+      const finish=/마감|재질|유리|목재/.test(title);
+      node.hidden=tab==='finish'?!finish:finish;
+    });
+    if(tab==='finish' && part.woodTex){ const scale=part.woodTexScale||{w:1000,h:1000}; detail.append(h('h3',{text:'이미지 실제 반복 크기 (mm)'}),h('div',{class:'grid2'},['w','h'].map(k=>h('label',{class:'fld'},h('span',{text:k==='w'?'가로 반복':'세로 반복'}),h('span',{class:'inp'},h('input',{type:'number',min:1,value:scale[k],onchange:e=>{part.woodTexScale=Object.assign({},scale,{[k]:Math.max(1,num(e.target.value,1000))});changed();}})))))); }
+  }
+  renderValidationBadge();
+}
+function renderValidationBadge(){
+  let box=$('#designValidation'); if(!box){ box=h('div',{id:'designValidation',class:'validation',role:'status'}); $('#inspectorBody').append(box); }
+  const v=validateDesign(S.cur); box.textContent='';
+  const count=v.errors.length; box.append(h('b',{text:count?'설계 점검 '+count+'건':'기하 검토 완료'}));
+  v.errors.slice(0,6).forEach(x=>box.append(h('button',{type:'button',class:'btn sm quiet',text:x.message,onclick:()=>select(x.partId)})));
+  if(v.warnings.length) box.append(h('span',{class:'note',text:'제작 확인 '+v.warnings.length+'건 · 등록되지 않은 사양을 확인하세요.'}));
+}
+function catalogueSpecs(it){
+  if(!S.admin) return;
+  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
+  const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
+  const body=[h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
+    h('label',{class:'fld'},h('span',{text:'제작 조건 JSON'}),h('textarea',{class:'area',style:'min-height:200px',value:JSON.stringify(rules,null,2),id:'catalogRules'})),
+    h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], hardware[], incompatibleKeys[], mountPitch. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
+    h('label',{class:'check'},h('input',{type:'checkbox',checked:!!d.sample,onchange:e=>{d.sample=e.target.checked;}}),'샘플 사양·단가'),
+    h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
+    h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
+    h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
+      const file=e.target.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
+      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent='모델 저장 완료 · 아래 사양 저장을 눌러 품목에 연결하세요.';}
+      catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;}
+    }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
+  openDlg(it.code+' · 사양·3D 모델',body,[h('button',{class:'btn primary',text:'사양 저장',onclick:async()=>{
+    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 사양을 저장하세요.';return;}
+    try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
+      for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
+      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);await Store.saveItem(d);closeDlg();toast('사양을 저장했습니다. 기존 배치 형상은 자동 교체하지 않습니다.');
+    }catch(e){err.textContent=e.message||saveError(e);}
+  }})]);
+}
+async function showTrash(){
+  const rows=S.trashProjects||[], body=[h('p',{class:'note',text:'휴지통의 프로젝트와 첨부 자료는 복원할 수 있습니다. 자동 영구 삭제하지 않습니다.'})];
+  rows.forEach(p=>body.push(h('div',{class:'group'},h('b',{text:p.name}),h('span',{text:day(p.deletedAt)}),h('button',{class:'btn',text:'복원',onclick:async()=>{try{await Store.restoreProject(p);closeDlg();showTrash();}catch(e){toast(saveError(e));}}}))));
+  if(!rows.length)body.push(h('p',{text:'휴지통이 비어 있습니다.'}));openDlg('프로젝트 휴지통',body);
+}
+async function showVersions(){
+  if(!S.cur || S.cur.example)return toast('프로젝트를 먼저 저장하세요.');
+  const rows=await Store.listVersions(S.cur.id),body=[h('p',{class:'note',text:'선택한 저장본을 현재 작업에 불러옵니다. 검토 후 저장하면 새 버전이 됩니다.'})];
+  rows.forEach(v=>body.push(h('div',{class:'group'},h('b',{text:'v'+v.revision+' · '+day(v.savedAt||v.updatedAt)}),h('button',{class:'btn',text:'이 버전 불러오기',onclick:async()=>{
+    try{const restored=clone(v.snapshot); const current=S.cur;S.cur=tidy(Object.assign({},restored,{id:current.id,revision:current.revision,versions:current.versions,proposals:current.proposals||[],requests:current.requests||[]}));closeDlg();changed();if(V.ok)V.buildRoom();renderDesign();toast('저장본을 작업에 불러왔습니다. 저장하면 새 버전으로 남습니다.');}catch(e){toast(saveError(e));}
+  }}))));if(!rows.length)body.push(h('p',{text:'이전 저장본이 없습니다.'}));openDlg('저장 이력',body);
+}
+async function showAdminProjects(){
+  const body=h('div',null,h('p',{text:'관리자 권한으로 프로젝트를 확인하는 중입니다.'}));openDlg('관리자 프로젝트 취합',body);
+  try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
+  catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
+}
+function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
+async function issueProposal(){
+  if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
+  if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
+  const v=validateDesign(S.cur);if(v.errors.length)return toast('설계 점검 '+v.errors.length+'건을 먼저 수정하세요.');
+  const p=S.cur;if(S.dirty){const saved=await saveCurrent();if(!saved||S.cur!==p||S.dirty)return toast('제안 기준 설계를 먼저 저장해 주세요.');}
+  const pending=p.parts.map(q=>V.modelStatus?V.modelStatus(q):null).filter(s=>s&&['loading','error','mismatch','fixed'].includes(s.status));
+  if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');
+  const proposal=issueData(p);
+  if(V.ok){try{const image=V.snap(1280,800,{mode:'render',q:.85});proposal.imageRef=await Store.putImage(image);}catch(e){toast('3D 이미지는 만들지 못했습니다. 도면과 견적 제안은 계속할 수 있습니다.');}}
+  if(S.cur!==p)return;
+  p.proposals=(p.proposals||[]).concat(proposal);changed();const saved=await saveCurrent();if(saved)showProposal(proposal);else toast('제안은 아직 저장되지 않았습니다. 저장 상태를 확인하세요.');
+}
+function showProposalList(){
+  const p=S.cur,list=p.proposals||[],body=h('div',null,h('p',{class:'note',text:'각 제안은 발행 당시 설계와 단가를 유지합니다. 저장 공간 제한으로 프로젝트당 5개까지 보관합니다.'}));
+  list.forEach(q=>body.append(h('div',{class:'group'},h('b',{text:day(q.at)+' · 기준 v'+q.revision}),h('p',{text:q.id+' · '+won(q.quote.total)}),h('div',{class:'grid2'},h('button',{class:'btn',text:'제안 열기',onclick:()=>showProposal(q)}),delBtn(()=>{if(S.cur!==p)return;askDelete('제안본 삭제','제안본과 기록한 의견을 프로젝트에서 제거합니다. 필요한 제안은 먼저 제안 파일 저장으로 보관하세요.',async()=>{p.proposals=p.proposals.filter(x=>x.id!==q.id);changed();closeDlg();showProposalList();});},'제안 삭제')))));
+  if(!list.length)body.append(h('p',{text:'저장된 제안이 없습니다.'}));openDlg('고객 제안 목록',body,[h('button',{class:'btn primary',text:'새 제안 저장',onclick:issueProposal})]);
+}
+async function showProposal(proposal){
+  const p=proposal.design, quote=proposal.quote, body=h('div',{class:'proposal'}), err=h('p',{class:'note'});
+  body.append(h('p',{text:'발행 기준 v'+proposal.revision+' · '+day(proposal.at)+' · 제안 '+proposal.id}),h('h2',{text:p.name}),h('p',{text:'담당 '+p.manager+' · '+(p.line||'')}));
+  if(proposal.imageRef){const im=h('img',{class:'bigimg',alt:'발행 시점 3D 검토 이미지'});body.append(im);Store.getImage(proposal.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});}
+  body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));
+  const ft=h('table',null,h('thead',null,h('tr',null,['코드','품목','폭×높이×깊이 (mm)','마감'].map(x=>h('th',{text:x}))))),fb=h('tbody');
+  p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · 확정 소계 '+won(quote.total)}));
+  const table=h('table',null,h('thead',null,h('tr',null,['코드','품목','수량','금액'].map(x=>h('th',{text:x}))))),tb=h('tbody');quote.lines.forEach(l=>tb.append(h('tr',null,h('td',{text:l.item.code}),h('td',{text:l.item.name+(l.item.sample?' [샘플]':'')}),h('td',{text:qtyText(l)}),h('td',{text:l.amount==null?'단가 확인 필요':won(l.amount)}))));table.append(tb);body.append(table);
+  (quote.unresolved||[]).forEach(x=>body.append(h('p',{class:'note',text:'미확정: '+(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
+  body.append(h('p',{class:'note',text:'발행 당시 품목·단가를 보관한 제안입니다. 카탈로그 변경은 이 견적을 다시 계산하지 않습니다. 3D 이미지는 형상·마감 검토용이며 제조·전기 확정 자료와 별도로 확인하세요.'}));
+  const notes=h('div');(proposal.notes||[]).forEach(x=>notes.append(h('p',{text:day(x.at)+' · '+x.text})));
+  const input=h('textarea',{class:'area',placeholder:'이 제안에 대한 수정 요청을 입력하세요.',maxlength:2000});
+  body.append(h('h3',{text:'이 제안에 대한 수정 요청'}),notes,input,h('button',{class:'btn',text:'수정 요청 기록',onclick:()=>{const text=input.value.trim();if(!text)return;const live=(S.cur.proposals||[]).find(x=>x.id===proposal.id);if(!live)return;if((live.notes||[]).length>=50)return toast('의견은 제안당 50건까지 보관합니다. 새 제안에 이어 기록하세요.');live.notes=(live.notes||[]).concat({at:Date.now(),text});changed();showProposal(live);}}),err);
+  openDlg('고객 제안 · 저장된 설계안',body,[h('button',{class:'btn',text:'제안 파일 저장',onclick:()=>downloadProposal(proposal,body)}),h('button',{class:'btn primary',text:'프로젝트에 저장',onclick:saveCurrent})],'wide');
+}
+async function downloadProposal(proposal,body){
+  const view=body.cloneNode(true);view.querySelectorAll('button,input,textarea').forEach(n=>n.remove());
+  const html='<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>KLANT 고객 제안</title><style>body{font:16px/1.7 "Malgun Gothic",sans-serif;max-width:1100px;margin:40px auto;padding:20px;color:#16181b}h2,h3{font-weight:800}img,svg{max-width:100%;max-height:650px}table{border-collapse:collapse;width:100%;margin-bottom:30px}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}p{white-space:pre-wrap}@media print{body{margin:0}}</style><body>'+view.outerHTML+'</body></html>';
+  const name=safeName(proposal.design.name)+'-제안-'+proposal.id+'.html';if(Store.dl)await Store.dl.save({filename:name,data:new Blob([html],{type:'text/html;charset=utf-8'})});else saveBlob(name,new Blob([html],{type:'text/html;charset=utf-8'}));
+}
+function workflowWire(){
+  if(window.matchMedia('(max-width:759px)').matches){$('#catalogPanel').open=false;$('#inspectorPanel').open=false;}
+  $('#historyUndo').addEventListener('click',()=>historyStep(false));$('#historyRedo').addEventListener('click',()=>historyStep(true));
+  $$('#stageTabs [data-stage]').forEach(b=>b.addEventListener('click',()=>setStage(b.dataset.stage)));
+  $('#quoteSnapshot').addEventListener('click',issueProposal);$('#customerProposal').addEventListener('click',showProposalList);
+  $('#projectVersions').addEventListener('click',()=>showVersions().catch(e=>toast(saveError(e))));$('#pTrash').addEventListener('click',showTrash);$('#pAdminAll').addEventListener('click',showAdminProjects);
+  document.addEventListener('keydown',e=>{if(!inWork()||/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName)||!$('#veil').hidden)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey);}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCurrent();}});
+  window.addEventListener('beforeunload',e=>{if(S.dirty){try{Store.saveDraft(S.cur);}catch(_){}e.preventDefault();e.returnValue='';}});
+  window.addEventListener('storage',e=>{if(e.key==='klant.projects.v1'&&S.cur){const remote=LS.get('klant.projects.v1',{})[S.cur.id];if(remote&&num(remote.revision)!==num(S.cur.revision))updateSaveStatus('다른 탭에서 변경됨 · 저장 시 비교');}});
+}

@@ -3,7 +3,7 @@ rules_version = '2';
 // KLANT 설계·견적 사이트의 저장소 규칙
 // - 로그인하지 않으면 아무것도 읽거나 쓸 수 없다(첫 설정 여부만 확인할 수 있다).
 // - 작업자: 품목·자료실은 읽기만, 프로젝트와 이미지는 자기 것만 읽고 쓴다.
-// - 관리자: 품목·단가·자료실을 고치고 계정을 만들고 역할을 바꾸고 지운다.
+// - 관리자: 품목·단가·자료실 및 계정 역할을 관리하고 모든 담당자의 프로젝트를 읽어 취합한다.
 // - 사용이 중지된 계정은 로그인해도 아무것도 볼 수 없다.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -37,6 +37,21 @@ service cloud.firestore {
         && d.role in ['admin', 'worker']
         && d.active is bool;
     }
+    function projectRevision(d) {
+      return 'revision' in d ? d.revision : 0;
+    }
+    function validProject(d, uid, id) {
+      return d.kind == 'project' && d.id == id
+        && d.ownerUid == uid
+        && d.revision is int && d.revision > 0
+        && d.room is map && d.room.w is number && d.room.w > 0
+        && d.room.d is number && d.room.d > 0
+        && d.room.h is number && d.room.h > 0
+        && d.parts is list && d.parts.size() <= 2000
+        && (!('versions' in d) || (d.versions is list && d.versions.size() <= 8))
+        && (!('proposals' in d) || (d.proposals is list && d.proposals.size() <= 5))
+        && (!('requests' in d) || (d.requests is list && d.requests.size() <= 100));
+    }
 
     // 첫 설정 표시: 아직 없을 때 한 번만 만들 수 있고, 만든 사람이 첫 관리자가 된다. 고치거나 지울 수 없다.
     match /meta/setup {
@@ -59,8 +74,8 @@ service cloud.firestore {
         // 자기 자신의 역할과 사용 여부는 바꿀 수 없다
         && (uid != request.auth.uid
             || (request.resource.data.role == resource.data.role && request.resource.data.active == resource.data.active));
-      // 계정 삭제: 관리자만. 자기 자신과 첫 관리자는 지울 수 없다
-      allow delete: if isAdmin() && uid != request.auth.uid && uid != get(setupPath()).data.owner;
+      // 계정은 active=false로 보관한다. Auth 영구 삭제와 함께 하는 서버 작업 이외의 프로필 삭제는 막는다.
+      allow delete: if false;
     }
 
     // 품목·단가
@@ -81,14 +96,25 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // 프로젝트: 만든 계정만
+    // 프로젝트: 담당자 본인만 수정. 관리자는 취합을 위해 읽기만 허용한다.
+    // 기존 revision 없는 문서는 0으로 읽고 첫 변경에 1로 올린다.
     match /data/users/{uid}/{projectId} {
-      allow read, write: if isMember() && request.auth.uid == uid;
+      allow read: if isMember() && (request.auth.uid == uid || isAdmin());
+      allow create: if isMember() && request.auth.uid == uid
+        && validProject(request.resource.data, uid, projectId)
+        && request.resource.data.revision == 1;
+      allow update: if isMember() && request.auth.uid == uid
+        && validProject(request.resource.data, uid, projectId)
+        && request.resource.data.revision == projectRevision(resource.data) + 1;
+      // 영구 삭제 대신 deletedAt을 기록하여 휴지통에서 복원한다.
+      allow delete: if false;
     }
 
     // 프로젝트에 붙인 이미지: 만든 계정만
     match /data/users/{uid}/lists/images/{imageId} {
-      allow read, write: if isMember() && request.auth.uid == uid;
+      allow read: if isMember() && (request.auth.uid == uid || isAdmin());
+      allow write: if isMember() && request.auth.uid == uid;
     }
   }
 }
+
