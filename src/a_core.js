@@ -553,6 +553,8 @@ const Store = {
   },
   /* 로그아웃: 받아 둔 내용을 모두 비운다(같은 기기를 다음 사람이 쓸 수 있다) */
   leave(){
+    if(typeof closeDlg==='function')closeDlg();
+    if(typeof HISTORY!=='undefined')clearTimeout(HISTORY.timer);
     this.off.forEach(f => { try{ f(); }catch(e){} }); this.off = []; this.db = null; this.user = null; this.uid = null; this.mode = 'pending';
     this.protectedImages.clear(); S.projects = []; S.trashProjects = []; S.catalogDb = []; S.catalogInitialized = false; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
     this.emit('catalog'); this.emit('projects'); this.emit('library');

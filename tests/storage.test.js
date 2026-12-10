@@ -20,6 +20,10 @@ function harness(){
   context.store.mode='local'; return {store:context.store,S:context.S,memory,context,useCatalog:context.useCatalog};
 }
 function project(){return {id:'p1',kind:'project',name:'테스트',manager:'담당자',room:{w:3000,d:2000,h:2400},parts:[],acc:[]};}
+test('leaving an account closes private project dialogs before showing the login screen',()=>{
+ const {store,S,context}=harness();let closed=false;context.closeDlg=()=>{closed=true;};S.cur=project();S.dirty=true;
+ store.leave();assert.equal(closed,true);assert.equal(S.cur,null);assert.equal(S.dirty,false);assert.equal(S.projects.length,0);
+});
 function fakeDb(initial){
   const docs=new Map(initial||[]); let chain=Promise.resolve();
   const ref=p=>({path:p,get:async()=>snap(p),set:async d=>{docs.set(p,JSON.parse(JSON.stringify(d)));},delete:async()=>{docs.delete(p);}});
