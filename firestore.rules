@@ -96,6 +96,10 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Plug-in 목록: 사이트를 만들며 쓴 프로그램·플러그인. 관리자만 읽고 고친다.
+    match /plugins/{id} {
+      allow read, write: if isAdmin();
+    }
     // 프로젝트: 담당자 본인만 수정. 관리자는 취합을 위해 읽기만 허용한다.
     // 기존 revision 없는 문서는 0으로 읽고 첫 변경에 1로 올린다.
     match /data/users/{uid}/{projectId} {

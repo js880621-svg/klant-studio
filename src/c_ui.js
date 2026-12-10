@@ -43,9 +43,9 @@ function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bi
    hub = Design 첫 화면(제품군 고르기), projects = 고른 제품군·구분의 프로젝트 목록,
    design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
    주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안 */
-const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts'];
-const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts'};
-const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts'};
+const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts', 'plugin'];
+const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
+const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
 const inWork = () => S.view === 'design' || S.view === 'render';
 function parseRoute(s){
   const a = String(s || '').replace(/^#/, '').split('/');
@@ -71,6 +71,7 @@ function show(v){
   if(VIEWS.indexOf(v) < 0) v = 'hub';
   if(Site.on && !Site.me) return;                          /* 로그인 전에는 아무 화면도 그리지 않는다 */
   if(v === 'accounts' && !(Site.on && S.admin)) v = 'hub';  /* 계정 관리는 외부 사이트의 관리자만 */
+  if(v === 'plugin' && !S.admin) v = 'hub';                  /* Plug-in 목록은 관리자만 */
   const work = v === 'design' || v === 'render';
   if(work && !S.cur) setCur(latestProject() || S.example);
   S.view = v;
@@ -82,6 +83,7 @@ function show(v){
   if(v === 'products') renderProducts();
   if(v === 'library') renderLibrary();
   if(v === 'accounts') renderAccounts();
+  if(v === 'plugin') renderPlug();
 }
 function tidy(p){
   p.parts = p.parts || []; p.acc = p.acc || []; p.photos = p.photos || []; p.wall = p.wall || 'white';
@@ -1043,6 +1045,7 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $('#plugAdd').addEventListener('click', plugAdd);
   $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
@@ -1076,6 +1079,7 @@ function onMode(){
   $('#chipRole').hidden = !(S.admin && Store.mode === 'account');
   applyRole();
   $('#pAdminAll').hidden=!(S.admin&&Store.mode==='account');
+  if(S.admin && S.view !== 'plugin' && parseRoute(location.hash).v === 'plugin') show('plugin');   /* 주소가 #plugin 인데 역할을 알기 전에 다른 화면으로 갔던 경우 */
   if(S.view === 'products') renderProducts(); if(S.view === 'library') renderLibrary(); if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub();
 }
 function onCatalog(){
@@ -1093,6 +1097,7 @@ function start(data){
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
     projects: () => { if(inWork()&&S.cur&&S.cur.example&&!S.dirty){const id=LS.get('klant.lastProject.'+Store.ownerKey(),null),p=S.projects.find(x=>x.id===id)||S.projects.slice().sort((a,b)=>num(b.updatedAt)-num(a.updatedAt))[0];if(p){setCur(p);renderDesign();}} if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },
     library: () => { const ae = document.activeElement; if(S.view === 'library' && !(ae && ae.tagName === 'INPUT' && $('#libSecs').contains(ae))) renderLibrary(); },   /* 분류 이름을 고치는 중에는 다시 그리지 않는다 */
+    plugins: () => { const ae = document.activeElement; if(S.view === 'plugin' && !PLUG.wait && !(ae && /^(INPUT|SELECT)$/.test(ae.tagName) && $('#plugList').contains(ae))) renderPlug(); },   /* 고치는 중에는 다시 그리지 않는다 */
     slow: () => toast('저장한 프로젝트를 아직 불러오지 못했습니다. 연결을 기다리고 있습니다.'),
     fail: () => { toast('저장소에 연결하지 못했습니다. 잠시 뒤 다시 열어 주세요.'); if(Site.on) Site.recheck(); }
   };

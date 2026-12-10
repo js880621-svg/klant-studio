@@ -47,6 +47,7 @@ textarea.area{border:1px solid var(--line);border-radius:6px;padding:8px 10px;wi
     <a href="#products" data-nav="products">Products</a>
     <a href="#library" data-nav="library">Library</a>
     <a href="#accounts" data-nav="accounts" hidden>Accounts</a>
+    <a href="#plugin" data-nav="plugin" hidden>Plug-in</a>
   </nav>
   <div class="status"><span class="chip" id="chipStore">Connecting to storage…</span><span class="chip on" id="chipRole" hidden>Admin</span><button type="button" class="chip on who" id="who" title="My account" hidden></button></div>
 </header>
@@ -201,6 +202,13 @@ body.locked .top, body.locked #main{display:none}
 .dgrid{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;padding:0 16px 16px;align-items:start}
 .dview{position:relative;justify-self:center;max-width:100%;background:var(--mist);border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair;line-height:0} .dview canvas{position:absolute;display:block;max-width:none} .dview svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .eslots{padding:0 16px 12px;align-items:center}
+#plugList h2{font-size:15px;margin:22px 0 8px} .prow{border-top:1px solid var(--line)} .prow+h2{border-top:1px solid var(--line);padding-top:22px;margin-top:0} #plugList .prow:last-child{border-bottom:1px solid var(--line)}
+.phead{display:flex;gap:6px 14px;align-items:baseline;flex-wrap:wrap;width:100%;padding:12px 4px;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit} .phead:hover{background:var(--mist)}
+.phead b{font-size:16px;font-weight:800} .phead span{color:var(--mute);font-size:13px;flex:1;min-width:200px} .phead i{font-style:normal;font-size:13px;font-weight:800}
+.pbody{padding:2px 4px 16px} .pbody h3{font-size:13px;margin:10px 0 8px} .puses{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.puse{display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap} .puse b{min-width:150px} .puse span{flex:1;min-width:220px;color:var(--mute);font-size:14px}
+.puse a{text-decoration:none;color:var(--ink)} .pact{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px} .pform,.puse-edit{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px} .pbody .w1{flex:1 1 180px} .pbody .w2{flex:3 1 280px}
+.pbody input,.pbody select{height:34px;border:1px solid var(--line);border-radius:6px;padding:0 10px;font:inherit;background:var(--paper);min-width:0}
 .wview{width:min(100%,560px);aspect-ratio:4 / 3;cursor:default;background:var(--paper)} .wsum{margin:0;font-weight:800;font-size:15px;line-height:1.45}
 .dview .hd{cursor:move} .dview .ew{cursor:ew-resize} .dview .ns{cursor:ns-resize}
 .dside{display:grid;gap:12px;align-content:start;font-size:13px;min-width:0} .dside h3{font-size:12px;font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
@@ -350,6 +358,16 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
   </div>
   <p class="page-note" id="accNote"></p>
   <div class="tablewrap"><table id="accTable"></table></div>
+</section>
+
+<section id="v-plugin" class="view page" hidden>
+  <div class="page-head">
+    <h1>Plug-in</h1>
+    <span class="note" id="plugNote" aria-live="polite"></span>
+    <button type="button" class="btn primary" id="plugAdd">항목 추가</button>
+  </div>
+  <p class="page-note">이 홈페이지를 만들면서 쓴 프로그램과 플러그인입니다. 항목을 누르면 홈페이지의 어느 부분에 썼는지 볼 수 있고, 고치면 바로 저장됩니다. 관리자에게만 보입니다.</p>
+  <div id="plugList"></div>
 </section>
 
 <section id="v-library" class="view page" hidden>

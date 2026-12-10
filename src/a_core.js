@@ -524,7 +524,7 @@ const Store = {
   goLocal(){
     this.mode = 'local'; S.admin = true;
     const m = LS.get('klant.projects.v1', {}); this.useProjects(Object.keys(m).map(k => m[k]));
-    this.useCatalogRows(LS.get('klant.catalog.v1', [])); this.useLibrary(LS.get('klant.library.v1', []));
+    this.useCatalogRows(LS.get('klant.catalog.v1', [])); this.useLibrary(LS.get('klant.library.v1', [])); S.plugDb = LS.get('klant.plugins.v1', null);
     this.emit('mode'); this.emit('projects'); this.emit('catalog'); this.emit('library');
   },
   async goAccount(db, user){
@@ -549,6 +549,8 @@ const Store = {
       this.off.push(db.collection('library').onSnapshot(s => {
         this.useLibrary(s.docs.map(d => Object.assign({}, d.data(), {id: d.id}))); this.emit('library');
       }, () => {}));
+      /* Plug-in 목록은 관리자만 읽을 수 있다(서버 규칙도 같다) */
+      if(admin) this.off.push(db.collection('plugins').onSnapshot(s => { const d = s.docs.find(x => x.id === 'list'); S.plugDb = d ? d.data() : null; this.emit('plugins'); }, () => {}));
     }catch(e){ done(); if(this.db === db) this.emit('fail'); }
   },
   /* 로그아웃: 받아 둔 내용을 모두 비운다(같은 기기를 다음 사람이 쓸 수 있다) */
@@ -556,7 +558,7 @@ const Store = {
     if(typeof closeDlg==='function')closeDlg();
     if(typeof HISTORY!=='undefined')clearTimeout(HISTORY.timer);
     this.off.forEach(f => { try{ f(); }catch(e){} }); this.off = []; this.db = null; this.user = null; this.uid = null; this.mode = 'pending';
-    this.protectedImages.clear(); S.projects = []; S.trashProjects = []; S.catalogDb = []; S.catalogInitialized = false; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
+    this.protectedImages.clear(); S.projects = []; S.trashProjects = []; S.catalogDb = []; S.catalogInitialized = false; S.library = []; S.libCats = LIB_CATS; S.plugDb = null; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
     this.emit('catalog'); this.emit('projects'); this.emit('library');
   },
   mine(){ return this.db.collection('data/users/' + this.uid); },
@@ -748,6 +750,13 @@ const Store = {
     S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats' && x.kind !== 'model');
   },
   libChunks(id){ return this.db.collection('library/' + id + '/chunks'); },
+  /* Plug-in 목록(관리자만): 서버에서는 plugins/list 문서 하나에 둔다. 저장된 내용을 돌려준다 */
+  async savePlugs(body){
+    const o = Object.assign({}, body, {at: Date.now()});
+    if(this.mode === 'account'){ await this.db.collection('plugins').doc('list').set(o); return S.plugDb; }
+    if(!LS.set('klant.plugins.v1', o)) throw {code: 'quota_exceeded'};
+    S.plugDb = o; return o;
+  },
   async saveCats(list){
     const body = {kind: 'cats', list: list.map(x => ({id: x.id, name: x.name, folders: (x.folders || []).map(f => ({id: f.id, name: f.name}))})), at: Date.now()};
     if(this.mode === 'account'){ await this.db.collection('library').doc('_cats').set(body); return; }

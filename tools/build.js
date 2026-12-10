@@ -14,7 +14,7 @@ let head = fs.readFileSync(path.join(SRC, 'head.html'), 'utf8');
 if (!head.includes('<!--site:firebase-->')) { console.error('head.html 에 <!--site:firebase--> 자리가 없습니다.'); process.exit(1); }
 const inject = libs.map(f => '<script src="vendor/' + f + '"></script>').join('\n') + '\n<script>window.KLANT_FIREBASE = ' + JSON.stringify(cfg).replace(/</g, '\\u003c') + ';</script>';
 head = head.replace('<!--site:firebase-->', inject).replace(/<meta name="claude:search"[^>]*>\n/, '<meta name="robots" content="noindex,nofollow">\n');
-const js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
+const js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
 try { new Function(js); } catch (e) { console.error('스크립트 문법 오류: ' + e.message); process.exit(1); }
 fs.writeFileSync(path.join(ROOT, 'index.html'), head + '<script>\n' + js + '</script>\n</body>\n</html>\n');
 console.log('index.html 을 만들었습니다 (' + (fs.statSync(path.join(ROOT, 'index.html')).size / 1024).toFixed(1) + ' KB, 서버: ' + cfg.projectId + ')');
