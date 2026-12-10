@@ -212,6 +212,18 @@ body.locked .top, body.locked #main{display:none}
 @media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;width:100%;height:72dvh;min-height:500px}.pal,.inspector,.est,.draw{position:static;width:100%;height:auto;border:0;border-top:1px solid var(--line)}.pal .scroll,.inspector .scroll{max-height:50dvh;overflow:auto}.pal-head{padding-bottom:10px}.panel-content{overflow:visible}.now{display:none}.ctx{max-width:calc(100% - 24px);border-radius:8px;padding:6px 8px}.ctx .chips{gap:4px}.stage-top{padding:10px 12px;gap:8px}.stage-top #btnSwap{display:none}.stage-top .pill{margin-left:auto}.stage-tabs button{padding:0 12px}.stage-bar{padding:10px 12px;gap:8px}.stage-bar .cams{max-width:100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.rpanel{left:8px;right:8px;bottom:8px;max-height:45%;overflow:auto}.rpanel label>span{margin-bottom:0}.rpanel .note{font-size:11px}.quote-details>summary{flex-wrap:wrap;padding:12px 16px}.quote-meta{flex-basis:100%}.quote-details .total{margin-right:auto}.quote-details>summary::after{margin-left:0}.quote-details .est-foot .two{grid-template-columns:1fr}.rooms{gap:4px}.rooms .dimin{width:58px}.hint{font-size:11px;left:8px;max-width:calc(100% - 16px)}}
 @media (pointer:coarse){.btn,.btn.sm,.seg button,.seg.sm button,.chips button,.tabs button,.step button{min-height:44px}.check{min-height:44px}.check input{width:20px;height:20px}.inp{height:44px}.dimin{min-height:36px}.walls button{width:32px;height:32px}.who{min-height:36px}.photos button{width:28px;height:28px}.sw button{min-height:68px}}
 </style>
+<style>
+.stage-quote{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stage-quote span:last-child{color:var(--mute)}
+#printEstimate{display:none}
+@media print{
+  body.print-estimate{display:block;overflow:visible;background:#fff;color:#000}
+  body.print-estimate > :not(#printEstimate){display:none !important}
+  body.print-estimate > #printEstimate{display:block;font-size:11pt}
+  #printEstimate h2,#printEstimate h3{break-after:avoid}
+  #printEstimate .line,#printEstimate .sumrow{break-inside:avoid}
+}
+</style>
 <section id="v-design" class="view design" hidden>
   <aside class="pal" aria-label="부품">
     <a class="crumb pal-crumb" id="curBack" href="#design"></a>
@@ -233,6 +245,7 @@ body.locked .top, body.locked #main{display:none}
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">3D Render로 보기</button>
+      <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
       <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button></div></details>
@@ -290,6 +303,7 @@ body.locked .top, body.locked #main{display:none}
       <div class="est-foot">
         <p class="note">단가와 제작 조건이 확인되지 않은 항목은 별도로 표시합니다. 고객 제안은 현재 설계와 견적을 함께 보관합니다.</p>
         <div class="two"><button type="button" class="btn quiet" id="btnCsv">견적 CSV 저장</button><button type="button" class="btn quiet" id="btnCopy">견적 표 복사</button></div>
+        <button type="button" class="btn quiet" id="btnPrintQuote">견적 인쇄 · PDF 저장</button>
         <button type="button" class="btn primary" id="quoteSnapshot">설계 · 견적 제안본 저장</button>
       </div>
     </details>
@@ -352,6 +366,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 </section>
 
 </main>
+<section id="printEstimate" aria-label="인쇄용 견적"></section>
 
 <style>
 .veil{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px;z-index:20}

@@ -41,6 +41,12 @@
     { "name": "pdfjs-dist", "version": "4.10.38", "source": "src/c_ui.js", "delivery": "on_demand_CDN", "baseURL": "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/" }
   ],
   "sourceOrder": ["src/a_core.js", "src/b_view.js", "src/c_site.js", "src/c_wall.js", "src/c_draw.js", "src/c_workflow.js", "src/c_ui.js"],
+  "quoteWorkflow": {
+    "source": ["src/head.html", "src/c_ui.js"],
+    "estimate": "existing project estimate",
+    "pdf": "native browser print dialog",
+    "externalDependenciesAdded": []
+  },
   "security": {
     "credentialsIncluded": false,
     "privateAPIKeysIncluded": false,
