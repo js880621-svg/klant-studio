@@ -175,8 +175,7 @@ function renderTop(){
 function renderStage(){
   const st = S.stage, elev = st === 'elev', kit = catOf(S.cur) === 'kitchen';
   $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
-  const hint = $('#hint'); hint.hidden = kit || st === 'render' || (!elev && !V.ok); hint.classList.toggle('at-top', elev);
-  hint.textContent = elev ? '부품을 누르면 선택되고, 끌면 위치가 바뀝니다. 빈 칸을 누르면 칸이 선택됩니다.' : '부품을 누르면 선택됩니다. 선택한 부품을 끌면 위치가 바뀝니다. 빈 벽을 누르면 칸이 선택됩니다.';
+  $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
   const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
   if(elev) renderElev();
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
@@ -407,7 +406,7 @@ function renderForm(body){
 }
 /* 3D 위 상황 막대: 고른 대상에 맞는 빠른 조절 */
 function renderCtx(){
-  const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = '';
+  const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = ''; c.classList.toggle('wide', S.stage === 'elev');
   if(S.stage === 'render'){ c.hidden = true; return; }
   if(part){
     c.hidden = false; c.append(h('b', {text: TYPE[part.type]}));
