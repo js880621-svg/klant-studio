@@ -31,23 +31,24 @@ textarea.area{border:1px solid var(--line);border-radius:6px;padding:8px 10px;wi
 <style>
 .top{flex:none;display:flex;align-items:center;gap:24px;height:56px;padding:0 20px;background:var(--ink);color:var(--paper)}
 .brand{display:flex;align-items:baseline;gap:10px;color:inherit;text-decoration:none} .brand b{font-size:20px;font-weight:800;letter-spacing:.16em} .brand span{font-size:12px;color:#bdbbb6}
-.nav{display:flex;gap:4px;margin-right:auto} .nav a{color:#d6d4cf;text-decoration:none;font-weight:600;padding:0 12px;line-height:56px;border-bottom:2px solid transparent;border-top:2px solid transparent} .nav a:hover{color:#fff} .nav a[aria-current="page"]{color:#fff;border-bottom-color:#fff}
+.nav{display:flex;gap:4px;margin-right:auto;min-width:0} .nav a{color:#d6d4cf;text-decoration:none;font-weight:600;padding:0 12px;line-height:56px;white-space:nowrap;border-bottom:2px solid transparent;border-top:2px solid transparent} .nav a:hover{color:#fff} .nav a[aria-current="page"]{color:#fff;border-bottom-color:#fff}
 .top :focus-visible{outline-color:#fff}
 .status{display:flex;gap:8px;align-items:center;font-size:12px} .chip{border:1px solid #55534f;border-radius:999px;padding:2px 10px;color:#d6d4cf;white-space:nowrap} .chip.on{background:#fff;color:#000;border-color:#fff;font-weight:600}
 #main{flex:1;min-height:0;overflow:auto;position:relative}
 .view{min-height:100%}
-@media (max-width:820px){.top{gap:12px;padding:0 14px}.brand span,.status .chip:not(.on){display:none}.nav a{padding:0 8px}}
+@media (max-width:820px){.top{gap:12px;padding:0 14px}.brand span,.status .chip:not(.on){display:none}.brand,.status{flex:none}.nav{overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}.nav a{padding:0 8px}}
 </style>
+<!-- 머리띠의 글자는 영어로 쓴다. Design = 제품군 고르기 → B2C/B2B → 프로젝트 → 2D 설계, 3D Render = 3D 작업과 렌더링 -->
 <header class="top">
-  <a class="brand" href="#projects" aria-label="KLANT 프로젝트 목록으로"><b>KLANT</b><span>설계·견적 프로그램</span></a>
-  <nav class="nav" aria-label="주 메뉴">
-    <a href="#projects" data-nav="projects">프로젝트</a>
-    <a href="#design" data-nav="design">설계</a>
-    <a href="#products" data-nav="products">제품 관리</a>
-    <a href="#library" data-nav="library">자료실</a>
-    <a href="#accounts" data-nav="accounts" hidden>계정 관리</a>
+  <a class="brand" href="#design" aria-label="KLANT home"><b>KLANT</b><span>Design &amp; Estimating Software</span></a>
+  <nav class="nav" aria-label="Main menu">
+    <a href="#design" data-nav="design">Design</a>
+    <a href="#render" data-nav="render">3D Render</a>
+    <a href="#products" data-nav="products">Products</a>
+    <a href="#library" data-nav="library">Library</a>
+    <a href="#accounts" data-nav="accounts" hidden>Accounts</a>
   </nav>
-  <div class="status"><span class="chip" id="chipStore">저장소 연결 중</span><span class="chip on" id="chipRole" hidden>관리자</span><button type="button" class="chip on who" id="who" title="내 계정" hidden></button></div>
+  <div class="status"><span class="chip" id="chipStore">Connecting to storage…</span><span class="chip on" id="chipRole" hidden>Admin</span><button type="button" class="chip on who" id="who" title="My account" hidden></button></div>
 </header>
 
 <style>
@@ -82,6 +83,24 @@ body.locked .top, body.locked #main{display:none}
 <main id="main">
 
 <style>
+/* Design 첫 화면: 제품군 두 가지를 세로 선으로 나누고, 각 제품군 안에서 B2C / B2B로 들어간다 */
+.hub{padding:32px;max-width:1200px} .hub h1{margin-bottom:8px}
+.doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--ink);border-bottom:1px solid var(--line)}
+.door{display:flex;flex-direction:column;padding:36px 40px 40px 0} .door+.door{padding-left:40px;padding-right:0;border-left:1px solid var(--line)}
+.door h2{font-size:40px;letter-spacing:-.03em;line-height:1.15;text-wrap:balance} .door p{color:var(--mute);font-size:13px;margin:8px 0 28px}
+.door .go{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:8px} .door .go .btn{height:64px;justify-content:space-between;padding:0 18px;font-size:20px;font-weight:800} .door .go .btn span{font-size:13px;font-weight:400;color:var(--mute)} .door .go .btn:hover{background:var(--ink);color:var(--paper)} .door .go .btn:hover span{color:#d6d4cf}
+.resume{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px;font-size:13px} .resume b{font-size:16px;font-weight:800;margin-right:auto}
+.crumb{display:inline-block;font-size:13px;color:var(--mute);text-decoration:none;margin-bottom:8px} .crumb:hover{color:var(--ink);text-decoration:underline}
+@media (max-width:820px){.hub{padding:20px 16px}.doors{grid-template-columns:minmax(0,1fr)}.door{padding:22px 0 24px}.door+.door{padding-left:0;border-left:0;border-top:1px solid var(--line)}.door h2{font-size:28px}.door p{margin-bottom:20px}}
+</style>
+<section id="v-hub" class="view hub">
+  <h1>Design</h1>
+  <p class="page-note">제품군을 고르고 B2C 또는 B2B로 들어가면 그 구분의 프로젝트가 나옵니다.</p>
+  <div class="doors" id="doors"></div>
+  <div class="resume" id="resume" hidden></div>
+</section>
+
+<style>
 .projects{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:40px;padding:32px;align-items:start;max-width:1500px}
 .p-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px} .p-head h1{margin-right:auto}
 .p-note{color:var(--mute);font-size:13px;margin-bottom:16px;max-width:60ch}
@@ -102,10 +121,11 @@ body.locked .top, body.locked #main{display:none}
 .bar{display:grid;grid-template-columns:84px minmax(0,1fr) 64px;gap:10px;align-items:center;padding:5px 0;font-size:13px} .bar i{display:block;height:8px;background:var(--ink);border-radius:2px;min-width:2px} .bar b{text-align:right}
 @media (max-width:980px){.projects{grid-template-columns:minmax(0,1fr);gap:28px;padding:20px 16px}.p-view{order:-1}}
 </style>
-<section id="v-projects" class="view projects">
+<section id="v-projects" class="view projects" hidden>
   <div class="p-list">
+    <a class="crumb" href="#design">← Design</a>
     <div class="p-head">
-      <h1>프로젝트</h1>
+      <h1 id="pTitle">Walk-In &amp; Wardrobe</h1>
       <div class="seg" id="segSeg" aria-label="프로젝트 구분"><button type="button" data-seg="B2C">B2C</button><button type="button" data-seg="B2B">B2B</button></div>
       <button type="button" class="btn primary" id="btnNew">새 프로젝트</button>
     </div>
@@ -140,16 +160,18 @@ body.locked .top, body.locked #main{display:none}
 .thumb{display:flex;gap:10px;align-items:center} .thumb img{width:56px;height:56px;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
 .note{font-size:12px;color:var(--mute)}
 .stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0;background:var(--mist)}
-.stage-top{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--paper);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.stage-top{display:flex;align-items:center;gap:12px;min-height:57px;padding:10px 14px;background:var(--paper);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .pill{font-size:13px;color:var(--soft);margin-right:auto} .pill b{color:var(--ink)}
+.pal-crumb{flex:none;margin:12px 16px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pal-crumb+.pal-head{padding-top:4px} .stage-name{font-weight:800;white-space:nowrap}
 .pal-head{flex:none;display:flex;align-items:center;gap:8px;padding:12px 16px 2px} .cur{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto} .cur b{font-size:16px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stage-body{position:relative;min-height:0;overflow:hidden}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-.elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block}
+.elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .gl-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
 .ctx{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 250px);background:var(--paper);border:1px solid var(--ink);border-radius:19px;padding:5px 8px 5px 14px;font-size:13px} .ctx b{font-weight:800;white-space:nowrap} .ctx .chips button{height:26px;padding:0 10px} .ctx .sep{width:1px;height:18px;background:var(--line)}
 .now{position:absolute;right:12px;top:12px;width:224px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden} .now header{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-size:12px;color:var(--mute)} .now header b{color:var(--ink);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .now canvas{display:block;width:100%;height:128px} .now p{padding:6px 10px 8px;font-size:12px;color:var(--soft);line-height:1.4}
 .hint{position:absolute;left:14px;bottom:10px;font-size:12px;color:var(--mute);background:rgba(255,255,255,.82);padding:2px 8px;border-radius:4px;max-width:calc(100% - 28px)}
+.hint.at-top{left:auto;bottom:auto;right:12px;top:12px;width:224px;padding:6px 10px;line-height:1.4} /* 입면에서는 도면 아래 글을 가리지 않게 오른쪽 위에 둔다 */
 .rpanel{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:13px} .rpanel>label:not(.check){flex:1 1 170px;max-width:260px} .rpanel>.note{flex-basis:100%} .rpanel .range input{accent-color:#fff} .rpanel .check input{accent-color:#fff} .rpanel .btn{border-color:#fff;background:#fff;color:#000} .rpanel .note{color:#c9c6c0} .rpanel label>span{display:block;color:#c9c6c0;font-size:12px;margin-bottom:2px}
 .stage-bar{display:flex;align-items:center;gap:14px;padding:8px 14px;background:var(--paper);border-top:1px solid var(--line);flex-wrap:wrap;font-size:13px}
 .stage-bar .room{margin-right:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
@@ -159,10 +181,11 @@ body.locked .top, body.locked #main{display:none}
 .sumrow{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--soft)}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:28px;font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:1239px){.design{grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:minmax(420px,58%) minmax(0,1fr);height:100%;min-height:900px}.stage{grid-column:1;grid-row:1}.pal{grid-column:2;grid-row:1/3;border-right:0;border-left:1px solid var(--line)}.est{grid-column:1;grid-row:2;border-left:0;border-top:1px solid var(--line)}}
-@media (max-width:759px){.design{display:flex;flex-direction:column;height:auto;min-height:0}.stage{order:-1;flex:none;height:68vh;min-height:420px}.pal,.est{border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.now{width:150px}.now canvas{height:86px}.ctx{max-width:calc(100% - 176px)}}
+@media (max-width:759px){.design{display:flex;flex-direction:column;height:auto;min-height:0}.stage{order:-1;flex:none;height:68vh;min-height:420px}.pal,.est{border:0;border-top:1px solid var(--line)}.scroll{overflow:visible}.now{width:150px}.now canvas{height:86px}.ctx{max-width:calc(100% - 176px)}.hint.at-top{display:none}}
 </style>
 <section id="v-design" class="view design" hidden>
   <aside class="pal" aria-label="부품">
+    <a class="crumb pal-crumb" id="curBack" href="#design"></a>
     <div class="pal-head"><div class="cur"><b id="curName"></b><span class="tag" id="curTag"></span></div><button type="button" class="btn sm quiet" id="btnInfo">프로젝트 정보</button></div>
     <div class="tabs" id="palTabs"><button type="button" data-ptab="add">부품 추가</button><button type="button" data-ptab="list">배치 목록 <span id="cntParts"></span></button></div>
     <div class="scroll" id="palBody"></div>
@@ -170,8 +193,10 @@ body.locked .top, body.locked #main{display:none}
 
   <div class="stage">
     <div class="stage-top">
-      <div class="seg" id="modeSeg" aria-label="화면 종류"><button type="button" data-mode="design">3D 설계</button><button type="button" data-mode="elev">입면</button><button type="button" data-mode="render">렌더링</button></div>
+      <b class="stage-name" id="stageName">정면 입면 · 2D</b>
+      <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <div class="pill" id="pill"></div>
+      <button type="button" class="btn sm" id="btnSwap">3D Render로 보기</button>
     </div>
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
@@ -183,7 +208,7 @@ body.locked .top, body.locked #main{display:none}
         <canvas id="pv" width="448" height="256" aria-label="지금 다루는 부품 미리보기"></canvas>
         <p id="nowCap"></p>
       </div>
-      <p class="hint" id="hint">부품을 누르면 선택됩니다. 선택한 부품을 끌면 위치가 바뀝니다. 빈 벽을 누르면 칸이 선택됩니다.</p>
+      <p class="hint" id="hint"></p>
       <div class="rpanel" id="rpanel" hidden>
         <label><span>색온도 <b id="kVal">3000K</b></span><span class="range"><input type="range" id="kelvin" min="3000" max="6500" step="100" value="3000" aria-label="색온도"><b>6500K</b></span></label>
         <label><span>밝기 <b id="bVal">100%</b></span><span class="range"><input type="range" id="bright" min="50" max="160" step="5" value="100" aria-label="밝기"><b>160%</b></span></label>

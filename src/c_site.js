@@ -2,7 +2,7 @@
    Claude 안에서 열릴 때는 쓰이지 않는다. window.KLANT_FIREBASE 설정이 있을 때만 켜진다.
    아이디는 서버에 "아이디@프로젝트 주소" 꼴로 저장된다. 누가 무엇을 볼 수 있는지는 서버 규칙(firestore.rules)이 정한다. */
 const ROLE = {admin: '관리자', worker: '작업자'};
-/* 로그인 화면은 영어로 쓴다(입구 이름: User / Admin). 로그인한 뒤의 화면은 한글 그대로다 */
+/* 로그인 화면과 머리띠는 영어로 쓴다(User / Admin). 그 밖의 화면 안 글은 한글 그대로다 */
 const LOGIN_ROLE = {admin: 'Admin', worker: 'User'};
 const Site = {
   on: false, cfg: null, auth: null, db: null, me: null, owner: null, as: 'worker', first: false, busy: false, pending: '', users: [], offUsers: null,
@@ -73,7 +73,7 @@ const Site = {
     if(S.role === 'admin' && !this.offUsers){
       this.offUsers = this.db.collection('users').onSnapshot(s => { this.users = s.docs.map(d => Object.assign({}, d.data(), {uid: d.id})); if(S.view === 'accounts') renderAccounts(); }, () => {});
     }
-    show((location.hash || '').slice(1) || 'projects');
+    showHash();
   },
   async login(id, pw){ await this.auth.signInWithEmailAndPassword(this.mail(id), pw); },
   /* 사이트의 첫 계정: 만든 사람이 관리자가 된다. 이미 누가 만들었으면 서버가 거절한다 */
@@ -154,7 +154,7 @@ function applyRole(){
   const site = Site.on, admin = !!S.admin, inside = site && !!Site.me;
   const p = $('[data-nav="products"]'), a = $('[data-nav="accounts"]');
   if(p) p.hidden = site && !admin; if(a) a.hidden = !(site && admin && inside);
-  const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + ROLE[S.role];
+  const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + LOGIN_ROLE[S.role];
   if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
 }
 function openMe(){
@@ -184,7 +184,7 @@ function openPw(){
 /* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
 function renderAccounts(){
   const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
-  $('#accNote').textContent = '작업자는 프로젝트·설계·자료실을 쓰고, 관리자는 제품 관리와 계정 관리까지 씁니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 내 계정에서 바꿉니다.';
+  $('#accNote').textContent = '작업자는 Design·3D Render·Library를 쓰고, 관리자는 Products와 Accounts까지 씁니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 내 계정에서 바꿉니다.';
   t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날'].map(x => h('th', {text: x})))));
   const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
   Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {

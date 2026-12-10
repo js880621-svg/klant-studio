@@ -167,7 +167,7 @@ function initMain(){
   canvas.addEventListener('pointercancel', () => { if(drag){ drag = null; controls.enabled = true; if(V.onDrop) V.onDrop(); } down = null; });
   if(window.ResizeObserver) new ResizeObserver(() => V.fit()).observe($('#stageBody'));
   window.addEventListener('resize', () => V.fit());
-  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); r.render(scene, cam); };
+  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
   requestAnimationFrame(loop);
   return true;
 }

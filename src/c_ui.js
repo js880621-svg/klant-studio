@@ -38,20 +38,45 @@ function openDlg(title, body, foot){
 function closeDlg(){ const v = $('#veil'); v.hidden = true; v.textContent = ''; }
 function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bigimg', src: u, alt: title || ''})]); }
 
-/* ───────── 화면 전환 ───────── */
-const VIEWS = ['projects', 'design', 'products', 'library', 'accounts'];
-function go(v){ if((location.hash || '').slice(1) !== v){ try{ location.hash = v; }catch(e){} } show(v); }
+/* ───────── 화면 전환 ─────────
+   hub = Design 첫 화면(제품군 고르기), projects = 고른 제품군·구분의 프로젝트 목록,
+   design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
+   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render */
+const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts'];
+const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts'};
+const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts'};
+const inWork = () => S.view === 'design' || S.view === 'render';
+function parseRoute(s){
+  const a = String(s || '').replace(/^#/, '').split('/');
+  if(a[0] === 'design'){
+    if(a[1] === 'work') return {v: 'design'};
+    if(CATS[a[1]]) return {v: 'projects', cat: a[1], seg: String(a[2] || '').toUpperCase() === 'B2B' ? 'B2B' : 'B2C'};
+    return {v: 'hub'};
+  }
+  return {v: a[0] !== 'hub' && a[0] !== 'projects' && VIEWS.indexOf(a[0]) >= 0 ? a[0] : 'hub'};
+}
+const listHash = (cat, seg) => 'design/' + cat + '/' + String(seg).toLowerCase();
+const hashOf = v => v === 'hub' ? 'design' : (v === 'projects' ? listHash(S.pcat, S.seg) : (v === 'design' ? 'design/work' : v));
+function go(v){ const hs = hashOf(v); if((location.hash || '').slice(1) !== hs){ try{ location.hash = hs; }catch(e){} } show(v); }
+function showHash(){
+  const r = parseRoute((location.hash || '').slice(1));
+  if(r.v === 'projects'){ if(r.cat !== S.pcat || r.seg !== S.seg) S.pSel = null; S.pcat = r.cat; S.seg = r.seg; }
+  show(r.v);
+}
+function openList(cat, seg){ if(cat !== S.pcat || seg !== S.seg) S.pSel = null; S.pcat = cat; S.seg = seg; go('projects'); }
 function show(v){
-  if(VIEWS.indexOf(v) < 0) v = 'projects';
-  if(Site.on && !Site.me) return;                               /* 로그인 전에는 아무 화면도 그리지 않는다 */
-  if(v === 'accounts' && !(Site.on && S.admin)) v = 'projects';  /* 계정 관리는 외부 사이트의 관리자만 */
-  if(v === 'products' && Site.on && !S.admin) v = 'projects';    /* 작업자에게는 제품 관리·단가표를 열지 않는다 */
-  if(v === 'design' && !S.cur) setCur(pickProject() || S.example);
+  if(VIEWS.indexOf(v) < 0) v = 'hub';
+  if(Site.on && !Site.me) return;                          /* 로그인 전에는 아무 화면도 그리지 않는다 */
+  if(v === 'accounts' && !(Site.on && S.admin)) v = 'hub';  /* 계정 관리는 외부 사이트의 관리자만 */
+  if(v === 'products' && Site.on && !S.admin) v = 'hub';    /* 작업자에게는 제품 관리·단가표를 열지 않는다 */
+  const work = v === 'design' || v === 'render';
+  if(work && !S.cur) setCur(latestProject() || S.example);
   S.view = v;
-  VIEWS.forEach(n => { $('#v-' + n).hidden = n !== v; });
-  $$('[data-nav]').forEach(a => { if(a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $$('#main > .view').forEach(el => { el.hidden = el.id !== 'v-' + PANE[v]; });
+  $$('[data-nav]').forEach(a => { if(a.dataset.nav === NAV[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if(v === 'hub') renderHub();
   if(v === 'projects') renderProjects();
-  if(v === 'design'){ renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
+  if(work){ applyStage(v === 'design' ? 'elev' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
   if(v === 'products') renderProducts();
   if(v === 'library') renderLibrary();
   if(v === 'accounts') renderAccounts();
@@ -63,45 +88,62 @@ function tidy(p){
   return p;
 }
 function setCur(p){
-  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'design'; S.codeText = ''; S.codeMsg = null;
+  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   if(V.ok){ V.mode = 'design'; V.load(); }
 }
 function openProject(p){
+  if(S.cur && S.cur.id === p.id){ go('design'); return; }   /* 열어 둔 프로젝트는 저장하지 않은 변경까지 그대로 이어서 연다 */
   const run = () => { setCur(p); go('design'); };
-  if(S.dirty && S.cur && S.cur.id !== p.id) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
+  if(S.dirty && S.cur) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
+}
+
+/* ───────── Design 첫 화면: 제품군 → B2C / B2B ───────── */
+const countOf = (cat, seg) => S.projects.filter(p => catOf(p) === cat && (p.seg || 'B2C') === seg).length;
+function renderHub(){
+  const box = $('#doors'); box.textContent = '';
+  const about = {kitchen: '주방 · 설계 부품은 준비 중이라 프로젝트 정보만 저장됩니다.', wardrobe: '드레스룸 · PAAVO, LASDUN을 부품 단위로 배치하고 견적을 냅니다.'};
+  ['kitchen', 'wardrobe'].forEach(cat => box.append(h('div', {class: 'door', 'data-cat': cat}, h('h2', {text: CATS[cat]}), h('p', {text: about[cat]}),
+    h('div', {class: 'go', role: 'group', 'aria-label': CATS[cat]}, ['B2C', 'B2B'].map(seg => h('button', {type: 'button', class: 'btn', 'data-seg': seg, 'aria-label': CATS[cat] + ' ' + seg + ', 프로젝트 ' + countOf(cat, seg) + '건', onclick: () => openList(cat, seg)}, seg, h('span', {text: '프로젝트 ' + fmt(countOf(cat, seg)) + '건'})))))));
+  const r = $('#resume'), p = S.cur; r.textContent = ''; r.hidden = !p;
+  if(p) r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: (p.name || '이름 없는 프로젝트') + (S.dirty ? ' · 저장하지 않은 변경 있음' : '')}),
+    h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')}));
 }
 
 /* ───────── 프로젝트 ───────── */
-function segList(){ return S.projects.filter(p => (p.seg || 'B2C') === S.seg).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); }
-function shownList(){ return S.projects.length ? segList() : [S.example]; }
+function segList(){ return S.projects.filter(p => catOf(p) === S.pcat && (p.seg || 'B2C') === S.seg).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); }
+function shownList(){ return S.projects.length ? segList() : (S.pcat === 'wardrobe' ? [S.example] : []); }
 function pickProject(){ const all = shownList(); return all.find(p => p.id === S.pSel) || all[0] || null; }
+/* 메뉴에서 바로 작업 화면을 열 때: 보던 목록의 프로젝트, 없으면 가장 최근에 저장한 프로젝트 */
+function latestProject(){ return pickProject() || S.projects.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null; }
 function renderProjects(){
+  const kit = S.pcat === 'kitchen';
+  $('#pTitle').textContent = CATS[S.pcat];
   $$('#segSeg button').forEach(b => press(b, b.dataset.seg === S.seg));
-  $('#pNote').textContent = Store.mode === 'local' ? '계정 저장소에 연결되지 않아 지금은 이 브라우저에만 임시로 저장됩니다.' : (Site.on ? '내 계정으로 저장한 프로젝트만 이 목록에 보입니다. 다른 계정에는 보이지 않습니다.' : '내가 저장한 프로젝트만 이 목록에 보입니다. 같은 링크로 들어온 다른 사람에게는 보이지 않습니다.');
+  $('#pNote').textContent = (kit ? 'Kitchen 설계 부품은 준비 중이라 지금은 프로젝트 정보(공간 치수, 사진, 메모)만 저장됩니다. ' : '') + (Store.mode === 'local' ? '계정 저장소에 연결되지 않아 지금은 이 브라우저에만 임시로 저장됩니다.' : (Site.on ? '내 계정으로 저장한 프로젝트만 이 목록에 보입니다. 다른 계정에는 보이지 않습니다.' : '내가 저장한 프로젝트만 이 목록에 보입니다. 같은 링크로 들어온 다른 사람에게는 보이지 않습니다.'));
   const rows = $('#pRows'), all = shownList(), sel = pickProject(); rows.textContent = ''; S.pSel = sel ? sel.id : null;
-  if(!all.length) rows.append(h('p', {class: 'empty', text: S.seg + ' 프로젝트가 아직 없습니다. 새 프로젝트를 눌러 공간 치수부터 입력하세요.'}));
+  if(!all.length) rows.append(h('p', {class: 'empty', text: CATS[S.pcat] + ' ' + S.seg + ' 프로젝트가 아직 없습니다. 새 프로젝트를 눌러 공간 치수부터 입력하세요.'}));
   all.forEach(p => {
     const t = safeImg(p.thumb);
     rows.append(h('button', {type: 'button', class: 'row', 'aria-current': sel && p.id === sel.id ? 'true' : null, onclick: () => { S.pSel = p.id; renderProjects(); }, ondblclick: () => openProject(p)},
       t ? h('img', {src: t, alt: ''}) : h('span', {class: 'noimg'}),
-      h('span', null, h('b', {class: 'name', text: p.name || '이름 없음'}), h('span', {class: 'meta'}, p.example ? h('span', {class: 'tag', text: '예시 · 저장 전'}) : h('span', {text: '담당 ' + (p.manager || '미정')}), h('span', {text: p.line || ''}), h('span', {text: '부품 ' + fmt((p.parts || []).length) + '개'}))),
+      h('span', null, h('b', {class: 'name', text: p.name || '이름 없음'}), h('span', {class: 'meta'}, p.example ? h('span', {class: 'tag', text: '예시 · 저장 전'}) : h('span', {text: '담당 ' + (p.manager || '미정')}), p.line ? h('span', {text: p.line}) : null, h('span', {text: '부품 ' + fmt((p.parts || []).length) + '개'}))),
       h('span', {class: 'sum'}, h('b', {text: won(estimate(tidy(p)).total)}), h('span', {text: p.example ? '샘플 단가' : day(p.updatedAt)}))));
   });
   const img = $('#pShot'), cap = $('#pShotCap'), facts = $('#pFacts'), tags = $('#pTags'); facts.textContent = ''; tags.textContent = ''; $('#pConfirm').hidden = true;
   $('#pOpen').hidden = !sel; $('#pDel').hidden = !sel || !!sel.example;
   if(sel){
     $('#pName').textContent = sel.name || '이름 없음';
-    tags.append(h('span', {class: 'tag', text: sel.example ? '예시' : (sel.seg || 'B2C')}), ' ', h('span', {class: 'tag', text: sel.line || ''}));
+    tags.append(h('span', {class: 'tag', text: sel.example ? '예시' : (sel.seg || 'B2C')})); if(sel.line) tags.append(' ', h('span', {class: 'tag', text: sel.line}));
     const t = safeImg(sel.thumb), e = estimate(tidy(sel));
     if(t){ img.src = t; img.hidden = false; cap.textContent = sel.example ? '예시 구성 · 3000K 실내 렌더링' : '마지막으로 저장한 구성의 실내 렌더링'; }
     else { img.hidden = true; cap.textContent = V.ok ? '저장하면 실내 렌더링이 여기에 표시됩니다' : '3D 화면을 불러오지 못해 미리보기가 없습니다'; }
     const fact = (k, v) => h('div', null, h('dt', {text: k}), h('dd', {text: v}));
     facts.append(fact('공간 폭 × 높이', fmt(sel.room.w) + ' × ' + fmt(sel.room.h)), fact('칸', bays(sel).length + '개'), fact('조명', (Math.round(e.ledW * 10) / 10) + 'W'), fact(S.catSample ? '예상 견적(샘플)' : '예상 견적', won(e.total)));
   } else { $('#pName').textContent = ''; img.hidden = true; cap.textContent = '선택한 프로젝트가 없습니다'; }
-  const st = stats(S.projects), box = $('#pStats'); box.textContent = ''; box.hidden = !st;
+  const st = kit ? null : stats(S.projects.filter(p => catOf(p) === S.pcat)), box = $('#pStats'); box.textContent = ''; box.hidden = !st;
   if(st){
     const max = Math.max.apply(null, st.rows.map(r => r[1]).concat([1]));
-    box.append(h('h2', {text: '부품 사용 평균'}), h('p', {text: '내가 저장한 프로젝트 ' + st.n + '건 기준, 프로젝트 1건에 들어간 수량입니다.'}),
+    box.append(h('h2', {text: '부품 사용 평균'}), h('p', {text: '내가 저장한 ' + CATS[S.pcat] + ' 프로젝트 ' + st.n + '건 기준, 프로젝트 1건에 들어간 수량입니다.'}),
       h('div', null, st.rows.map(r => h('div', {class: 'bar'}, h('span', {text: r[0]}), h('span', null, h('i', {style: 'width:' + Math.round(r[1] / max * 100) + '%'})), h('b', {text: (Math.round(r[1] * 10) / 10) + r[2]})))));
   }
 }
@@ -119,37 +161,44 @@ function select(id, bay){
   if(V.ok) V.mark(); renderCtx(); renderPal(); if(S.stage === 'elev') renderElev(); drawNow();
 }
 function renderTop(){
-  const p = S.cur, bs = bays(p), ps = posts(p);
+  const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev';
+  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
+  $('#btnSwap').textContent = flat ? '3D Render로 보기' : '2D Design으로 돌아가기';
   const pill = $('#pill'); pill.textContent = '';
   if(bs.length) pill.append('칸 ', h('b', {text: bs.length + '개'}), ' · 전체 폭 ', h('b', {text: fmt(ps[ps.length - 1].x - ps[0].x + POST.w) + 'mm'}), ' · 포스트 높이 ', h('b', {text: fmt(Math.max.apply(null, ps.map(q => q.h)))}), ' · ', h('b', {text: finName(ps[0])}));
-  else pill.append('아직 칸이 없습니다. 왼쪽에서 칸 추가를 누르세요.');
+  else pill.append(cat === 'kitchen' ? 'Kitchen 설계 부품은 준비 중입니다.' : '아직 칸이 없습니다. 왼쪽에서 칸 추가를 누르세요.');
+  const back = $('#curBack'); back.textContent = '← ' + CATS[cat] + ' · ' + seg; back.setAttribute('href', '#' + listHash(cat, seg));
   $('#curName').textContent = p.name || '이름 없는 프로젝트';
-  $('#curTag').textContent = p.example ? '예시 · 저장 전' : (p.seg + ' · ' + p.line);
+  const tag = $('#curTag'); tag.textContent = p.example ? '예시 · 저장 전' : (p.line || ''); tag.hidden = !tag.textContent;
 }
 function renderStage(){
-  const st = S.stage, elev = st === 'elev';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#hint').hidden = st !== 'design' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
+  const st = S.stage, elev = st === 'elev', kit = catOf(S.cur) === 'kitchen';
+  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  const hint = $('#hint'); hint.hidden = kit || st === 'render' || (!elev && !V.ok); hint.classList.toggle('at-top', elev);
+  hint.textContent = elev ? '부품을 누르면 선택되고, 끌면 위치가 바뀝니다. 빈 칸을 누르면 칸이 선택됩니다.' : '부품을 누르면 선택됩니다. 선택한 부품을 끌면 위치가 바뀝니다. 빈 벽을 누르면 칸이 선택됩니다.';
+  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
   if(elev) renderElev();
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-function setStage(m){
-  const was = S.stage; S.stage = m;
-  if(m !== 'elev' && V.ok){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
-  if(V.ok && m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = 'front'; }
-  if(V.ok && m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
-  renderTop(); renderStage(); if(m !== 'elev') requestAnimationFrame(() => V.fit());
+/* 무대 종류: elev = 2D 입면(Design), design = 3D 작업, render = 렌더링(둘 다 3D Render) */
+function applyStage(m){
+  const was = S.stage; S.stage = m; if(m !== 'elev') S.stage3 = m;
+  if(!V.ok) return;
+  if(m !== 'elev'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
+  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = 'front'; }
+  if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
 }
+function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev') requestAnimationFrame(() => V.fit()); }
 function renderBar(){
-  const p = S.cur, rm = p.room;
+  const p = S.cur, rm = p.room, flat = S.stage === 'elev';
   $('#roomSum').textContent = '공간 ' + fmt(rm.w) + ' × ' + fmt(rm.d) + ' × ' + fmt(rm.h) + ' mm';
-  const w = $('#walls'); w.textContent = ''; w.append(h('span', {class: 'note', text: '벽 색상'}));
+  const w = $('#walls'); w.textContent = ''; w.hidden = flat; w.append(h('span', {class: 'note', text: '벽 색상'}));
   Object.keys(WALLS).forEach(k => w.append(h('button', {type: 'button', title: WALLS[k][0], 'aria-label': '벽 색상 ' + WALLS[k][0], 'aria-pressed': p.wall === k ? 'true' : 'false', style: 'background:' + WALLS[k][1], onclick: () => { p.wall = k; S.dirty = true; if(V.ok){ V.buildRoom(); V.need = true; } renderBar(); }})));
   const shots = $('#camShots'); shots.textContent = '';
   (p.render.cams || []).forEach((c, i) => shots.append(h('button', {type: 'button', 'aria-pressed': 'false', text: '시점 ' + (i + 1), title: '누르면 이 시점으로 이동', onclick: () => V.putCam(c)}), h('button', {type: 'button', 'aria-pressed': 'false', 'aria-label': '시점 ' + (i + 1) + ' 지우기', text: '×', onclick: () => { p.render.cams.splice(i, 1); S.dirty = true; renderBar(); }})));
-  $('#camBar').hidden = !V.ok;
+  $('#camBar').hidden = !V.ok || flat;   /* 벽 색상과 카메라는 3D에서만 쓴다 */
 }
 function drawNow(){
   if(!S.cur) return; const part = partById(S.sel), title = $('#nowTitle'), cap = $('#nowCap');
@@ -169,9 +218,16 @@ function previewItem(it){
 /* 왼쪽: 부품 추가 · 배치 목록 · 세부 수정 */
 function renderPal(){
   const ae = document.activeElement, typing = !!(ae && ae.id === 'codeIn'), caret = typing ? [ae.selectionStart, ae.selectionEnd] : null;
-  const p = S.cur, body = $('#palBody'); body.textContent = '';
+  const p = S.cur, body = $('#palBody'), kit = catOf(p) === 'kitchen'; body.textContent = '';
+  $('#palTabs').hidden = kit;
   $$('#palTabs button').forEach(b => press(b, b.dataset.ptab === S.ptab));
   $('#cntParts').textContent = p.parts.length ? '(' + p.parts.length + ')' : '';
+  if(kit){   /* 주방용 품목과 배치 규칙이 정해지기 전까지는 프로젝트 정보만 다룬다 */
+    body.append(h('div', {class: 'group'}, h('h3', {text: 'Kitchen 설계 부품 준비 중'}),
+      h('p', {class: 'note', text: '주방용 품목이 아직 등록되지 않아 부품을 놓을 수 없습니다. 지금은 프로젝트 정보(공간 치수, 사진, 메모)를 저장해 둘 수 있습니다.'}),
+      h('button', {type: 'button', class: 'btn sm', text: '프로젝트 정보 고치기', onclick: () => openInfo('edit')})));
+    return;
+  }
   if(S.ptab === 'list'){ renderList(body); return; }
   if(S.editing && partById(S.sel)){ renderForm(body); return; }
   const redo = () => { THUMBS.clear(); renderPal(); };
@@ -211,7 +267,7 @@ function fillCards(preview){
   const list = q ? matchItems(q) : S.catalog.filter(it => S.cat === 'all' || String(it.key).indexOf(S.cat) === 0);
   box.textContent = '';
   if(list.length) list.forEach(it => box.append(card(it)));
-  else box.append(h('p', {class: 'note', text: q ? '"' + q + '"에 맞는 품목이 없습니다. 코드를 확인하거나 제품 관리에서 등록하세요.' : '이 분류에 등록된 품목이 없습니다. 제품 관리에서 등록하세요.'}));
+  else box.append(h('p', {class: 'note', text: q ? '"' + q + '"에 맞는 품목이 없습니다. 코드를 확인하거나 Products에서 등록하세요.' : '이 분류에 등록된 품목이 없습니다. Products에서 등록하세요.'}));
   if(preview && PV.ok){ if(q && list.length && partFromItem(list[0])) previewItem(list[0]); else drawNow(); }
 }
 /* 입력한 코드를 실행한다: 넣기(여러 개 가능) 또는 선택한 부품 바꾸기(코드 하나) */
@@ -371,7 +427,7 @@ function renderCtx(){
 function renderEst(){
   const p = S.cur, e = estimate(p), body = $('#estBody'); body.textContent = '';
   $('#sampleTag').hidden = !S.catSample; $('#totalWon').textContent = won(e.total);
-  if(!e.lines.length){ body.append(h('p', {class: 'note', text: '부품을 넣으면 수량과 금액이 자동으로 계산됩니다.'})); return; }
+  if(!e.lines.length){ body.append(h('p', {class: 'note', text: catOf(p) === 'kitchen' ? 'Kitchen 품목이 준비되면 견적이 여기에 계산됩니다.' : '부품을 넣으면 수량과 금액이 자동으로 계산됩니다.'})); return; }
   const box = h('div', {class: 'lines'});
   GROUPS.forEach(g => {
     const ls = e.lines.filter(L => g[2].indexOf(L.item.key) >= 0); if(!ls.length) return;
@@ -384,11 +440,11 @@ function renderEst(){
   });
   body.append(box);
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
-  if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. 제품 관리에서 등록하세요.'}));
-  if(S.catSample) body.append(h('p', {class: 'note', text: '지금 단가는 예시 값입니다. 제품 관리에서 실제 단가로 바꾸면 견적이 따라 바뀝니다.'}));
+  if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
+  if(S.catSample) body.append(h('p', {class: 'note', text: '지금 단가는 예시 값입니다. Products에서 실제 단가로 바꾸면 견적이 따라 바뀝니다.'}));
 }
 function estRows(){
-  const p = S.cur, e = estimate(p), rows = [['프로젝트', p.name], ['담당자', p.manager], ['구분', p.seg], ['모델 라인', p.line], ['공간(mm)', p.room.w + ' x ' + p.room.d + ' x ' + p.room.h], [], ['코드', '품목', '규격', '수량', '단위', '단가', '금액']];
+  const p = S.cur, e = estimate(p), rows = [['프로젝트', p.name], ['담당자', p.manager], ['제품군', CATS[catOf(p)]], ['구분', p.seg], ['모델 라인', p.line], ['공간(mm)', p.room.w + ' x ' + p.room.d + ' x ' + p.room.h], [], ['코드', '품목', '규격', '수량', '단위', '단가', '금액']];
   e.lines.forEach(L => rows.push([L.item.code, L.item.name, L.item.spec || '', Math.round(L.qty * 100) / 100, L.item.unit, num(L.item.price), L.amount]));
   rows.push([], ['조명 12V (1M : 10W)', '', '', Math.round(e.ledLen / 10) / 100, 'M', '', (Math.round(e.ledW * 10) / 10) + 'W'], ['합계', '', '', '', '', '', e.total]);
   return rows;
@@ -415,6 +471,29 @@ async function savePng(){
   }
   openDlg('렌더링 이미지', [h('img', {class: 'bigimg', src: u, alt: '렌더링 결과'}), h('p', {class: 'note', text: '이미지를 마우스 오른쪽 버튼으로 눌러 저장하세요.'})]);
 }
+/* 입면에서 끌어 옮기기: 포스트는 좌우, 나머지는 위아래로 10mm씩(3D 화면에서 끌 때와 같은 규칙).
+   끄는 동안 도면을 다시 그리므로 움직임은 창(window)에서 듣는다 */
+const ELEV = {drag: null, skip: false};
+function elevDown(ev, part, root){
+  if(ev.button !== 0 || !S.cur) return;
+  const m = root.getScreenCTM(); if(!m || !m.a) return;
+  ELEV.drag = {id: part.id, x: ev.clientX, y: ev.clientY, k: 1 / m.a, x0: part.x, y0: num(part.y, 0), moved: false};
+}
+function elevMove(ev){
+  const d = ELEV.drag; if(!d) return;
+  const part = partById(d.id); if(!part || S.stage !== 'elev'){ ELEV.drag = null; return; }
+  const dx = ev.clientX - d.x, dy = ev.clientY - d.y, rm = S.cur.room;
+  if(!d.moved){ if(Math.hypot(dx, dy) < 5) return; d.moved = true; if(S.sel !== part.id) select(part.id); }
+  if(part.type === 'post') part.x = snap10(clamp(d.x0 + dx * d.k, POST.w / 2, rm.w - POST.w / 2));
+  else { const lo = part.type === 'drawer' ? 0 : 60, hi = rm.h - (part.type === 'drawer' ? part.h : 0); part.y = snap10(clamp(d.y0 - dy * d.k, lo, hi)); }
+  renderElev(); syncForm(part);
+}
+function elevUp(){
+  const d = ELEV.drag; if(!d) return; ELEV.drag = null;
+  if(!d.moved) return;
+  ELEV.skip = true; setTimeout(() => { ELEV.skip = false; }, 0);   /* 끌기를 끝낸 자리에서 누르기로 잘못 읽히지 않게 */
+  const part = partById(d.id); if(part && (part.x !== d.x0 || num(part.y, 0) !== d.y0)) changed();
+}
 /* 입면 */
 function renderElev(){
   const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, H = rm.h, padX = Math.max(340, W * .1), padT = 240, padB = 560, fs = Math.max(56, Math.round(W / 46));
@@ -428,12 +507,13 @@ function renderElev(){
   const bs = bays(p), ps = posts(p);
   bs.forEach(b => {
     const r = svg('rect', {x: b.x0, y: Y(b.top), width: b.x1 - b.x0, height: b.top, fill: '#e9a23b', 'fill-opacity': (!S.sel && S.bay === b.i) ? .16 : 0, style: 'cursor:pointer'});
-    r.addEventListener('click', () => select(null, b.i)); root.append(r);
+    r.addEventListener('click', () => { if(!ELEV.skip) select(null, b.i); }); root.append(r);
   });
   const order = {drawer: 0, shelf: 1, hanger: 2, post: 3};
   p.parts.slice().sort((a, b) => order[a.type] - order[b.type]).forEach(x => {
-    const g = svg('g', {style: 'cursor:pointer'}), hex = finHex(x); let bb;
-    g.addEventListener('click', ev => { ev.stopPropagation(); select(x.id); });
+    const g = svg('g', {style: 'cursor:' + (x.type === 'post' ? 'ew-resize' : 'ns-resize') + ';touch-action:none'}), hex = finHex(x); let bb;
+    g.addEventListener('click', ev => { ev.stopPropagation(); if(!ELEV.skip) select(x.id); });
+    g.addEventListener('pointerdown', ev => elevDown(ev, x, root));
     if(x.type === 'shelf' || x.type === 'hanger') g.append(svg('rect', {x: x.x, y: Y(x.y) - 45, width: x.w, height: 110, fill: 'transparent'})); /* 얇은 부품도 쉽게 눌리도록 넓힌 영역 */
     if(x.type === 'post'){ g.append(svg('rect', {x: x.x - POST.w / 2, y: Y(x.h), width: POST.w, height: x.h, fill: hex, stroke: '#000', 'stroke-width': 2})); bb = [x.x - POST.w / 2, Y(x.h), POST.w, x.h]; }
     else if(x.type === 'shelf'){
@@ -467,8 +547,8 @@ function renderElev(){
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
 function openInfo(mode){
-  const isNew = mode === 'new', src = isNew ? blankProject() : S.cur;
-  const d = {name: src.example ? '' : src.name, manager: src.manager || '', seg: src.seg || S.seg, line: src.line || 'PAAVO', w: src.room.w, dd: src.room.d, hh: src.room.h, left: src.room.left !== false, right: src.room.right !== false, base: num(src.room.base, 0), memo: src.memo || '', start: 'auto', photos: (src.photos || []).slice(), plan: src.room.plan || null, files: [], planFile: null};
+  const isNew = mode === 'new', src = isNew ? blankProject() : S.cur, kit = catOf(src) === 'kitchen';   /* 제품군은 들어온 목록(Kitchen / Walk-In & Wardrobe)을 따른다 */
+  const d = {name: src.example ? '' : src.name, manager: src.manager || '', cat: catOf(src), seg: src.seg || S.seg, line: src.line || 'PAAVO', w: src.room.w, dd: src.room.d, hh: src.room.h, left: src.room.left !== false, right: src.room.right !== false, base: num(src.room.base, 0), memo: src.memo || '', start: 'auto', photos: (src.photos || []).slice(), plan: src.room.plan || null, files: [], planFile: null};
   const err = h('p', {class: 'err', role: 'alert'});
   const tf = (k, label, ph) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'}, h('input', {type: 'text', id: 'd_' + k, maxlength: 60, placeholder: ph || '', value: d[k], oninput: e => { d[k] = e.target.value; }})));
   const nfd = (k, label, lo, hi) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'}, h('input', {type: 'number', id: 'd_' + k, min: lo, max: hi, step: 10, value: String(d[k]), oninput: e => { d[k] = num(e.target.value, NaN); }}), h('i', {text: 'mm'})));
@@ -483,8 +563,8 @@ function openInfo(mode){
   drawPhotos();
   const planNote = h('span', {class: 'note', text: d.plan ? '평면도가 등록되어 있습니다.' : '등록된 평면도가 없습니다.'});
   const body = [
-    h('div', {class: 'g2'}, tf('name', '프로젝트 이름', '예: 한남동 드레스룸'), tf('manager', '담당자', '이름')),
-    h('div', {class: 'g2'}, sel('seg', '구분', [['B2C', 'B2C'], ['B2B', 'B2B']]), sel('line', '모델 라인', LINES.map(x => [x, x]))),
+    h('div', {class: 'g2'}, tf('name', '프로젝트 이름', kit ? '예: 한남동 주방' : '예: 한남동 드레스룸'), tf('manager', '담당자', '이름')),
+    h('div', {class: 'g2'}, sel('seg', '구분', [['B2C', 'B2C'], ['B2B', 'B2B']]), kit ? null : sel('line', '모델 라인', LINES.map(x => [x, x]))),
     h('div', null, h('h3', {text: '공간 치수'}), h('div', {class: 'g3'}, nfd('w', '가로 폭', 600, 8000), nfd('dd', '깊이', 600, 6000), nfd('hh', '천장 높이', 1800, 3500), nfd('base', '걸레받이 높이', 0, 300)),
       h('div', {style: 'display:flex;gap:18px;margin-top:10px;flex-wrap:wrap'}, chk('left', '왼쪽 벽 있음'), chk('right', '오른쪽 벽 있음'))),
     h('div', null, h('h3', {text: '평면도'}), h('div', {style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap'}, h('label', {class: 'btn sm', htmlFor: 'd_plan', text: '평면도 이미지 고르기'}), h('input', {type: 'file', id: 'd_plan', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => { d.planFile = e.target.files[0] || null; planNote.textContent = d.planFile ? d.planFile.name + ' 선택됨' : planNote.textContent; }}),
@@ -492,7 +572,7 @@ function openInfo(mode){
       h('p', {class: 'note', text: '벽체는 위 치수대로 세워지고, 평면도는 바닥에 깔아 위치를 맞춰 보는 용도입니다.'})),
     h('div', null, h('h3', {text: '참고 사진'}), photoBox, h('div', {style: 'margin-top:8px'}, h('label', {class: 'btn sm', htmlFor: 'd_photo', text: '참고 사진 넣기'}), h('input', {type: 'file', id: 'd_photo', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true, onchange: e => { d.files = d.files.concat(Array.from(e.target.files || [])).slice(0, Math.max(0, 6 - d.photos.length)); e.target.value = ''; drawPhotos(); }}))),
     h('label', {class: 'fld'}, h('span', {text: '참고 메모'}), h('textarea', {class: 'area', id: 'd_memo', maxlength: 1000, placeholder: '콘센트·스위치 위치, 고객 요청 등', value: d.memo, oninput: e => { d.memo = e.target.value; }})),
-    isNew ? sel('start', '시작 구성', [['auto', '공간에 맞춘 자동 배치'], ['blank', '빈 공간']]) : null,
+    isNew && !kit ? sel('start', '시작 구성', [['auto', '공간에 맞춘 자동 배치'], ['blank', '빈 공간']]) : null,
     err
   ];
   const okBtn = h('button', {type: 'button', class: 'btn primary', text: isNew ? '프로젝트 만들기' : (mode === 'save' ? '저장' : '적용')});
@@ -508,10 +588,10 @@ function openInfo(mode){
       d.files = [];
       if(d.planFile){ const u = await fileToDataUrl(d.planFile, 1280, 230000); d.plan = await Store.putImage(u); d.planFile = null; }
     }catch(e){ okBtn.disabled = false; okBtn.textContent = isNew ? '프로젝트 만들기' : '적용'; err.textContent = e && e.message === 'unreadable' ? '읽을 수 없는 이미지가 있습니다. JPG나 PNG로 올려 주세요.' : (e && e.message === 'too_large' ? '이미지가 너무 큽니다. 더 작은 사진으로 올려 주세요.' : saveError(e)); return; }
-    const apply = p => { p.name = d.name; p.manager = d.manager; p.seg = d.seg; p.line = d.line; p.memo = d.memo; p.photos = d.photos; Object.assign(p.room, {w: Math.round(d.w), d: Math.round(d.dd), h: Math.round(d.hh), left: d.left, right: d.right, base: Math.round(d.base), plan: d.plan}); };
+    const apply = p => { p.name = d.name; p.manager = d.manager; p.cat = d.cat; p.seg = d.seg; p.line = kit ? '' : d.line; p.memo = d.memo; p.photos = d.photos; Object.assign(p.room, {w: Math.round(d.w), d: Math.round(d.dd), h: Math.round(d.hh), left: d.left, right: d.right, base: Math.round(d.base), plan: d.plan}); };
     if(isNew){
-      const np = blankProject(); apply(np); if(d.start === 'auto') autoLayout(np, S.bayW);
-      S.seg = np.seg; closeDlg(); setCur(np); go('design'); await saveCurrent();
+      const np = blankProject(); apply(np); if(!kit && d.start === 'auto') autoLayout(np, S.bayW);
+      S.pcat = np.cat; S.seg = np.seg; closeDlg(); setCur(np); go('design'); await saveCurrent();
     } else {
       const p = S.cur; if(p.example){ p.id = rid('p'); delete p.example; p.createdAt = Date.now(); }
       apply(p); p.parts.forEach(x => { if(x.type === 'post') x.h = Math.min(x.h, p.room.h); });
@@ -520,7 +600,7 @@ function openInfo(mode){
       if(mode === 'save') await saveCurrent();
     }
   });
-  openDlg(isNew ? '새 프로젝트' : '프로젝트 정보', body, [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), okBtn]);
+  openDlg(isNew ? '새 프로젝트 · ' + CATS[d.cat] : '프로젝트 정보', body, [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), okBtn]);
 }
 let saving = false;
 async function saveCurrent(){
@@ -528,9 +608,9 @@ async function saveCurrent(){
   if(p.example || !p.name || !p.manager){ openInfo('save'); return; }
   saving = true; const btn = $('#btnSave'); btn.disabled = true; btn.textContent = '저장하는 중';
   try{
-    p.updatedAt = Date.now(); p.total = estimate(p).total; p.count = p.parts.length;
+    p.cat = catOf(p); p.updatedAt = Date.now(); p.total = estimate(p).total; p.count = p.parts.length;
     if(V.ok){ try{ p.thumb = V.snap(640, 400, {cam: 'front', mode: 'render', q: .72}); }catch(e){} }
-    await Store.saveProject(p); S.dirty = false; S.pSel = p.id; S.seg = p.seg; toast('프로젝트를 저장했습니다.');
+    await Store.saveProject(p); S.dirty = false; S.pSel = p.id; S.pcat = p.cat; S.seg = p.seg; toast('프로젝트를 저장했습니다.');
   }catch(e){ toast(saveError(e)); }
   saving = false; btn.disabled = false; btn.textContent = '프로젝트 저장';
 }
@@ -582,7 +662,7 @@ async function uploadLibrary(files){
 
 /* ───────── 시작 ───────── */
 function wire(){
-  $$('#segSeg button').forEach(b => b.addEventListener('click', () => { S.seg = b.dataset.seg; S.pSel = null; renderProjects(); }));
+  $$('#segSeg button').forEach(b => b.addEventListener('click', () => openList(S.pcat, b.dataset.seg)));
   $('#btnNew').addEventListener('click', () => openInfo('new'));
   $('#pOpen').addEventListener('click', () => { const p = pickProject(); if(p) openProject(p); });
   $('#pDel').addEventListener('click', () => { $('#pConfirm').hidden = false; $('#pDelYes').focus(); });
@@ -593,6 +673,7 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); S.dirty = true; renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
@@ -605,21 +686,22 @@ function wire(){
   $('#btnAddItem').addEventListener('click', addCatalogItem);
   $('#libFile').addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if(fs.length) uploadLibrary(fs); });
   document.addEventListener('keydown', e => {
-    if(e.key === 'Escape'){ if(!$('#veil').hidden){ closeDlg(); return; } if(S.view === 'design' && (S.sel || S.bay != null)) select(null, null); return; }
+    if(e.key === 'Escape'){ if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
-    if(e.key === 'Delete' && S.view === 'design' && S.sel){ e.preventDefault(); removePart(S.sel); }
+    if(e.key === 'Delete' && inWork() && S.sel){ e.preventDefault(); removePart(S.sel); }
   });
-  window.addEventListener('hashchange', () => show((location.hash || '').slice(1)));
+  window.addEventListener('pointermove', elevMove); window.addEventListener('pointerup', elevUp); window.addEventListener('pointercancel', elevUp);
+  window.addEventListener('hashchange', showHash);
 }
 function onMode(){
-  const c = $('#chipStore'); c.textContent = Store.mode === 'account' ? '저장 위치 · 내 계정' : '저장 위치 · 이 브라우저(임시)';
+  const c = $('#chipStore'); c.textContent = Store.mode === 'account' ? 'Storage · My account' : 'Storage · This browser (temporary)';
   $('#chipRole').hidden = !(S.admin && Store.mode === 'account');
   applyRole();
-  if(S.view === 'products') renderProducts(); if(S.view === 'library') renderLibrary(); if(S.view === 'projects') renderProjects();
+  if(S.view === 'products') renderProducts(); if(S.view === 'library') renderLibrary(); if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub();
 }
 function onCatalog(){
   useCatalog();
-  if(S.view === 'design' && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); renderEst(); }
+  if(inWork() && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); renderEst(); }
   if(S.view === 'products' && !$('#prodTable').contains(document.activeElement)) renderProducts();
   if(S.view === 'projects') renderProjects();
 }
@@ -630,7 +712,7 @@ function start(data){
   wire();
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
-    projects: () => { if(S.view === 'projects') renderProjects(); },
+    projects: () => { if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },
     library: () => { if(S.view === 'library') renderLibrary(); },
     slow: () => toast('저장한 프로젝트를 아직 불러오지 못했습니다. 연결을 기다리고 있습니다.'),
     fail: () => { toast('저장소에 연결하지 못했습니다. 잠시 뒤 다시 열어 주세요.'); if(Site.on) Site.recheck(); }
@@ -638,7 +720,7 @@ function start(data){
   $('#btnCsv').hidden = true;
   if(ok3d){ try{ S.cur = tidy(S.example); V.mode = 'design'; V.load(); S.example.thumb = V.snap(960, 600, {cam: 'front', mode: 'render', q: .82}); }catch(e){} S.cur = null; }
   if(data && data.cur && data.cur.parts){ setCur(data.cur); S.dirty = !!data.dirty; }
-  show((data && data.view) || (location.hash || '').slice(1) || 'projects');
+  if(data && data.view) show(data.view); else showHash();
   Store.init();
   try{ if(window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({cur: S.cur, dirty: S.dirty, view: S.view})); }catch(e){}
 }

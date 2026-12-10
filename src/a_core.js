@@ -57,6 +57,9 @@ const KEYS = {post: '포스트', 'shelf-metal': '금속 선반', 'shelf-wood': '
 const GROUPS = [['base', '기본 구성', ['post']], ['mod', '모듈', ['shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer']], ['led', '조명', ['led']], ['acc', '부속', ['acc']]];
 const WALLS = {white: ['화이트', '#efede9'], warm: ['웜그레이', '#d6d0c5'], charcoal: ['차콜', '#3b3a38']};
 const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
+/* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
+const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
+const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
   {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통'},
@@ -72,7 +75,7 @@ const SAMPLE_CATALOG = [
 
 /* ───────── 상태 ───────── */
 const S = {
-  view: 'projects', seg: 'B2C', projects: [], pSel: null, example: null,
+  view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
   catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [],
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
@@ -278,13 +281,13 @@ function autoLayout(p, bayW){
   }
 }
 function blankProject(o){
-  return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', seg: S.seg, line: 'PAAVO', wall: 'white',
+  return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', cat: S.pcat, seg: S.seg, line: S.pcat === 'kitchen' ? '' : 'PAAVO', wall: 'white',
     room: {w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}, memo: '', photos: [], parts: [], acc: [],
     render: {kelvin: 3000, bright: 100, edges: false, cams: []}, thumb: '', total: 0, count: 0, createdAt: Date.now(), updatedAt: Date.now()}, o);
 }
 function makeExample(){
   const keep = [S.fin, S.ral, S.ralCode]; S.fin = 'titanium';
-  const p = blankProject({id: 'example', example: true, name: '예시 구성', manager: '', line: 'PAAVO+LASDUN'});
+  const p = blankProject({id: 'example', example: true, name: '예시 구성', manager: '', cat: 'wardrobe', line: 'PAAVO+LASDUN'});
   autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
   S.fin = keep[0]; S.ral = keep[1]; S.ralCode = keep[2];
   return p;
