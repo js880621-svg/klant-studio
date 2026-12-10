@@ -30,18 +30,19 @@ function ralFields(o, done){
     h('label', {class: 'fld'}, h('span', {text: 'RAL 번호'}), h('span', {class: 'inp'}, h('input', {type: 'text', placeholder: '예: 7016', maxlength: 12, value: o.ralCode || '', onchange: e => { o.ralCode = e.target.value.trim(); done(); }}))));
 }
 /* 대화상자 */
-function openDlg(title, body, foot){
-  const v = $('#veil'); v.textContent = '';
-  const d = h('div', {class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': title}, h('header', null, h('h2', {text: title}), h('button', {type: 'button', class: 'btn sm quiet', text: '닫기', onclick: closeDlg})), h('div', {class: 'body'}, body), foot ? h('footer', null, foot) : null);
+function openDlg(title, body, foot, cls){
+  const v = $('#veil'); dlgBye(v); v.textContent = '';
+  const d = h('div', {class: 'dlg' + (cls ? ' ' + cls : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title}, h('header', null, h('h2', {text: title}), h('button', {type: 'button', class: 'btn sm quiet', text: '닫기', onclick: closeDlg})), h('div', {class: 'body'}, body), foot ? h('footer', null, foot) : null);
   v.append(d); v.hidden = false; const f = d.querySelector('input,select,textarea'); if(f) f.focus();
 }
-function closeDlg(){ const v = $('#veil'); v.hidden = true; v.textContent = ''; }
+function dlgBye(v){ if(v._bye){ const f = v._bye; v._bye = null; try{ f(); }catch(e){} } }   /* 창이 닫힐 때 할 일(미리보기 정리 등) */
+function closeDlg(){ const v = $('#veil'); dlgBye(v); v.hidden = true; v.textContent = ''; }
 function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bigimg', src: u, alt: title || ''})]); }
 
 /* ───────── 화면 전환 ─────────
    hub = Design 첫 화면(제품군 고르기), projects = 고른 제품군·구분의 프로젝트 목록,
    design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
-   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render */
+   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안 */
 const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts'];
 const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts'};
 const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts'};
@@ -53,14 +54,16 @@ function parseRoute(s){
     if(CATS[a[1]]) return {v: 'projects', cat: a[1], seg: String(a[2] || '').toUpperCase() === 'B2B' ? 'B2B' : 'B2C'};
     return {v: 'hub'};
   }
+  if(a[0] === 'library') return {v: 'library', folder: a[1] || null};
   return {v: a[0] !== 'hub' && a[0] !== 'projects' && VIEWS.indexOf(a[0]) >= 0 ? a[0] : 'hub'};
 }
 const listHash = (cat, seg) => 'design/' + cat + '/' + String(seg).toLowerCase();
-const hashOf = v => v === 'hub' ? 'design' : (v === 'projects' ? listHash(S.pcat, S.seg) : (v === 'design' ? 'design/work' : v));
+const hashOf = v => v === 'hub' ? 'design' : (v === 'projects' ? listHash(S.pcat, S.seg) : (v === 'design' ? 'design/work' : (v === 'library' && S.libFolder ? 'library/' + S.libFolder : v)));
 function go(v){ const hs = hashOf(v); if((location.hash || '').slice(1) !== hs){ try{ location.hash = hs; }catch(e){} } show(v); }
 function showHash(){
   const r = parseRoute((location.hash || '').slice(1));
   if(r.v === 'projects'){ if(r.cat !== S.pcat || r.seg !== S.seg) S.pSel = null; S.pcat = r.cat; S.seg = r.seg; }
+  if(r.v === 'library') setLibFolder(r.folder);
   show(r.v);
 }
 function openList(cat, seg){ if(cat !== S.pcat || seg !== S.seg) S.pSel = null; S.pcat = cat; S.seg = seg; go('projects'); }
@@ -640,44 +643,130 @@ function addCatalogItem(){
   Store.saveItem(it).then(() => { setTimeout(() => { const tr = $('#prodTable tr[data-id="' + it.id + '"]'); const f = tr && tr.querySelector('input'); if(f){ f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
 }
 /* ───────── 자료실 ─────────
-   분류(S.libCats)마다 한 구역. 이미지는 작은 미리보기로 보여 주고 누르면 원본을 받아 크게 보여 준다. 그 밖의 파일은 누르면 내려받는다 */
+   분류(S.libCats)마다 한 구역이고, 분류 안에 폴더를 한 단계 둘 수 있다. 자료의 group은 분류를, folder는 폴더를 가리킨다.
+   #library = 분류별 화면, #library/<폴더> = 폴더 안. 이미지는 작은 미리보기로 보여 주고 누르면 원본을 받아 크게 보여 준다.
+   그 밖의 파일은 누르면 내려받고, PDF는 미리보기 버튼으로 창 안에서 볼 수 있다 */
 const extOf = n => { const m = /\.([0-9A-Za-z]{1,5})$/.exec(String(n || '')); return m ? m[1].toUpperCase() : 'FILE'; };
 const sizeText = b => b >= 1048576 ? (Math.round(b / 104857.6) / 10) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB';
 const safeFile = n => (String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'file');
 const isPic = x => x.kind !== 'file';   /* 종류가 적히지 않은 예전 자료는 모두 이미지다 */
+const isPdf = x => x.kind === 'file' && (/^application\/pdf$/i.test(String(x.mime || '')) || /\.pdf$/i.test(String(x.name || '')));
+const byNew = (a, b) => num(b.at) - num(a.at);
+const libCat = x => { const ids = S.libCats.map(c => c.id), g = x.group || 'ref'; return ids.indexOf(g) >= 0 ? g : ids[0]; };
+const libFolder = x => { const c = S.libCats.find(c => c.id === libCat(x)); return x.folder && c && c.folders.some(f => f.id === x.folder) ? x.folder : null; };
+function findFolder(id){ for(const c of S.libCats){ const f = c.folders.find(x => x.id === id); if(f) return {cat: c, folder: f}; } return null; }
+function setLibFolder(id){ if(S.libFolder !== id){ S.libFolder = id; S.libPick = null; } }
+function openFolder(id){ setLibFolder(id); go('library'); }
+function b64Bytes(b){ const bin = atob(b), a = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; }
 function renderLibrary(){
-  const admin = S.admin, cats = S.libCats, ids = cats.map(c => c.id);
-  $('#libBar').hidden = !admin; $('#libAdd').hidden = !admin;
-  const sel = $('#libGroup'), cur = sel.value; sel.textContent = ''; cats.forEach(c => sel.append(h('option', {value: c.id, text: c.name}))); if(ids.indexOf(cur) >= 0) sel.value = cur;
-  $('#libNote').textContent = admin ? '사진, 도면, PDF 같은 파일을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 사진은 긴 변 1,280px 안팎으로 줄여 저장하고, 그 밖의 파일은 1개에 10MB까지 올릴 수 있습니다. 분류 이름은 눌러서 바꿀 수 있습니다.' : '자료는 관리자만 올리거나 지울 수 있습니다. 이미지는 누르면 크게 보이고, 파일은 누르면 내려받습니다.';
+  const admin = S.admin, cats = S.libCats, open = S.libFolder ? findFolder(S.libFolder) : null;
+  $('#libBar').hidden = !admin; $('#libAdd').hidden = !admin || !!open;
+  /* 올릴 곳: 분류, 또는 분류 안의 폴더. 폴더 안에 들어와 있으면 그 폴더가 골라진다 */
+  const sel = $('#libGroup'), prev = sel.value; sel.textContent = '';
+  cats.forEach(c => { sel.append(h('option', {value: c.id, text: c.name})); c.folders.forEach(f => sel.append(h('option', {value: c.id + '/' + f.id, text: c.name + ' / ' + f.name}))); });
+  const vals = Array.from(sel.options).map(o => o.value), root = prev.split('/')[0];
+  sel.value = S.libPick && vals.indexOf(S.libPick) >= 0 ? S.libPick : (open ? open.cat.id + '/' + open.folder.id : (vals.indexOf(root) >= 0 ? root : vals[0]));
+  $('#libNote').textContent = admin ? '사진, 도면, PDF 같은 파일을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 사진은 긴 변 1,280px 안팎으로 줄여 저장하고, 그 밖의 파일은 1개에 10MB까지 올릴 수 있습니다. 분류와 폴더 이름은 눌러서 바꿀 수 있습니다.' : '자료는 관리자만 올리거나 지울 수 있습니다. 이미지는 누르면 크게 보이고, 파일은 누르면 내려받습니다.';
   const host = $('#libSecs'); host.textContent = '';
-  cats.forEach(c => {
-    const rows = S.library.filter(x => { const g = x.group || 'ref'; return (ids.indexOf(g) >= 0 ? g : ids[0]) === c.id; }).sort((a, b) => num(b.at) - num(a.at));
-    const name = admin ? h('input', {type: 'text', maxlength: 30, 'aria-label': '분류 이름', value: c.name,
-      onkeydown: e => { if(e.key === 'Enter') e.target.blur(); else if(e.key === 'Escape'){ e.stopPropagation(); e.target.value = c.name; e.target.blur(); } },
-      onchange: e => renameCat(c.id, e.target)}) : c.name;
-    const grid = h('div', {class: 'gridimg'});
-    if(rows.length) rows.forEach(x => grid.append(libTile(x, admin))); else grid.append(h('p', {class: 'note', text: '아직 올린 자료가 없습니다.'}));
-    host.append(h('div', {class: 'libsec', 'data-cat': c.id}, h('h2', null, name), grid));
-  });
+  if(open) host.append(folderView(open, admin)); else cats.forEach(c => host.append(catSection(c, admin)));
+}
+/* 눌러서 바로 고치는 이름 칸(분류, 폴더) */
+function nameInput(value, label, save){
+  return h('input', {type: 'text', maxlength: 30, 'aria-label': label, value,
+    onkeydown: e => { if(e.key === 'Enter') e.target.blur(); else if(e.key === 'Escape'){ e.stopPropagation(); e.target.value = value; e.target.blur(); } },
+    onchange: e => save(e.target)});
+}
+function catSection(c, admin){
+  const all = S.library.filter(x => libCat(x) === c.id), loose = all.filter(x => !libFolder(x)).sort(byNew);
+  const grid = h('div', {class: 'gridimg'});
+  c.folders.forEach(f => grid.append(folderTile(c, f, all.filter(x => libFolder(x) === f.id), admin)));
+  loose.forEach(x => grid.append(libTile(x, admin)));
+  if(!c.folders.length && !loose.length) grid.append(h('p', {class: 'note', text: '아직 올린 자료가 없습니다.'}));
+  const what = [c.folders.length ? '폴더 ' + c.folders.length + '개' : '', all.length ? '자료 ' + all.length + '개' : ''].filter(Boolean).join(', ');
+  const del = !admin || cats1() ? null : (what
+    ? h('button', {type: 'button', class: 'btn sm quiet', text: '삭제', onclick: () => askDelete('분류 삭제', '"' + c.name + '" 분류와 그 안의 ' + what + '를 지웁니다. 지운 자료는 되살릴 수 없습니다.', step => removeCat(c.id, step), '"' + c.name + '" 분류를 지웠습니다.')})
+    : delBtn(() => removeCat(c.id).then(() => toast('"' + c.name + '" 분류를 지웠습니다.'))));
+  return h('div', {class: 'libsec', 'data-cat': c.id},
+    h('div', {class: 'libhead'}, h('h2', null, admin ? nameInput(c.name, '분류 이름', el => renameCat(c.id, el)) : c.name), del),
+    admin ? h('div', {class: 'libtools'}, h('button', {type: 'button', class: 'btn sm', text: '폴더 추가', onclick: () => addFolder(c.id)})) : null, grid);
+}
+const cats1 = () => S.libCats.length <= 1;   /* 분류가 하나뿐이면 지울 수 없다 */
+function folderDel(c, f, rows){
+  return rows.length
+    ? h('button', {type: 'button', class: 'btn sm quiet', text: '삭제', onclick: () => askDelete('폴더 삭제', '"' + f.name + '" 폴더와 그 안의 자료 ' + rows.length + '개를 지웁니다. 지운 자료는 되살릴 수 없습니다.', step => removeFolder(c.id, f.id, step), '"' + f.name + '" 폴더를 지웠습니다.')})
+    : delBtn(() => removeFolder(c.id, f.id).then(() => toast('"' + f.name + '" 폴더를 지웠습니다.')));
+}
+function folderTile(c, f, rows, admin){
+  const cover = rows.filter(isPic).sort(byNew).map(x => safeImg(x.thumb) || safeImg(x.dataUrl)).find(Boolean);
+  const face = h('button', {type: 'button', class: 'foldcard' + (cover ? ' has-img' : ''), title: f.name + ' 폴더 열기', 'aria-label': f.name + ' 폴더, 자료 ' + rows.length + '개', onclick: () => openFolder(f.id)},
+    h('span', {class: 'ear'}), h('span', {class: 'body'}, cover ? h('img', {src: cover, alt: ''}) : null, h('em', {text: rows.length ? '자료 ' + fmt(rows.length) + '개' : '빈 폴더'})));
+  return h('figure', {'data-folder': f.id}, face, h('figcaption', null, admin ? nameInput(f.name, '폴더 이름', el => renameFolder(c.id, f.id, el)) : h('span', {text: f.name, title: f.name}), admin ? folderDel(c, f, rows) : null));
+}
+function folderView(o, admin){
+  const c = o.cat, f = o.folder, rows = S.library.filter(x => libCat(x) === c.id && libFolder(x) === f.id).sort(byNew), grid = h('div', {class: 'gridimg'});
+  if(rows.length) rows.forEach(x => grid.append(libTile(x, admin)));
+  else grid.append(h('p', {class: 'note', text: admin ? '이 폴더는 비어 있습니다. 위의 자료 올리기를 누르면 이 폴더에 올라갑니다.' : '이 폴더는 비어 있습니다.'}));
+  return h('div', {class: 'libsec', 'data-cat': c.id, 'data-open': f.id},
+    h('a', {class: 'crumb', href: '#library', text: '← 자료실 · ' + c.name}),
+    h('div', {class: 'libhead'}, h('h2', null, admin ? nameInput(f.name, '폴더 이름', el => renameFolder(c.id, f.id, el)) : f.name), admin ? folderDel(c, f, rows) : null), grid);
 }
 function libTile(x, admin){
   const title = String(x.title || x.name || '이름 없음');
   const face = isPic(x)
     ? h('img', {src: safeImg(x.thumb) || safeImg(x.dataUrl) || null, alt: title, style: 'cursor:zoom-in', onclick: () => openLib(x)})
     : h('button', {type: 'button', class: 'filecard', title: String(x.name || title) + ' 내려받기', onclick: () => openLib(x)}, h('b', {text: extOf(x.name)}), h('span', {text: sizeText(num(x.size))}));
-  return h('figure', {'data-id': x.id}, face, h('figcaption', null, h('span', {text: title}), admin ? delBtn(() => Store.deleteLib(x)) : null));
+  return h('figure', {'data-id': x.id}, face, h('figcaption', null, h('span', {text: title, title}),
+    isPdf(x) ? h('button', {type: 'button', class: 'btn sm quiet', text: '미리보기', onclick: () => previewPdf(x)}) : null, admin ? delBtn(() => Store.deleteLib(x)) : null));
+}
+/* 안에 자료가 있는 분류·폴더를 지울 때: 무엇이 함께 지워지는지 보여 주고 한 번 더 확인받는다 */
+function askDelete(title, text, run, done){
+  const err = h('p', {class: 'err', role: 'alert', hidden: true});
+  const ok = h('button', {type: 'button', class: 'btn danger', text: '지우기', onclick: async () => {
+    ok.disabled = true; err.hidden = true;
+    try{ await run((i, n) => { ok.textContent = '지우는 중 ' + i + '/' + n; }); closeDlg(); toast(done); }
+    catch(e){ ok.disabled = false; ok.textContent = '지우기'; err.textContent = saveError(e); err.hidden = false; }
+  }});
+  openDlg(title, [h('p', {text}), err], [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), ok]);
+}
+async function dropRows(rows, step){ for(let i = 0; i < rows.length; i++){ if(step) step(i + 1, rows.length); await Store.deleteLib(rows[i]); } }
+async function removeCat(id, step){
+  if(cats1()) throw {code: 'permission-denied'};
+  await dropRows(S.library.filter(x => libCat(x) === id), step);
+  await Store.saveCats(S.libCats.filter(c => c.id !== id));
+}
+async function removeFolder(catId, id, step){
+  await dropRows(S.library.filter(x => libCat(x) === catId && libFolder(x) === id), step);
+  await Store.saveCats(S.libCats.map(c => c.id === catId ? Object.assign({}, c, {folders: c.folders.filter(f => f.id !== id)}) : c));
+  if(S.libFolder === id){ setLibFolder(null); if(S.view === 'library') go('library'); }
 }
 function renameCat(id, el){
   const cur = S.libCats.find(c => c.id === id), name = el.value.trim().slice(0, 30); if(!cur) return;
   if(!name){ el.value = cur.name; return; }
   if(name === cur.name){ el.value = name; return; }
-  Store.saveCats(S.libCats.map(c => c.id === id ? {id, name} : c)).then(() => toast('분류 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = cur.name; toast(saveError(e)); });
+  Store.saveCats(S.libCats.map(c => c.id === id ? Object.assign({}, c, {name}) : c)).then(() => toast('분류 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = cur.name; toast(saveError(e)); });
 }
+function renameFolder(catId, id, el){
+  const o = findFolder(id), name = el.value.trim().slice(0, 30); if(!o) return;
+  if(!name){ el.value = o.folder.name; return; }
+  if(name === o.folder.name){ el.value = name; return; }
+  Store.saveCats(S.libCats.map(c => c.id === catId ? Object.assign({}, c, {folders: c.folders.map(f => f.id === id ? {id, name} : f)}) : c)).then(() => toast('폴더 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = o.folder.name; toast(saveError(e)); });
+}
+function focusName(sel){ setTimeout(() => { const f = $(sel); if(f){ f.scrollIntoView({block: 'center'}); f.focus(); f.select(); } }, 400); }
 function addCat(){
   if(S.libCats.length >= 12){ toast('분류는 12개까지 만들 수 있습니다.'); return; }
-  const c = {id: rid('g'), name: '새 분류'};
-  Store.saveCats(S.libCats.concat([c])).then(() => { setTimeout(() => { const f = $('#libSecs .libsec[data-cat="' + c.id + '"] input'); if(f){ f.scrollIntoView({block: 'center'}); f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
+  const c = {id: rid('g'), name: '새 분류', folders: []};
+  Store.saveCats(S.libCats.concat([c])).then(() => focusName('#libSecs .libsec[data-cat="' + c.id + '"] h2 input')).catch(e => toast(saveError(e)));
+}
+function addFolder(catId){
+  const cat = S.libCats.find(c => c.id === catId); if(!cat) return;
+  if(cat.folders.length >= 60){ toast('폴더는 분류마다 60개까지 만들 수 있습니다.'); return; }
+  const f = {id: rid('f'), name: '새 폴더'};
+  Store.saveCats(S.libCats.map(c => c.id === catId ? Object.assign({}, c, {folders: c.folders.concat([f])}) : c)).then(() => focusName('#libSecs figure[data-folder="' + f.id + '"] input')).catch(e => toast(saveError(e)));
+}
+async function saveLibFile(x, blob){
+  const name = safeFile(x.name || x.title);
+  if(Store.dl){ await Store.dl.save({filename: name, data: blob}); toast(name + ' 파일을 내려받았습니다.'); }
+  else { const u = URL.createObjectURL(blob), link = h('a', {href: u, class: 'btn primary', text: name + ' 내려받기'}); link.download = name; openDlg(String(x.title || name), [h('p', {class: 'note', text: '아래 버튼을 눌러 내려받으세요.'}), link]); }
 }
 async function openLib(x){
   const title = String(x.title || x.name || '자료');
@@ -690,23 +779,63 @@ async function openLib(x){
     return;
   }
   toast('파일을 받아 오는 중입니다.');
+  try{ await saveLibFile(x, new Blob([b64Bytes(await Store.libData(x))], {type: String(x.mime || 'application/octet-stream')})); }
+  catch(e){ if(!e || e.code !== 'declined') toast('파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
+}
+/* PDF 미리보기: 내려받지 않고 창 안에서 쪽을 넘겨 본다. 그리는 도구(pdf.js)는 처음 쓸 때만 불러오고,
+   화면에 가까운 쪽만 그렸다가 멀어지면 비워 메모리를 아낀다 */
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
+let pdfjs = null;
+async function loadPdfjs(){
+  if(!pdfjs){ const lib = await import(PDFJS + 'legacy/build/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'legacy/build/pdf.worker.min.mjs'; pdfjs = lib; }
+  return pdfjs;
+}
+async function previewPdf(x){
+  const title = String(x.title || x.name || '자료'), info = h('p', {class: 'note', text: '자료를 받아 오는 중입니다.'}), box = h('div', {class: 'pdfview'});
+  let dead = false, doc = null, blob = null, io = null;
+  const dl = h('button', {type: 'button', class: 'btn', text: '내려받기', disabled: true, onclick: () => { if(blob) saveLibFile(x, blob).catch(() => toast('파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.')); }});
+  openDlg(title, [info, box], [dl], 'wide');
+  $('#veil')._bye = () => { dead = true; if(io) io.disconnect(); if(doc){ try{ doc.destroy(); }catch(e){} } };
   try{
-    const bin = atob(await Store.libData(x)), a = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
-    const blob = new Blob([a], {type: String(x.mime || 'application/octet-stream')}), name = safeFile(x.name || title);
-    if(Store.dl){ await Store.dl.save({filename: name, data: blob}); toast(name + ' 파일을 내려받았습니다.'); }
-    else { const u = URL.createObjectURL(blob), link = h('a', {href: u, class: 'btn primary', text: name + ' 내려받기'}); link.download = name; openDlg(title, [h('p', {class: 'note', text: '아래 버튼을 눌러 내려받으세요.'}), link]); }
-  }catch(e){ if(!e || e.code !== 'declined') toast('파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
+    const bytes = b64Bytes(await Store.libData(x)); if(dead) return;
+    blob = new Blob([bytes], {type: 'application/pdf'}); dl.disabled = false; info.textContent = '미리보기를 만드는 중입니다.';
+    const lib = await loadPdfjs(); if(dead) return;
+    doc = await lib.getDocument({data: bytes, isEvalSupported: false, cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS + 'standard_fonts/'}).promise;
+    if(dead){ doc.destroy(); return; }
+    const total = doc.numPages, shown = Math.min(total, 200), dpr = Math.min(window.devicePixelRatio || 1, 2), slots = []; let busy = false;
+    info.textContent = '전체 ' + total + '쪽' + (shown < total ? ' 가운데 앞 ' + shown + '쪽을 보여 줍니다. 나머지는 내려받아 보세요.' : '');
+    const first = await doc.getPage(1), v1 = first.getViewport({scale: 1});
+    for(let i = 1; i <= shown; i++){ const cv = h('canvas', {'aria-label': i + '쪽'}), el = h('div', {class: 'pg', 'data-page': i, style: 'aspect-ratio:' + v1.width + '/' + v1.height}, cv); cv.width = cv.height = 0; box.append(el); slots.push({i, el, cv, want: i <= 2, done: false}); }
+    const pump = async () => {
+      if(busy || dead) return;
+      const s = slots.find(q => q.want && !q.done);
+      if(!s){ slots.forEach(q => { if(!q.want && q.done){ q.cv.width = q.cv.height = 0; q.done = false; } }); return; }
+      busy = true;
+      try{
+        const page = s.i === 1 ? first : await doc.getPage(s.i), base = page.getViewport({scale: 1}), w = Math.max(200, s.el.clientWidth || 900), vp = page.getViewport({scale: w / base.width * dpr});
+        s.el.style.aspectRatio = base.width + '/' + base.height; s.cv.width = Math.round(vp.width); s.cv.height = Math.round(vp.height);
+        await page.render({canvasContext: s.cv.getContext('2d'), viewport: vp}).promise; s.done = true;
+      }catch(e){ s.done = true; }
+      busy = false; if(!dead) pump();
+    };
+    if(window.IntersectionObserver){
+      io = new IntersectionObserver(es => { es.forEach(e => { const s = slots[Number(e.target.dataset.page) - 1]; if(s) s.want = e.isIntersecting; }); pump(); }, {root: box.closest('.body'), rootMargin: '700px 0px'});
+      slots.forEach(s => io.observe(s.el));
+    } else slots.forEach(s => { s.want = s.i <= 30; });
+    pump();
+  }catch(e){ if(!dead) info.textContent = blob ? '미리보기를 만들지 못했습니다. 내려받기를 눌러 파일로 열어 주세요.' : '자료를 받아 오지 못했습니다. 잠시 뒤 다시 시도하세요.'; }
 }
 let uploading = false;
 async function uploadLibrary(files){
   if(uploading) return; uploading = true;
-  const group = $('#libGroup').value || S.libCats[0].id, btn = $('#libUp'), input = $('#libFile'), label = btn.textContent; let ok = 0, big = 0, bad = 0, last = null;
+  const where = String($('#libGroup').value || S.libCats[0].id).split('/'), group = where[0], folder = where[1] || null, btn = $('#libUp'), input = $('#libFile'), label = btn.textContent; let ok = 0, big = 0, bad = 0, last = null;
   btn.setAttribute('aria-disabled', 'true'); input.disabled = true;
   for(let k = 0; k < files.length; k++){
     const f = files[k], head = '올리는 중' + (files.length > 1 ? ' ' + (k + 1) + '/' + files.length : ''), step = (i, n) => { btn.textContent = head + ' ' + Math.round(i / n * 100) + '%'; };
     btn.textContent = head;
     try{
       const row = {id: rid('l'), title: f.name.replace(/\.[^.]+$/, '').slice(0, 60) || '이름 없음', name: f.name.slice(0, 120), group, at: Date.now()};
+      if(folder) row.folder = folder;
       if(/^image\/(png|jpeg|webp)$/.test(f.type)){
         const u = await fileToDataUrl(f, 1280, 230000), thumb = await fileToDataUrl(f, 360, 30000), b = u.split(',')[1];
         await Store.saveLib(Object.assign(row, {kind: 'image', mime: 'image/jpeg', size: Math.round(b.length * .75), thumb}), b, step);
@@ -749,6 +878,7 @@ function wire(){
   $('#btnAddItem').addEventListener('click', addCatalogItem);
   $('#libFile').addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if(fs.length) uploadLibrary(fs); });
   $('#btnAddCat').addEventListener('click', addCat);
+  $('#libGroup').addEventListener('change', e => { S.libPick = e.target.value; });
   document.addEventListener('keydown', e => {
     if(e.key === 'Escape'){ if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;

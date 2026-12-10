@@ -61,7 +61,7 @@ const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
 /* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
-const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지'}, {id: 'ref', name: '클란트 디테일 이미지'}, {id: 'doc', name: '설치시방서 자료'}];
+const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지', folders: []}, {id: 'ref', name: '클란트 디테일 이미지', folders: []}, {id: 'doc', name: '설치시방서 자료', folders: []}];
 const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
@@ -79,7 +79,7 @@ const SAMPLE_CATALOG = [
 /* ───────── 상태 ───────── */
 const S = {
   view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
-  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [], libCats: LIB_CATS,
+  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
   admin: false, role: null, prod: 'items', lastGone: null, codeText: '', codeMsg: null
@@ -450,15 +450,15 @@ const Store = {
     LS.set('klant.catalog.v1', list); S.catalogDb = list; this.emit('catalog');
   },
   /* 자료실: 목록에 보이는 정보(library/<id>)와 내용 조각(library/<id>/chunks/<번호>)을 따로 둔다.
-     목록을 열 때는 작은 미리보기만 받고, 원본은 누를 때 받는다. 분류 이름은 library/_cats 문서에 있다 */
+     목록을 열 때는 작은 미리보기만 받고, 원본은 누를 때 받는다. 분류와 그 안의 폴더 이름은 library/_cats 문서에 있다 */
   useLibrary(rows){
-    const c = rows.find(x => x.id === '_cats');
-    const list = c && Array.isArray(c.list) ? c.list.filter(x => x && x.id && typeof x.name === 'string' && x.name.trim()).map(x => ({id: String(x.id), name: x.name.trim().slice(0, 30)})) : [];
+    const c = rows.find(x => x.id === '_cats'), named = x => x && x.id && typeof x.name === 'string' && x.name.trim(), tidy = x => ({id: String(x.id), name: x.name.trim().slice(0, 30)});
+    const list = c && Array.isArray(c.list) ? c.list.filter(named).map(x => Object.assign(tidy(x), {folders: Array.isArray(x.folders) ? x.folders.filter(named).map(tidy) : []})) : [];
     S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats');
   },
   libChunks(id){ return this.db.collection('library/' + id + '/chunks'); },
   async saveCats(list){
-    const body = {kind: 'cats', list: list.map(x => ({id: x.id, name: x.name})), at: Date.now()};
+    const body = {kind: 'cats', list: list.map(x => ({id: x.id, name: x.name, folders: (x.folders || []).map(f => ({id: f.id, name: f.name}))})), at: Date.now()};
     if(this.mode === 'account'){ await this.db.collection('library').doc('_cats').set(body); return; }
     const rows = LS.get('klant.library.v1', []).filter(x => x.id !== '_cats'); rows.push(Object.assign({id: '_cats'}, body));
     if(!LS.set('klant.library.v1', rows)) throw {code: 'quota_exceeded'};
