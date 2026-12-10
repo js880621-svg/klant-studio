@@ -1,0 +1,211 @@
+/* ───────── 외부 사이트 전용: 아이디·비밀번호 로그인, 역할, 계정 관리 ─────────
+   Claude 안에서 열릴 때는 쓰이지 않는다. window.KLANT_FIREBASE 설정이 있을 때만 켜진다.
+   아이디는 서버에 "아이디@프로젝트 주소" 꼴로 저장된다. 누가 무엇을 볼 수 있는지는 서버 규칙(firestore.rules)이 정한다. */
+const ROLE = {admin: '관리자', worker: '작업자'};
+const Site = {
+  on: false, cfg: null, auth: null, db: null, me: null, owner: null, as: 'worker', first: false, busy: false, pending: '', users: [], offUsers: null,
+  mail(id){ return String(id).trim().toLowerCase() + '@' + this.cfg.authDomain; },
+  idOk(id){ return /^[a-z0-9][a-z0-9._-]{2,19}$/.test(String(id).trim().toLowerCase()); },
+  why(e){
+    const c = String((e && e.code) || '');
+    if(c === 'klant/taken') return '이미 관리자 계정이 만들어져 있습니다. 그 계정으로 로그인하세요.';
+    if(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login-credentials/.test(c)) return '아이디 또는 비밀번호가 맞지 않습니다.';
+    if(/too-many-requests/.test(c)) return '여러 번 틀려 잠시 막혔습니다. 조금 뒤에 다시 시도하세요.';
+    if(/network-request-failed|unavailable/.test(c)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.';
+    if(/email-already-in-use/.test(c)) return '이미 쓰고 있는 아이디입니다. 다른 아이디를 적어 주세요.';
+    if(/weak-password/.test(c)) return '비밀번호가 너무 쉽습니다. 8자 이상으로 정하세요.';
+    if(/user-disabled/.test(c)) return '사용이 중지된 계정입니다. 관리자에게 문의하세요.';
+    if(/permission-denied/.test(c)) return '이 작업을 할 권한이 없습니다.';
+    if(/requires-recent-login/.test(c)) return '확인을 위해 로그아웃한 뒤 다시 로그인하고 시도하세요.';
+    if(/operation-not-allowed/.test(c)) return '서버에서 아이디·비밀번호 로그인이 꺼져 있습니다. 관리자에게 알려 주세요.';
+    return '처리하지 못했습니다. 잠시 뒤 다시 시도하세요.';
+  },
+  start(cfg){
+    this.on = true; this.cfg = cfg; document.body.classList.add('site', 'locked');
+    wireSite();
+    try{
+      window.firebase.initializeApp(cfg); this.auth = window.firebase.auth(); this.db = window.firebase.firestore();
+      try{ this.db.settings({ignoreUndefinedProperties: true, merge: true}); }catch(e){}
+    }catch(e){ loginView({err: '서버 설정을 읽지 못했습니다. 관리자에게 알려 주세요.', wait: true}); return; }
+    Store.dl = {save: async o => saveBlob(o.filename, o.data)}; Store.emit('caps');
+    this.as = LS.get('klant.site.as', 'worker') === 'admin' ? 'admin' : 'worker';
+    loginView({wait: true});
+    this.auth.onAuthStateChanged(u => { if(this.busy) return; this.enter(u).catch(e => { loginView({err: this.why(e)}); }); });
+  },
+  /* 로그인 상태가 바뀔 때마다: 계정 정보(역할·사용 여부)를 확인한 뒤 들여보낸다 */
+  async enter(u){
+    if(!u){
+      if(this.offUsers){ this.offUsers(); this.offUsers = null; }
+      this.users = []; this.me = null; Store.leave(); applyRole();
+      const m = await this.db.doc('meta/setup').get(); this.first = !m.exists;
+      loginView({}); return;
+    }
+    const got = await Promise.all([this.db.doc('users/' + u.uid).get(), this.db.doc('meta/setup').get()]);
+    const owner = got[1].exists ? (got[1].data() || {}).owner : null; let prof = got[0].exists ? got[0].data() : null;
+    if(!prof && owner === u.uid){ /* 첫 관리자를 만들다 끊긴 경우 */
+      prof = {loginId: String(u.email || '').split('@')[0], name: '관리자', role: 'admin', active: true, at: Date.now()};
+      await this.db.doc('users/' + u.uid).set(prof);
+    }
+    if(!prof || prof.active === false){ this.pending = prof ? '사용이 중지된 계정입니다. 관리자에게 문의하세요.' : '등록이 끝나지 않은 계정입니다. 관리자에게 문의하세요.'; await this.auth.signOut(); return; }
+    const admin = owner === u.uid || prof.role === 'admin';
+    if(this.as === 'admin' && !admin){ this.pending = '관리자 계정이 아닙니다. 작업자로 들어가세요.'; await this.auth.signOut(); return; }
+    this.owner = owner; this.me = {uid: u.uid, loginId: prof.loginId || '', name: prof.name || '', admin};
+    S.role = admin && this.as === 'admin' ? 'admin' : 'worker';
+    document.body.classList.remove('locked'); $('#login').hidden = true;
+    await Store.goAccount(this.db, {id: async () => u.uid, canEdit: async () => S.role === 'admin'});
+    applyRole();
+    if(S.role === 'admin' && !this.offUsers){
+      this.offUsers = this.db.collection('users').onSnapshot(s => { this.users = s.docs.map(d => Object.assign({}, d.data(), {uid: d.id})); if(S.view === 'accounts') renderAccounts(); }, () => {});
+    }
+    show((location.hash || '').slice(1) || 'projects');
+  },
+  async login(id, pw){ await this.auth.signInWithEmailAndPassword(this.mail(id), pw); },
+  /* 사이트의 첫 계정: 만든 사람이 관리자가 된다. 이미 누가 만들었으면 서버가 거절한다 */
+  async makeFirst(id, name, pw){
+    this.busy = true;
+    try{
+      const cred = await this.auth.createUserWithEmailAndPassword(this.mail(id), pw), uid = cred.user.uid;
+      try{ await this.db.doc('meta/setup').set({owner: uid, at: Date.now()}); }
+      catch(e){ try{ await cred.user.delete(); }catch(x){} try{ await this.auth.signOut(); }catch(x){} throw {code: 'klant/taken'}; }
+      await this.db.doc('users/' + uid).set({loginId: id, name, role: 'admin', active: true, at: Date.now()});
+      this.as = 'admin'; LS.set('klant.site.as', 'admin');
+    } finally { this.busy = false; }
+    await this.enter(this.auth.currentUser);
+  },
+  async logout(){ if(this.offUsers){ this.offUsers(); this.offUsers = null; } Store.leave(); await this.auth.signOut(); },
+  /* 쓰는 도중 저장소가 거절하면: 그사이 계정 사용이 중지됐는지 확인한다 */
+  async recheck(){
+    const u = this.auth && this.auth.currentUser; if(!u || !this.me) return;
+    try{
+      const s = await this.db.doc('users/' + u.uid).get(), p = s.exists ? s.data() : null;
+      if(u.uid !== this.owner && (!p || p.active === false)){ this.pending = '사용이 중지된 계정입니다. 관리자에게 문의하세요.'; await this.logout(); }
+    }catch(e){}
+  },
+  /* 관리자가 계정을 만든다: 내 로그인이 바뀌지 않도록 보조 연결에서 만든다 */
+  async addUser(o){
+    const fb = window.firebase, sec = fb.apps.find(a => a.name === 'maker') || fb.initializeApp(this.cfg, 'maker'), a2 = sec.auth();
+    try{ await a2.setPersistence(fb.auth.Auth.Persistence.NONE); }catch(e){}
+    const cred = await a2.createUserWithEmailAndPassword(this.mail(o.loginId), o.pw);
+    try{ await this.db.doc('users/' + cred.user.uid).set({loginId: o.loginId, name: o.name, role: o.role === 'admin' ? 'admin' : 'worker', active: true, at: Date.now(), by: this.me.uid}); }
+    finally{ try{ await a2.signOut(); }catch(e){} }
+  },
+  async setUser(uid, patch){ await this.db.doc('users/' + uid).set(patch, {merge: true}); },
+  async changePw(cur, next){
+    const fb = window.firebase, u = this.auth.currentUser;
+    await u.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(u.email, cur));
+    await u.updatePassword(next);
+  }
+};
+function saveBlob(filename, data){
+  const blob = data instanceof Blob ? data : new Blob([data], {type: /\.csv$/i.test(filename) ? 'text/csv;charset=utf-8' : 'application/octet-stream'});
+  const u = URL.createObjectURL(blob), a = h('a', {href: u}); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+/* 로그인 화면: 처음에는 관리자 계정 만들기, 그 뒤로는 작업자/관리자 입구 */
+function loginView(o){
+  o = o || {}; const first = Site.first, wait = !!o.wait;
+  document.body.classList.add('locked'); $('#login').hidden = false;
+  $('#loginTitle').textContent = wait ? '연결하는 중' : first ? '관리자 계정 만들기' : '로그인';
+  $('#loginNote').textContent = wait ? '' : first ? '이 사이트의 첫 계정입니다. 지금 만드는 계정이 관리자가 되고, 작업자 계정은 들어간 뒤 계정 관리에서 만듭니다.' : '관리자가 만들어 준 아이디와 비밀번호로 들어갑니다.';
+  $('#loginForm').hidden = wait; $('#loginAs').hidden = wait || first; $('#fldName').hidden = !first; $('#fldPw2').hidden = !first;
+  $('#lgPw').setAttribute('autocomplete', first ? 'new-password' : 'current-password');
+  $('#loginBtn').textContent = first ? '관리자 계정 만들기' : ROLE[Site.as] + '로 들어가기';
+  $$('#loginAs button').forEach(b => press(b, b.dataset.as === Site.as));
+  const err = o.err || Site.pending || ''; Site.pending = '';
+  $('#loginErr').textContent = err; $('#loginErr').hidden = !err;
+  $('#lgPw').value = ''; $('#lgPw2').value = '';
+  if(!wait){ const f = first && !$('#lgName').value ? $('#lgName') : ($('#lgId').value ? $('#lgPw') : $('#lgId')); try{ f.focus(); }catch(e){} }
+}
+async function submitLogin(e){
+  e.preventDefault();
+  const id = $('#lgId').value.trim().toLowerCase(), pw = $('#lgPw').value, name = $('#lgName').value.trim(), btn = $('#loginBtn');
+  const say = (t, el) => { $('#loginErr').textContent = t; $('#loginErr').hidden = !t; if(el){ try{ el.focus(); }catch(x){} } };
+  if(Site.first && !name){ say('이름을 적어 주세요.', $('#lgName')); return; }
+  if(!Site.idOk(id)){ say('아이디는 영문 소문자와 숫자로 3~20자를 적어 주세요.', $('#lgId')); return; }
+  if(Site.first){
+    if(pw.length < 8){ say('비밀번호는 8자 이상으로 정해 주세요.', $('#lgPw')); return; }
+    if(pw !== $('#lgPw2').value){ say('비밀번호 확인이 다릅니다.', $('#lgPw2')); return; }
+  } else if(!pw){ say('비밀번호를 적어 주세요.', $('#lgPw')); return; }
+  say(''); btn.disabled = true; const label = btn.textContent; btn.textContent = '확인하는 중';
+  try{ if(Site.first) await Site.makeFirst(id, name, pw); else await Site.login(id, pw); }
+  catch(err){
+    if(err && err.code === 'klant/taken'){ Site.first = false; loginView({err: Site.why(err)}); }
+    else { say(Site.why(err), $('#lgPw')); $('#lgPw').value = ''; }
+  }
+  finally{ btn.disabled = false; if(btn.textContent === '확인하는 중') btn.textContent = label; }
+}
+/* 역할에 따라 메뉴를 가린다: 작업자에게는 제품 관리(품목·단가표)와 계정 관리가 보이지 않는다 */
+function applyRole(){
+  const site = Site.on, admin = !!S.admin, inside = site && !!Site.me;
+  const p = $('[data-nav="products"]'), a = $('[data-nav="accounts"]');
+  if(p) p.hidden = site && !admin; if(a) a.hidden = !(site && admin && inside);
+  const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + ROLE[S.role];
+  if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
+}
+function openMe(){
+  if(!Site.me) return;
+  const info = h('p', {text: Site.me.name + ' (' + Site.me.loginId + ') · ' + ROLE[S.role] + ' 화면' + (Site.me.admin && S.role !== 'admin' ? ' · 관리자 계정' : '')});
+  const out = h('button', {type: 'button', class: 'btn', text: '로그아웃', onclick: () => {
+    if(S.dirty && out.dataset.sure !== '1'){ out.dataset.sure = '1'; out.textContent = '저장하지 않고 로그아웃'; out.classList.add('danger'); warn.hidden = false; return; }
+    closeDlg(); Site.logout().catch(() => toast('로그아웃하지 못했습니다. 다시 시도하세요.'));
+  }});
+  const warn = h('p', {class: 'err', hidden: true, text: '저장하지 않은 설계 변경이 있습니다. 그대로 나가려면 한 번 더 누르세요.'});
+  openDlg('내 계정', [info, warn], [h('button', {type: 'button', class: 'btn quiet', text: '비밀번호 변경', onclick: openPw}), out]);
+}
+function pwField(label, id, auto){ return h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'}, h('input', {type: 'password', id, autocomplete: auto, maxlength: 64}))); }
+function openPw(){
+  const err = h('p', {class: 'err', role: 'alert', hidden: true}), say = t => { err.textContent = t; err.hidden = !t; };
+  const ok = h('button', {type: 'button', class: 'btn primary', text: '비밀번호 바꾸기', onclick: async () => {
+    const cur = $('#pwCur').value, next = $('#pwNew').value;
+    if(!cur){ say('지금 쓰는 비밀번호를 적어 주세요.'); return; }
+    if(next.length < 8){ say('새 비밀번호는 8자 이상으로 정해 주세요.'); return; }
+    if(next !== $('#pwNew2').value){ say('새 비밀번호 확인이 다릅니다.'); return; }
+    say(''); ok.disabled = true;
+    try{ await Site.changePw(cur, next); closeDlg(); toast('비밀번호를 바꿨습니다.'); }
+    catch(e){ say(/wrong-password|invalid-credential/.test(String(e && e.code)) ? '지금 쓰는 비밀번호가 맞지 않습니다.' : Site.why(e)); ok.disabled = false; }
+  }});
+  openDlg('비밀번호 변경', [pwField('지금 비밀번호', 'pwCur', 'current-password'), pwField('새 비밀번호 (8자 이상)', 'pwNew', 'new-password'), pwField('새 비밀번호 확인', 'pwNew2', 'new-password'), err], [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), ok]);
+}
+/* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
+function renderAccounts(){
+  const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
+  $('#accNote').textContent = '작업자는 프로젝트·설계·자료실을 쓰고, 관리자는 제품 관리와 계정 관리까지 씁니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 내 계정에서 바꿉니다.';
+  t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날'].map(x => h('th', {text: x})))));
+  const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
+  Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {
+    const fixed = u.uid === Site.me.uid || u.uid === Site.owner, off = u.active === false;
+    const save = patch => Site.setUser(u.uid, patch).catch(e => { toast(Site.why(e)); renderAccounts(); });
+    tb.append(h('tr', {'data-uid': u.uid},
+      h('td', null, h('b', {text: u.loginId || ''}), u.uid === Site.me.uid ? [' ', h('span', {class: 'tag', text: '나'})] : null, u.uid === Site.owner ? [' ', h('span', {class: 'tag', text: '첫 관리자'})] : null),
+      h('td', {text: u.name || ''}),
+      h('td', null, fixed ? ROLE[u.role] || '' : h('select', {'aria-label': (u.loginId || '') + ' 역할', value: u.role === 'admin' ? 'admin' : 'worker', onchange: e => save({role: e.target.value})}, h('option', {value: 'worker', text: '작업자'}), h('option', {value: 'admin', text: '관리자'}))),
+      h('td', null, h('span', {class: 'tag', text: off ? '중지' : '사용 중'}), ' ', fixed ? null : h('button', {type: 'button', class: 'btn sm quiet', text: off ? '다시 사용' : '사용 중지', onclick: () => save({active: off})})),
+      h('td', {text: day(u.at)})));
+  });
+  t.append(tb);
+  if(!Site.users.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: 5, class: 'note', text: '계정을 불러오는 중입니다.'}))));
+}
+function openAddUser(){
+  let role = 'worker';
+  const err = h('p', {class: 'err', role: 'alert', hidden: true}), say = t => { err.textContent = t; err.hidden = !t; };
+  const seg = h('div', {class: 'seg', role: 'group', 'aria-label': '역할'}, ['worker', 'admin'].map(r => h('button', {type: 'button', 'aria-pressed': r === role ? 'true' : 'false', 'data-r': r, text: ROLE[r], onclick: () => { role = r; $$('button', seg).forEach(b => press(b, b.dataset.r === role)); }})));
+  const text = (label, id, o) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'}, h('input', Object.assign({type: 'text', id, maxlength: 30, autocomplete: 'off'}, o || {}))));
+  const ok = h('button', {type: 'button', class: 'btn primary', text: '계정 만들기', onclick: async () => {
+    const loginId = $('#auId').value.trim().toLowerCase(), name = $('#auName').value.trim(), pw = $('#auPw').value;
+    if(!name){ say('이름을 적어 주세요.'); return; }
+    if(!Site.idOk(loginId)){ say('아이디는 영문 소문자와 숫자로 3~20자를 적어 주세요.'); return; }
+    if(pw.length < 8){ say('처음 비밀번호는 8자 이상으로 정해 주세요.'); return; }
+    if(pw !== $('#auPw2').value){ say('비밀번호 확인이 다릅니다.'); return; }
+    say(''); ok.disabled = true;
+    try{ await Site.addUser({loginId, name, role, pw}); closeDlg(); toast(loginId + ' 계정을 만들었습니다. 아이디와 처음 비밀번호를 본인에게 알려 주세요.'); }
+    catch(e){ say(Site.why(e)); ok.disabled = false; }
+  }});
+  openDlg('계정 추가', [h('div', {class: 'g2'}, text('이름', 'auName'), text('아이디 (영문 소문자·숫자)', 'auId', {maxlength: 20, autocapitalize: 'none', spellcheck: 'false'})), h('div', null, h('h3', {text: '역할'}), seg),
+    h('div', {class: 'g2'}, pwField('처음 비밀번호 (8자 이상)', 'auPw', 'new-password'), pwField('비밀번호 확인', 'auPw2', 'new-password')), err],
+    [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), ok]);
+}
+function wireSite(){
+  $('#loginForm').addEventListener('submit', submitLogin);
+  $$('#loginAs button').forEach(b => b.addEventListener('click', () => { Site.as = b.dataset.as === 'admin' ? 'admin' : 'worker'; LS.set('klant.site.as', Site.as); loginView({}); }));
+  $('#who').addEventListener('click', openMe);
+  $('#btnAddUser').addEventListener('click', openAddUser);
+}

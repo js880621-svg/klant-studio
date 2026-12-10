@@ -1,0 +1,86 @@
+rules_version = '2';
+
+// KLANT 설계·견적 사이트의 저장소 규칙
+// - 로그인하지 않으면 아무것도 읽거나 쓸 수 없다(첫 설정 여부만 확인할 수 있다).
+// - 작업자: 품목·자료실은 읽기만, 프로젝트와 이미지는 자기 것만 읽고 쓴다.
+// - 관리자: 품목·단가·자료실을 고치고 계정을 만들고 역할을 바꾼다.
+// - 사용이 중지된 계정은 로그인해도 아무것도 볼 수 없다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function setupPath() {
+      return /databases/$(database)/documents/meta/setup;
+    }
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    // 사이트를 처음 설정한 사람(첫 관리자)
+    function isOwner() {
+      return signedIn() && exists(setupPath()) && get(setupPath()).data.owner == request.auth.uid;
+    }
+    function isActive() {
+      return signedIn() && exists(profilePath()) && get(profilePath()).data.active == true;
+    }
+    function isAdmin() {
+      return isOwner() || (isActive() && get(profilePath()).data.role == 'admin');
+    }
+    function isMember() {
+      return isOwner() || isActive();
+    }
+    function validProfile(d) {
+      return d.keys().hasOnly(['loginId', 'name', 'role', 'active', 'at', 'by'])
+        && d.loginId is string && d.loginId.size() >= 3 && d.loginId.size() <= 20
+        && d.name is string && d.name.size() <= 30
+        && d.role in ['admin', 'worker']
+        && d.active is bool;
+    }
+
+    // 첫 설정 표시: 아직 없을 때 한 번만 만들 수 있고, 만든 사람이 첫 관리자가 된다. 고치거나 지울 수 없다.
+    match /meta/setup {
+      allow get: if true;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['owner', 'at'])
+        && request.resource.data.owner == request.auth.uid;
+    }
+
+    // 계정 정보(아이디·이름·역할·사용 여부). 비밀번호는 여기에 없다.
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && validProfile(request.resource.data);
+      allow update: if isAdmin() && validProfile(request.resource.data)
+        && request.resource.data.loginId == resource.data.loginId
+        // 첫 관리자는 관리자·사용 중 그대로여야 한다
+        && (uid != get(setupPath()).data.owner
+            || (request.resource.data.role == 'admin' && request.resource.data.active == true))
+        // 자기 자신의 역할과 사용 여부는 바꿀 수 없다
+        && (uid != request.auth.uid
+            || (request.resource.data.role == resource.data.role && request.resource.data.active == resource.data.active));
+    }
+
+    // 품목·단가
+    match /parts/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
+    // 자료실
+    match /library/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
+    // 프로젝트: 만든 계정만
+    match /data/users/{uid}/{projectId} {
+      allow read, write: if isMember() && request.auth.uid == uid;
+    }
+
+    // 프로젝트에 붙인 이미지: 만든 계정만
+    match /data/users/{uid}/lists/images/{imageId} {
+      allow read, write: if isMember() && request.auth.uid == uid;
+    }
+  }
+}
