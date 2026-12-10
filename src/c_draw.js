@@ -4,7 +4,7 @@
    도면 원본은 어디에도 올리지 않는다. 프로젝트에는 줄인 그림과 사각형, 축척만 남고, 그것도 '프로젝트 저장'을 눌러야 저장된다. */
 const DKIND = {plan: {name: '평면도', what: '평면', a: '가로', b: '깊이', kb: 'd'}, elev: {name: '입면도', what: '입면', a: '가로', b: '높이', kb: 'h'}};
 const DWALL = [['top', '위'], ['bottom', '아래'], ['left', '왼쪽'], ['right', '오른쪽']];
-const DRAW = {tab: 'plan', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0}, pend: new Set(), trash: [], ocr: 0, ui: null};
+const DRAW = {tab: 'plan', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0}, pend: new Set(), trash: [], ocr: 0, ui: null, todo: false};
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 const DPEN = 7;   /* 이 굵기(px) 이하는 펜으로 그은 선, 그보다 굵으면 채워 그린 벽으로 본다 */
 function dwgData(kind, make){
@@ -13,7 +13,7 @@ function dwgData(kind, make){
   if(!p.draw[kind] && make) p.draw[kind] = {wall: 'top', under: true};
   return p.draw[kind] || null;
 }
-function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.job.plan++; DRAW.job.elev++; }
+function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.todo = false; DRAW.job.plan++; DRAW.job.elev++; }
 
 /* ── 1. 그림에서 긴 가로선·세로선 찾기 ── */
 /* 한 줄씩 훑어 이어진 점(3점까지 끊겨도 잇는다)을 찾고, 위아래로 겹치는 것끼리 묶어 '굵기가 있는 선'으로 만든다 */
@@ -230,19 +230,48 @@ function dwgNice(mm, kind, i){
   return best || Math.round(mm / 10) * 10;
 }
 function dwgDims(kind){ const D = dwgData(kind), n = dwgSides(kind); return n && D.mmw ? [dwgNice(n[0] * D.mmw, kind, 0), dwgNice(n[1] * D.mmw, kind, 1)] : null; }
-/* 도면에서 잰 값을 공간 치수에 넣는다. 넣을 수 있는 범위를 벗어나면 넣지 않고 알린다 */
-function dwgApply(kind, quiet){
-  const p = S.cur, K = DKIND[kind], D = dwgData(kind), dm = dwgDims(kind); if(!dm) return false;
+/* 도면에서 잰 값이 넣을 수 있는 범위인지 본다(공간은 바꾸지 않는다) */
+function dwgCheck(kind){
+  const K = DKIND[kind], D = dwgData(kind), dm = dwgDims(kind); if(!D) return;
   const ra = ROOMDIM.w, rb = ROOMDIM[K.kb];
-  D.over = dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : '');
-  if(D.over) return false;
-  const was = {w: p.room.w, d: p.room.d, h: p.room.h}, o = {w: dm[0]}; o[K.kb] = dm[1];
-  if(!setRoom(o)) return true;
-  if(!quiet){
-    const wide = p.parts.some(x => (x.type === 'post' ? x.x : x.x + x.w) > p.room.w);
-    toast('공간을 ' + K.a + ' ' + fmt(dm[0]) + ' × ' + K.b + ' ' + fmt(dm[1]) + 'mm로 맞췄습니다.' + (wide ? ' 공간 폭을 넘는 부품이 있으니 위치를 확인하세요.' : ''), '되돌리기', () => { setRoom(was); if(V.ok) V.setCam('home'); });
-    if(V.ok) V.setCam('home');
-  }
+  D.over = !dm ? '' : (dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : ''));
+}
+/* 정면으로 쓰는 입면도 자리 */
+function eFront(p){ return 'elev'; }
+/* 실행을 누르면 공간에 넣을 값: 벽체 > 평면도(가로·깊이) > 정면 입면도(높이, 평면도가 없으면 가로도) */
+function dwgWant(){
+  const p = S.cur, o = {any: false, over: '', src: []}; if(!p) return o;
+  const ek = eFront(p), pl = dwgData('plan'), el = dwgData(ek);
+  const dp = pl && pl.rect ? dwgDims('plan') : null, de = el && el.rect ? dwgDims(ek) : null;
+  const wd = typeof wallWant === 'function' ? wallWant(p) : null;
+  if(wd){ o.w = wd.w; o.d = wd.d; o.h = wd.h; o.src.push('wall'); }
+  if(pl && pl.rect){ o.src.push('plan'); if(dp && !wd){ o.w = dp[0]; o.d = dp[1]; } }
+  if(el && el.rect){ o.src.push('elev'); if(de && !wd){ if(o.w == null) o.w = de[0]; o.h = de[1]; } }
+  o.any = o.src.length > 0;
+  ['w', 'd', 'h'].some(k => { if(o[k] != null && (o[k] < ROOMDIM[k].lo || o[k] > ROOMDIM[k].hi)){ o.over = k; return true; } return false; });
+  return o;
+}
+function dwgRunBtn(){
+  const b = $('#dwgRun'); if(!b) return; const o = dwgWant();
+  b.disabled = !o.any; b.classList.toggle('todo', o.any && !!DRAW.todo);
+  b.title = !o.any ? '도면이나 벽체를 먼저 넣어 주세요.' : (DRAW.todo ? '넣은 도면과 벽체를 공간과 3D Render에 반영합니다.' : '반영했습니다.');
+}
+/* 실행: 도면과 벽체를 공간과 3D Render에 반영한다. 범위를 벗어나면 아무것도 바꾸지 않는다 */
+function dwgRun(){
+  const p = S.cur, o = dwgWant(); if(!p || !o.any) return false;
+  if(o.over){ const R = ROOMDIM[o.over], nm = {w: '가로', d: '깊이', h: '높이'}[o.over]; toast(nm + ' 값이 넣을 수 있는 범위(' + fmt(R.lo) + '~' + fmt(R.hi) + 'mm)를 벗어나 반영하지 않았습니다. 사각형이나 치수를 맞춰 주세요.'); return false; }
+  const was = {w: p.room.w, d: p.room.d, h: p.room.h}, wasOn = !!(p.walls && p.walls.on), set = {}, said = [];
+  [['w', '가로'], ['d', '깊이'], ['h', '높이']].forEach(a => { if(o[a[0]] != null){ set[a[0]] = o[a[0]]; said.push(a[1] + ' ' + fmt(o[a[0]])); } });
+  if(said.length) setRoom(set);
+  if(p.walls) p.walls.on = true;
+  if(o.src.indexOf('plan') >= 0) dwgCrop('plan');
+  if(o.src.indexOf('elev') >= 0) dwgCrop(eFront(p));
+  DRAW.todo = false; S.dirty = true;
+  const redraw = () => { renderDraw(); if(S.stage === 'elev') renderElev(); if(V.ok){ V.buildRoom(); V.need = true; V.setCam('home'); } };
+  redraw();
+  const wide = p.parts.some(x => (x.type === 'post' ? x.x : x.x + x.w) > p.room.w);
+  toast((p.walls ? '벽체를 세우고 ' : '') + (said.length ? '공간을 ' + said.join(' × ') + 'mm로 맞췄습니다.' : '도면을 밑그림으로 깔았습니다.') + (wide ? ' 공간 폭을 넘는 부품이 있으니 위치를 확인하세요.' : ''),
+    '되돌리기', () => { setRoom(was); if(p.walls) p.walls.on = wasOn; DRAW.todo = true; redraw(); });
   return true;
 }
 
@@ -333,7 +362,7 @@ async function dwgPage(kind, n){
   if(sc){ D.mmw = sc.s * cv.width; D.how = 'text'; D.n = sc.n; }
   else if(paper){ D.mmw = paper * cv.width; D.how = 'paper'; D.declared = declared; }
   S.dirty = true; DRAW.busy[kind] = ''; m.full = false; dwgZoom(kind);
-  dwgSettle(kind, false); renderDraw();
+  dwgSettle(kind); renderDraw();
   if(!sc) dwgReadMore(kind, my);
 }
 /* PDF에 글자가 없으면 OCR로 치수 숫자를 읽어 축척을 다시 맞춘다 */
@@ -345,7 +374,7 @@ async function dwgReadMore(kind, my){
     const nums = await Promise.race([dwgOcr(m), new Promise((res, rej) => setTimeout(() => rej(new Error('timeout')), 120000))]); if(my !== DRAW.job[kind] || S.cur !== p || DRAW.mem[kind] !== m) return;
     m.nums = m.nums.concat(nums); m.ocr = true;
     const sc = dwgScale(m.A, m.nums), D = dwgData(kind);
-    if(sc && D && D.how !== 'user'){ D.mmw = sc.s * m.cv.width; D.how = 'ocr'; D.n = sc.n; S.dirty = true; DRAW.busy[kind] = ''; dwgSettle(kind, false); renderDraw(); return; }
+    if(sc && D && D.how !== 'user'){ D.mmw = sc.s * m.cv.width; D.how = 'ocr'; D.n = sc.n; S.dirty = true; DRAW.busy[kind] = ''; dwgSettle(kind); renderDraw(); return; }
   }catch(e){ console.error('[도면 OCR]', e); if(my === DRAW.job[kind]) m.ocrFail = true; }
   if(my === DRAW.job[kind] && S.cur === p) dwgBusy(kind, '');
 }
@@ -358,8 +387,8 @@ function dwgZoom(kind){
   const x = Math.max(0, r[0] * W - mx), y = Math.max(0, r[1] * H - my);
   m.roi = {x, y, w: Math.min(W, r[2] * W + mx) - x, h: Math.min(H, r[3] * H + my) - y};
 }
-/* 사각형이나 축척이 정해졌을 때: 공간에 넣고 밑그림을 다시 자른다 */
-function dwgSettle(kind, quiet){ dwgApply(kind, quiet); dwgCrop(kind); }
+/* 사각형이나 축척이 정해졌을 때: 공간은 그대로 두고, 실행을 눌러야 함을 표시한다 */
+function dwgSettle(kind){ dwgCheck(kind); DRAW.todo = true; dwgRunBtn(); }
 /* 저장된 프로젝트를 다시 열었을 때: 줄여 둔 도면 그림을 불러와 사각형을 다시 맞출 수 있게 한다 */
 async function dwgRestore(kind){
   const p = S.cur, D = dwgData(kind); if(!D || !D.img || DRAW.busy[kind]) return;
@@ -388,8 +417,8 @@ function dwgDimSpec(kind, i){
   const K = DKIND[kind], R = i ? ROOMDIM[K.kb] : ROOMDIM.w;
   return {lo: R.lo, hi: R.hi, label: K.name + ' ' + (i ? K.b : K.a), apply: v => {
     const D = dwgData(kind), n = dwgSides(kind); if(!D || !n || !(n[i] > 0)) return false;
-    D.mmw = v / n[i]; D.how = 'user'; D.fix = i; D.n = 0; S.dirty = true; dwgApply(kind, true); dwgPaint();
-  }, done: () => { dwgCrop(kind); if(V.ok) V.setCam('home'); }};
+    D.mmw = v / n[i]; D.how = 'user'; D.fix = i; D.n = 0; S.dirty = true; dwgSettle(kind); dwgPaint();
+  }};
 }
 function dwgNote(){
   const u = DRAW.ui; if(!u) return;
@@ -424,9 +453,9 @@ function renderDraw(){
   const kind = DRAW.tab, K = DKIND[kind], D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
   $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk; b.textContent = DKIND[k].name; if(p.draw && p.draw[k] && p.draw[k].rect) b.append(h('i', {title: '첨부됨'})); press(b, k === kind); });
   $('#dwgUp').textContent = K.name + (D && D.rect ? ' 바꾸기' : ' 첨부');
-  body.textContent = ''; DRAW.ui = null;
+  body.textContent = ''; DRAW.ui = null; dwgRunBtn();
   if(!D || !D.rect){
-    body.append(h('p', {class: 'dempty', text: busy || (kind === 'plan' ? '평면도 PDF를 올리면 방의 벽선을 찾아 가로 × 깊이를 공간 치수에 넣고, 3D 바닥에 도면을 깝니다.' : '입면도 PDF를 올리면 벽의 가로 × 높이를 공간 치수에 넣고, 2D 화면 뒤에 밑그림으로 깝니다.')}));
+    body.append(h('p', {class: 'dempty', text: busy || (kind === 'plan' ? '평면도 PDF를 올리면 방의 벽선을 찾아 가로 × 깊이를 읽습니다. 실행을 누르면 공간 치수에 넣고 3D 바닥에 도면을 깝니다.' : '입면도 PDF를 올리면 벽의 가로 × 높이를 읽습니다. 실행을 누르면 공간 치수에 넣고 2D 화면 뒤에 밑그림으로 깝니다.')}));
     return;
   }
   if(!m || !m.cv){ body.append(h('p', {class: 'dempty', text: busy || (D.img ? '도면을 불러오는 중입니다.' : '도면 그림이 남아 있지 않습니다. 다시 첨부해 주세요.')})); if(!m && D.img) dwgRestore(kind); return; }
@@ -448,7 +477,7 @@ function renderDraw(){
   const side = h('div', {class: 'dside'},
     h('div', {class: 'file'}, h('b', {text: D.name || K.name, title: D.name || ''}), pager),
     h('div', null, h('h3', {text: '인식한 ' + K.what}), h('div', {class: 'big'}, h('span', {text: K.a}), ia, h('span', {text: '×'}), h('span', {text: K.b}), ib, h('span', {text: 'mm'})), note, warn),
-    kind === 'plan' ? h('div', null, h('h3', {text: '설치 벽 (2D 화면에서 정면으로 보는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '설치 벽'}, DWALL.map(w => chip(w[1], (D.wall || 'top') === w[0], () => { D.wall = w[0]; S.dirty = true; dwgSettle(kind, true); renderDraw(); }))))
+    kind === 'plan' ? h('div', null, h('h3', {text: '설치 벽 (2D 화면에서 정면으로 보는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '설치 벽'}, DWALL.map(w => chip(w[1], (D.wall || 'top') === w[0], () => { D.wall = w[0]; S.dirty = true; dwgSettle(kind); renderDraw(); }))))
       : h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; S.dirty = true; if(S.stage === 'elev') renderElev(); }}), '2D 화면에 밑그림으로 깔기'),
     h('p', {class: 'note', text: '방 안쪽을 누르면 그 방에 맞추고, 사각형 변을 끌면 벽선에 달라붙습니다.'}),
     h('div', {class: 'file'}, D.found ? h('button', {type: 'button', class: 'btn sm quiet', text: m.full ? '잡힌 곳 크게 보기' : '전체 도면 보기', onclick: () => { m.full = !m.full; dwgZoom(kind); renderDraw(); }}) : null,
@@ -488,23 +517,23 @@ function dwgWire(view, kind){
     if(e.t) r.y0 = clamp(snap(pt.y, false, r.x0, r.x1, tol), 0, r.y1 - min);
     if(e.b) r.y1 = clamp(snap(pt.y, false, r.x0, r.x1, tol), r.y0 + min, cv.height);
     D.rect = [r.x0 / cv.width, r.y0 / cv.height, r.x1 / cv.width, r.y1 / cv.height]; D.found = true; S.dirty = true;
-    const now = Date.now(); if(now - last > 120){ last = now; dwgApply(kind, true); }   /* 끄는 동안에도 공간이 따라 바뀐다 */
     dwgPaint();
   });
   const up = ev => {
     const d = drag; drag = null; if(!d) return;
-    if(d.moved){ if(d.grab){ dwgSettle(kind, true); dwgPaint(); if(V.ok) V.setCam('home'); } return; }
+    if(d.moved){ if(d.grab){ dwgSettle(kind); dwgPaint(); } return; }
     if(d.grab) return;
     const pt = at(ev), r = dwgFind(A, pt.x, pt.y);
     if(!r){ toast('이 자리에서는 벽선을 찾지 못했습니다. 사각형 변을 끌어 맞춰 주세요.'); return; }
     const D = dwgData(kind); D.rect = [r.x0 / cv.width, r.y0 / cv.height, r.x1 / cv.width, r.y1 / cv.height]; D.found = true; S.dirty = true;
-    dwgSettle(kind, false); if(!m.full){ dwgZoom(kind); renderDraw(); } else dwgPaint();
+    dwgSettle(kind); if(!m.full){ dwgZoom(kind); renderDraw(); } else dwgPaint();
   };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', () => { drag = null; });
 }
 function dwgInit(){
   $$('#dwgTabs button').forEach(b => b.addEventListener('click', () => { DRAW.tab = b.dataset.dk; renderDraw(); }));
   $('#dwgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(f) dwgAttach(f); });
+  $('#dwgRun').addEventListener('click', dwgRun);
   const sec = $('#dwgSec');
   sec.addEventListener('dragover', e => { if(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) e.preventDefault(); });
   sec.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f){ e.preventDefault(); dwgAttach(f); } });
