@@ -245,6 +245,9 @@ body.locked .top, body.locked #main{display:none}
 .tablewrap{overflow-x:auto;border-top:1px solid var(--ink)} table{border-collapse:collapse;width:100%;min-width:720px} th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:8px 8px;background:var(--mist);white-space:nowrap} td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle} td.num,th.num{text-align:right}
 td input,td select{border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;width:100%;min-width:72px} td input:hover,td select:hover{border-color:var(--line)} td input:focus,td select:focus{border-color:var(--ink);outline:0;background:#fff} td input.price{text-align:right;font-weight:800} td select{min-width:112px} td:last-child{white-space:nowrap;width:1%}
 .libbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .libsec{margin-top:28px} .libsec h2{padding-bottom:8px;border-bottom:1px solid var(--ink);margin-bottom:14px}
+.libsec h2 input{font:inherit;color:inherit;letter-spacing:inherit;border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;margin:-4px 0 -4px -9px;width:min(100%,30ch)} .libsec h2 input:hover{border-color:var(--line)} .libsec h2 input:focus{border-color:var(--ink);outline:0;background:#fff} /* 관리자는 분류 이름을 눌러 바로 고친다(제품 표의 칸과 같은 방식) */
+.libadd{margin-top:28px} .btn[aria-disabled="true"]{opacity:.5;cursor:default;pointer-events:none}
+.filecard{width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:6px;background:var(--mist);display:grid;place-content:center;justify-items:center;gap:2px;padding:8px;cursor:pointer} .filecard:hover{border-color:var(--ink)} .filecard b{font-size:20px;font-weight:800;letter-spacing:.04em} .filecard span{font-size:12px;color:var(--mute)}
 .gridimg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px} .gridimg figure{display:grid;gap:6px} .gridimg img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--mist);display:block} .gridimg figcaption{display:flex;gap:8px;align-items:center;font-size:13px} .gridimg figcaption span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .gridimg .note{grid-column:1/-1}
 @media (max-width:820px){.page{padding:20px 16px}}
 </style>
@@ -271,13 +274,13 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
   <div class="page-head">
     <h1>자료실</h1>
     <div class="libbar" id="libBar">
-      <span class="inp" style="width:190px"><select id="libGroup" aria-label="올릴 분류"><option value="ref">클란트 참고 이미지</option><option value="doc">도면·설치 자료</option></select></span>
-      <label class="btn primary" for="libFile">이미지 올리기</label><input type="file" id="libFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <span class="inp" style="width:210px"><select id="libGroup" aria-label="올릴 분류"></select></span>
+      <label class="btn primary" for="libFile" id="libUp">자료 올리기</label><input type="file" id="libFile" multiple hidden>
     </div>
   </div>
   <p class="page-note" id="libNote"></p>
-  <div class="libsec"><h2>클란트 참고 이미지</h2><div class="gridimg" id="libRef"></div></div>
-  <div class="libsec"><h2>도면·설치 자료</h2><div class="gridimg" id="libDoc"></div></div>
+  <div id="libSecs"></div>
+  <div class="libadd" id="libAdd" hidden><button type="button" class="btn sm" id="btnAddCat">분류 추가</button></div>
 </section>
 
 </main>
@@ -367,6 +370,9 @@ const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
 /* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
+/* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
+const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지'}, {id: 'ref', name: '클란트 디테일 이미지'}, {id: 'doc', name: '설치시방서 자료'}];
+const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
   {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통'},
@@ -383,7 +389,7 @@ const SAMPLE_CATALOG = [
 /* ───────── 상태 ───────── */
 const S = {
   view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
-  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [],
+  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [], libCats: LIB_CATS,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
   admin: false, role: null, prod: 'items', lastGone: null, codeText: '', codeMsg: null
@@ -628,6 +634,10 @@ function fileToDataUrl(file, maxSide, maxLen){
   });
 }
 
+function fileToBase64(file){
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('unreadable')); r.readAsDataURL(file); });
+}
+
 /* ───────── 저장소: 계정(db) 우선, 안 되면 이 브라우저 ───────── */
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -655,7 +665,7 @@ const Store = {
   goLocal(){
     this.mode = 'local'; S.admin = true;
     const m = LS.get('klant.projects.v1', {}); S.projects = Object.keys(m).map(k => m[k]);
-    S.catalogDb = LS.get('klant.catalog.v1', []); S.library = LS.get('klant.library.v1', []);
+    S.catalogDb = LS.get('klant.catalog.v1', []); this.useLibrary(LS.get('klant.library.v1', []));
     this.emit('mode'); this.emit('projects'); this.emit('catalog'); this.emit('library');
   },
   async goAccount(db, user){
@@ -678,14 +688,14 @@ const Store = {
         S.catalogDb = s.docs.map(d => Object.assign({}, d.data(), {id: d.id})); S.catFresh = fresh(s); this.emit('catalog');
       }, () => {}));
       this.off.push(db.collection('library').onSnapshot(s => {
-        S.library = s.docs.map(d => Object.assign({}, d.data(), {id: d.id})); this.emit('library');
+        this.useLibrary(s.docs.map(d => Object.assign({}, d.data(), {id: d.id}))); this.emit('library');
       }, () => {}));
     }catch(e){ done(); if(this.db === db) this.emit('fail'); }
   },
   /* 로그아웃: 받아 둔 내용을 모두 비운다(같은 기기를 다음 사람이 쓸 수 있다) */
   leave(){
     this.off.forEach(f => { try{ f(); }catch(e){} }); this.off = []; this.db = null; this.user = null; this.uid = null; this.mode = 'pending';
-    S.projects = []; S.catalogDb = []; S.library = []; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
+    S.projects = []; S.catalogDb = []; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
     this.emit('catalog'); this.emit('projects'); this.emit('library');
   },
   mine(){ return this.db.collection('data/users/' + this.uid); },
@@ -749,15 +759,53 @@ const Store = {
     const list = (S.catalogDb.length ? clone(S.catalogDb) : clone(S.catalog)).filter(x => x.id !== id);
     LS.set('klant.catalog.v1', list); S.catalogDb = list; this.emit('catalog');
   },
-  async saveLib(row){
-    if(this.mode === 'account'){ await this.db.collection('library').doc(row.id).set(row); return; }
-    const list = clone(S.library); list.push(row);
-    if(!LS.set('klant.library.v1', list)) throw {code: 'quota_exceeded'};
-    S.library = list; this.emit('library');
+  /* 자료실: 목록에 보이는 정보(library/<id>)와 내용 조각(library/<id>/chunks/<번호>)을 따로 둔다.
+     목록을 열 때는 작은 미리보기만 받고, 원본은 누를 때 받는다. 분류 이름은 library/_cats 문서에 있다 */
+  useLibrary(rows){
+    const c = rows.find(x => x.id === '_cats');
+    const list = c && Array.isArray(c.list) ? c.list.filter(x => x && x.id && typeof x.name === 'string' && x.name.trim()).map(x => ({id: String(x.id), name: x.name.trim().slice(0, 30)})) : [];
+    S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats');
   },
-  async deleteLib(id){
-    if(this.mode === 'account'){ await this.db.collection('library').doc(id).delete(); return; }
-    const list = S.library.filter(x => x.id !== id); LS.set('klant.library.v1', list); S.library = list; this.emit('library');
+  libChunks(id){ return this.db.collection('library/' + id + '/chunks'); },
+  async saveCats(list){
+    const body = {kind: 'cats', list: list.map(x => ({id: x.id, name: x.name})), at: Date.now()};
+    if(this.mode === 'account'){ await this.db.collection('library').doc('_cats').set(body); return; }
+    const rows = LS.get('klant.library.v1', []).filter(x => x.id !== '_cats'); rows.push(Object.assign({id: '_cats'}, body));
+    if(!LS.set('klant.library.v1', rows)) throw {code: 'quota_exceeded'};
+    this.useLibrary(rows); this.emit('library');
+  },
+  /* 내용(base64 글)을 문서 한 장에 들어가는 크기로 나눠 먼저 올리고, 목록 정보는 맨 끝에 적는다 */
+  async saveLib(row, b64, onStep){
+    if(this.mode === 'account'){
+      const size = Site.on ? 900000 : 180000, n = Math.max(1, Math.ceil(b64.length / size)), ref = this.libChunks(row.id);
+      try{
+        for(let i = 0; i < n; i++){ await ref.doc(String(i)).set({d: b64.slice(i * size, (i + 1) * size)}); if(onStep) onStep(i + 1, n); }
+        await this.db.collection('library').doc(row.id).set(Object.assign({}, row, {n}));
+      }catch(e){ for(let i = 0; i < n; i++) ref.doc(String(i)).delete().catch(() => {}); throw e; }
+      return;
+    }
+    const rows = LS.get('klant.library.v1', []); rows.push(Object.assign({}, row, {data: b64}));
+    if(!LS.set('klant.library.v1', rows)) throw {code: 'quota_exceeded'};
+    this.useLibrary(rows); this.emit('library');
+  },
+  /* 자료의 내용(base64 글). 예전에 올린 이미지는 목록 문서 안에 통째로 들어 있다 */
+  async libData(row){
+    if(row.dataUrl) return String(row.dataUrl).split(',')[1] || '';
+    if(typeof row.data === 'string') return row.data;
+    if(this.mode !== 'account') throw {code: 'not-found'};
+    const n = clamp(Math.round(num(row.n, 1)), 1, 400), ref = this.libChunks(row.id), out = new Array(n); let next = 0;
+    const run = async () => { while(next < n){ const i = next++, snap = await ref.doc(String(i)).get(); if(!snap.exists) throw {code: 'not-found'}; out[i] = String((snap.data() || {}).d || ''); } };
+    await Promise.all([run(), run(), run(), run()]);
+    return out.join('');
+  },
+  async deleteLib(row){
+    if(this.mode === 'account'){
+      await this.db.collection('library').doc(row.id).delete();
+      if(!row.dataUrl){ const ref = this.libChunks(row.id), n = clamp(Math.round(num(row.n, 1)), 1, 400); for(let i = 0; i < n; i++) ref.doc(String(i)).delete().catch(() => {}); }
+      return;
+    }
+    const rows = LS.get('klant.library.v1', []).filter(x => x.id !== row.id); LS.set('klant.library.v1', rows);
+    this.useLibrary(rows); this.emit('library');
   }
 };
 function useCatalog(){
@@ -1157,7 +1205,12 @@ const Site = {
       prof = {loginId: String(u.email || '').split('@')[0], name: '관리자', role: 'admin', active: true, at: Date.now()};
       await this.db.doc('users/' + u.uid).set(prof);
     }
-    if(!prof || prof.active === false){ this.pending = prof ? 'This account has been deactivated. Contact your admin.' : 'This account has not been fully registered. Contact your admin.'; await this.auth.signOut(); return; }
+    if(!prof){   /* 관리자가 지운 계정(또는 만들다 만 계정): 로그인 기록까지 지워 같은 아이디를 다시 만들 수 있게 한다 */
+      this.pending = 'This account is not registered. Contact your admin.';
+      try{ await u.delete(); }catch(e){ await this.auth.signOut(); }
+      return;
+    }
+    if(prof.active === false){ this.pending = 'This account has been deactivated. Contact your admin.'; await this.auth.signOut(); return; }
     const admin = owner === u.uid || prof.role === 'admin';
     if(this.as === 'admin' && !admin){ this.pending = 'This is not an admin account. Log in as User.'; await this.auth.signOut(); return; }
     this.owner = owner; this.me = {uid: u.uid, loginId: prof.loginId || '', name: prof.name || '', admin};
@@ -1189,7 +1242,7 @@ const Site = {
     const u = this.auth && this.auth.currentUser; if(!u || !this.me) return;
     try{
       const s = await this.db.doc('users/' + u.uid).get(), p = s.exists ? s.data() : null;
-      if(u.uid !== this.owner && (!p || p.active === false)){ this.pending = 'This account has been deactivated. Contact your admin.'; await this.logout(); }
+      if(u.uid !== this.owner && (!p || p.active === false)){ this.pending = p ? 'This account has been deactivated. Contact your admin.' : 'This account is not registered. Contact your admin.'; await this.logout(); }
     }catch(e){}
   },
   /* 관리자가 계정을 만든다: 내 로그인이 바뀌지 않도록 보조 연결에서 만든다 */
@@ -1201,6 +1254,8 @@ const Site = {
     finally{ try{ await a2.signOut(); }catch(e){} }
   },
   async setUser(uid, patch){ await this.db.doc('users/' + uid).set(patch, {merge: true}); },
+  /* 계정 삭제: 계정 정보를 지우면 서버가 그 계정에 아무것도 내어 주지 않는다. 로그인 기록은 그 계정이 다시 로그인을 시도할 때 지워진다(enter) */
+  async removeUser(uid){ if(uid === this.me.uid || uid === this.owner) throw {code: 'permission-denied'}; await this.db.doc('users/' + uid).delete(); },
   async changePw(cur, next){
     const fb = window.firebase, u = this.auth.currentUser;
     await u.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(u.email, cur));
@@ -1244,11 +1299,11 @@ async function submitLogin(e){
   }
   finally{ btn.disabled = false; if(btn.textContent === 'Checking…') btn.textContent = label; }
 }
-/* 역할에 따라 메뉴를 가린다: 작업자에게는 제품 관리(품목·단가표)와 계정 관리가 보이지 않는다 */
+/* 역할에 따라 메뉴를 가린다: 작업자에게는 Accounts가 보이지 않는다. Products와 Library는 작업자도 보지만 고칠 수 없다(서버 규칙도 같다) */
 function applyRole(){
   const site = Site.on, admin = !!S.admin, inside = site && !!Site.me;
   const p = $('[data-nav="products"]'), a = $('[data-nav="accounts"]');
-  if(p) p.hidden = site && !admin; if(a) a.hidden = !(site && admin && inside);
+  if(p) p.hidden = false; if(a) a.hidden = !(site && admin && inside);
   const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + LOGIN_ROLE[S.role];
   if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
 }
@@ -1279,8 +1334,8 @@ function openPw(){
 /* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
 function renderAccounts(){
   const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
-  $('#accNote').textContent = '작업자는 Design·3D Render·Library를 쓰고, 관리자는 Products와 Accounts까지 씁니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 내 계정에서 바꿉니다.';
-  t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날'].map(x => h('th', {text: x})))));
+  $('#accNote').textContent = '작업자는 Design과 3D Render를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정을 지우면 그 계정으로는 들어올 수 없고, 그 계정이 저장한 프로젝트도 볼 수 없게 됩니다.';
+  t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날', ''].map(x => h('th', {text: x})))));
   const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
   Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {
     const fixed = u.uid === Site.me.uid || u.uid === Site.owner, off = u.active === false;
@@ -1290,10 +1345,11 @@ function renderAccounts(){
       h('td', {text: u.name || ''}),
       h('td', null, fixed ? ROLE[u.role] || '' : h('select', {'aria-label': (u.loginId || '') + ' 역할', value: u.role === 'admin' ? 'admin' : 'worker', onchange: e => save({role: e.target.value})}, h('option', {value: 'worker', text: '작업자'}), h('option', {value: 'admin', text: '관리자'}))),
       h('td', null, h('span', {class: 'tag', text: off ? '중지' : '사용 중'}), ' ', fixed ? null : h('button', {type: 'button', class: 'btn sm quiet', text: off ? '다시 사용' : '사용 중지', onclick: () => save({active: off})})),
-      h('td', {text: day(u.at)})));
+      h('td', {text: day(u.at)}),
+      h('td', null, fixed ? null : delBtn(() => Site.removeUser(u.uid).then(() => toast((u.loginId || '') + ' 계정을 지웠습니다.'))))));
   });
   t.append(tb);
-  if(!Site.users.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: 5, class: 'note', text: '계정을 불러오는 중입니다.'}))));
+  if(!Site.users.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: 6, class: 'note', text: '계정을 불러오는 중입니다.'}))));
 }
 function openAddUser(){
   let role = 'worker';
@@ -1308,7 +1364,7 @@ function openAddUser(){
     if(pw !== $('#auPw2').value){ say('비밀번호 확인이 다릅니다.'); return; }
     say(''); ok.disabled = true;
     try{ await Site.addUser({loginId, name, role, pw}); closeDlg(); toast(loginId + ' 계정을 만들었습니다. 아이디와 처음 비밀번호를 본인에게 알려 주세요.'); }
-    catch(e){ say(Site.why(e)); ok.disabled = false; }
+    catch(e){ say(/email-already-in-use/.test(String(e && e.code)) ? '이미 쓰고 있는 아이디입니다. 지운 계정의 아이디라면, 그 아이디로 한 번 로그인을 시도한 뒤 다시 만드세요.' : Site.why(e)); ok.disabled = false; }
   }});
   openDlg('계정 추가', [h('div', {class: 'g2'}, text('이름', 'auName'), text('아이디 (영문 소문자·숫자)', 'auId', {maxlength: 20, autocapitalize: 'none', spellcheck: 'false'})), h('div', null, h('h3', {text: '역할'}), seg),
     h('div', {class: 'g2'}, pwField('처음 비밀번호 (8자 이상)', 'auPw', 'new-password'), pwField('비밀번호 확인', 'auPw2', 'new-password')), err],
@@ -1390,7 +1446,6 @@ function show(v){
   if(VIEWS.indexOf(v) < 0) v = 'hub';
   if(Site.on && !Site.me) return;                          /* 로그인 전에는 아무 화면도 그리지 않는다 */
   if(v === 'accounts' && !(Site.on && S.admin)) v = 'hub';  /* 계정 관리는 외부 사이트의 관리자만 */
-  if(v === 'products' && Site.on && !S.admin) v = 'hub';    /* 작업자에게는 제품 관리·단가표를 열지 않는다 */
   const work = v === 'design' || v === 'render';
   if(work && !S.cur) setCur(latestProject() || S.example);
   S.view = v;
@@ -1940,7 +1995,7 @@ async function saveCurrent(){
 function renderProducts(){
   $$('#prodSeg button').forEach(b => press(b, b.dataset.prod === S.prod));
   const admin = S.admin, items = S.prod === 'items'; $('#btnAddItem').hidden = !admin;
-  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 품목과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 품목과 단가에는 예시 값이 들어 있습니다. 실제 카탈로그 값으로 바꿔 주세요.' : '');
+  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 품목과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 품목과 단가에는 예시 값이 들어 있습니다.' + (admin ? ' 실제 카탈로그 값으로 바꿔 주세요.' : '') : '');
   const t = $('#prodTable'); t.textContent = '';
   const head = items ? ['코드', '품목명', '연결 부품', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '품목명', '단위', '단가(원)', ''];
   t.append(h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: !items && i === 3 ? 'num' : null, text: x})))));
@@ -1962,23 +2017,88 @@ function addCatalogItem(){
   S.prod = 'items';
   Store.saveItem(it).then(() => { setTimeout(() => { const tr = $('#prodTable tr[data-id="' + it.id + '"]'); const f = tr && tr.querySelector('input'); if(f){ f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
 }
-/* ───────── 자료실 ───────── */
+/* ───────── 자료실 ─────────
+   분류(S.libCats)마다 한 구역. 이미지는 작은 미리보기로 보여 주고 누르면 원본을 받아 크게 보여 준다. 그 밖의 파일은 누르면 내려받는다 */
+const extOf = n => { const m = /\.([0-9A-Za-z]{1,5})$/.exec(String(n || '')); return m ? m[1].toUpperCase() : 'FILE'; };
+const sizeText = b => b >= 1048576 ? (Math.round(b / 104857.6) / 10) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB';
+const safeFile = n => (String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'file');
+const isPic = x => x.kind !== 'file';   /* 종류가 적히지 않은 예전 자료는 모두 이미지다 */
 function renderLibrary(){
-  const admin = S.admin; $('#libBar').hidden = !admin;
-  $('#libNote').textContent = admin ? '촬영한 제품 사진과 도면을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 큰 사진은 긴 변 1,280px 안팎으로 줄여 저장합니다.' : '자료는 관리자만 올리거나 지울 수 있습니다.';
-  [['ref', '#libRef', '아직 올린 참고 이미지가 없습니다.' + (admin ? ' 촬영한 클란트 실제 제품 사진을 올려 주세요.' : '')], ['doc', '#libDoc', '아직 올린 도면·설치 자료가 없습니다.']].forEach(g => {
-    const box = $(g[1]), rows = S.library.filter(x => (x.group || 'ref') === g[0] && safeImg(x.dataUrl)).sort((a, b) => num(b.at) - num(a.at)); box.textContent = '';
-    if(!rows.length){ box.append(h('p', {class: 'note', text: g[2]})); return; }
-    rows.forEach(x => box.append(h('figure', null, h('img', {src: x.dataUrl, alt: String(x.title || ''), style: 'cursor:zoom-in', onclick: () => bigImage(x.dataUrl, String(x.title || '이미지'))}), h('figcaption', null, h('span', {text: String(x.title || '이름 없음')}), admin ? delBtn(() => Store.deleteLib(x.id)) : null))));
+  const admin = S.admin, cats = S.libCats, ids = cats.map(c => c.id);
+  $('#libBar').hidden = !admin; $('#libAdd').hidden = !admin;
+  const sel = $('#libGroup'), cur = sel.value; sel.textContent = ''; cats.forEach(c => sel.append(h('option', {value: c.id, text: c.name}))); if(ids.indexOf(cur) >= 0) sel.value = cur;
+  $('#libNote').textContent = admin ? '사진, 도면, PDF 같은 파일을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 사진은 긴 변 1,280px 안팎으로 줄여 저장하고, 그 밖의 파일은 1개에 10MB까지 올릴 수 있습니다. 분류 이름은 눌러서 바꿀 수 있습니다.' : '자료는 관리자만 올리거나 지울 수 있습니다. 이미지는 누르면 크게 보이고, 파일은 누르면 내려받습니다.';
+  const host = $('#libSecs'); host.textContent = '';
+  cats.forEach(c => {
+    const rows = S.library.filter(x => { const g = x.group || 'ref'; return (ids.indexOf(g) >= 0 ? g : ids[0]) === c.id; }).sort((a, b) => num(b.at) - num(a.at));
+    const name = admin ? h('input', {type: 'text', maxlength: 30, 'aria-label': '분류 이름', value: c.name,
+      onkeydown: e => { if(e.key === 'Enter') e.target.blur(); else if(e.key === 'Escape'){ e.stopPropagation(); e.target.value = c.name; e.target.blur(); } },
+      onchange: e => renameCat(c.id, e.target)}) : c.name;
+    const grid = h('div', {class: 'gridimg'});
+    if(rows.length) rows.forEach(x => grid.append(libTile(x, admin))); else grid.append(h('p', {class: 'note', text: '아직 올린 자료가 없습니다.'}));
+    host.append(h('div', {class: 'libsec', 'data-cat': c.id}, h('h2', null, name), grid));
   });
 }
-async function uploadLibrary(files){
-  const group = $('#libGroup').value; let ok = 0, bad = 0;
-  for(const f of files){
-    try{ const u = await fileToDataUrl(f, 1280, 230000); await Store.saveLib({id: rid('l'), title: f.name.replace(/\.[^.]+$/, '').slice(0, 60), group, dataUrl: u, at: Date.now()}); ok++; }
-    catch(e){ bad++; }
+function libTile(x, admin){
+  const title = String(x.title || x.name || '이름 없음');
+  const face = isPic(x)
+    ? h('img', {src: safeImg(x.thumb) || safeImg(x.dataUrl) || null, alt: title, style: 'cursor:zoom-in', onclick: () => openLib(x)})
+    : h('button', {type: 'button', class: 'filecard', title: String(x.name || title) + ' 내려받기', onclick: () => openLib(x)}, h('b', {text: extOf(x.name)}), h('span', {text: sizeText(num(x.size))}));
+  return h('figure', {'data-id': x.id}, face, h('figcaption', null, h('span', {text: title}), admin ? delBtn(() => Store.deleteLib(x)) : null));
+}
+function renameCat(id, el){
+  const cur = S.libCats.find(c => c.id === id), name = el.value.trim().slice(0, 30); if(!cur) return;
+  if(!name){ el.value = cur.name; return; }
+  if(name === cur.name){ el.value = name; return; }
+  Store.saveCats(S.libCats.map(c => c.id === id ? {id, name} : c)).then(() => toast('분류 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = cur.name; toast(saveError(e)); });
+}
+function addCat(){
+  if(S.libCats.length >= 12){ toast('분류는 12개까지 만들 수 있습니다.'); return; }
+  const c = {id: rid('g'), name: '새 분류'};
+  Store.saveCats(S.libCats.concat([c])).then(() => { setTimeout(() => { const f = $('#libSecs .libsec[data-cat="' + c.id + '"] input'); if(f){ f.scrollIntoView({block: 'center'}); f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
+}
+async function openLib(x){
+  const title = String(x.title || x.name || '자료');
+  if(isPic(x)){
+    if(safeImg(x.dataUrl)){ bigImage(x.dataUrl, title); return; }
+    const img = h('img', {class: 'bigimg', src: safeImg(x.thumb) || null, alt: title}), note = h('p', {class: 'note', text: '원본을 불러오는 중입니다.'});
+    openDlg(title, [img, note]);
+    try{ const u = safeImg('data:' + (/^image\/(png|jpeg|webp)$/.test(x.mime) ? x.mime : 'image/jpeg') + ';base64,' + await Store.libData(x)); if(!u) throw {code: 'not-found'}; img.src = u; note.hidden = true; }
+    catch(e){ note.textContent = '원본을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.'; }
+    return;
   }
-  toast(ok + '장을 올렸습니다.' + (bad ? ' ' + bad + '장은 읽을 수 없거나 저장하지 못했습니다.' : ''));
+  toast('파일을 받아 오는 중입니다.');
+  try{
+    const bin = atob(await Store.libData(x)), a = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    const blob = new Blob([a], {type: String(x.mime || 'application/octet-stream')}), name = safeFile(x.name || title);
+    if(Store.dl){ await Store.dl.save({filename: name, data: blob}); toast(name + ' 파일을 내려받았습니다.'); }
+    else { const u = URL.createObjectURL(blob), link = h('a', {href: u, class: 'btn primary', text: name + ' 내려받기'}); link.download = name; openDlg(title, [h('p', {class: 'note', text: '아래 버튼을 눌러 내려받으세요.'}), link]); }
+  }catch(e){ if(!e || e.code !== 'declined') toast('파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
+}
+let uploading = false;
+async function uploadLibrary(files){
+  if(uploading) return; uploading = true;
+  const group = $('#libGroup').value || S.libCats[0].id, btn = $('#libUp'), input = $('#libFile'), label = btn.textContent; let ok = 0, big = 0, bad = 0, last = null;
+  btn.setAttribute('aria-disabled', 'true'); input.disabled = true;
+  for(let k = 0; k < files.length; k++){
+    const f = files[k], head = '올리는 중' + (files.length > 1 ? ' ' + (k + 1) + '/' + files.length : ''), step = (i, n) => { btn.textContent = head + ' ' + Math.round(i / n * 100) + '%'; };
+    btn.textContent = head;
+    try{
+      const row = {id: rid('l'), title: f.name.replace(/\.[^.]+$/, '').slice(0, 60) || '이름 없음', name: f.name.slice(0, 120), group, at: Date.now()};
+      if(/^image\/(png|jpeg|webp)$/.test(f.type)){
+        const u = await fileToDataUrl(f, 1280, 230000), thumb = await fileToDataUrl(f, 360, 30000), b = u.split(',')[1];
+        await Store.saveLib(Object.assign(row, {kind: 'image', mime: 'image/jpeg', size: Math.round(b.length * .75), thumb}), b, step);
+      } else {
+        if(f.size > LIB_MAX){ big++; continue; }
+        if(!f.size) throw new Error('unreadable');
+        await Store.saveLib(Object.assign(row, {kind: 'file', mime: String(f.type || 'application/octet-stream').slice(0, 100), size: f.size}), await fileToBase64(f), step);
+      }
+      ok++;
+    }catch(e){ bad++; last = e; }
+  }
+  btn.textContent = label; btn.removeAttribute('aria-disabled'); input.disabled = false; uploading = false;
+  const full = last && (last.code === 'resource-exhausted' || last.code === 'quota_exceeded' || last.code === 'permission-denied');
+  toast((ok ? ok + '개를 올렸습니다.' : '올린 자료가 없습니다.') + (big ? ' ' + big + '개는 10MB를 넘어 올리지 못했습니다.' : '') + (bad ? ' ' + bad + '개는 ' + (full ? '저장하지 못했습니다. ' + saveError(last) : '읽을 수 없거나 저장하지 못했습니다.') : ''));
 }
 
 /* ───────── 시작 ───────── */
@@ -2006,6 +2126,7 @@ function wire(){
   $$('#prodSeg button').forEach(b => b.addEventListener('click', () => { S.prod = b.dataset.prod; renderProducts(); }));
   $('#btnAddItem').addEventListener('click', addCatalogItem);
   $('#libFile').addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if(fs.length) uploadLibrary(fs); });
+  $('#btnAddCat').addEventListener('click', addCat);
   document.addEventListener('keydown', e => {
     if(e.key === 'Escape'){ if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
@@ -2034,7 +2155,7 @@ function start(data){
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
     projects: () => { if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },
-    library: () => { if(S.view === 'library') renderLibrary(); },
+    library: () => { const ae = document.activeElement; if(S.view === 'library' && !(ae && ae.tagName === 'INPUT' && $('#libSecs').contains(ae))) renderLibrary(); },   /* 분류 이름을 고치는 중에는 다시 그리지 않는다 */
     slow: () => toast('저장한 프로젝트를 아직 불러오지 못했습니다. 연결을 기다리고 있습니다.'),
     fail: () => { toast('저장소에 연결하지 못했습니다. 잠시 뒤 다시 열어 주세요.'); if(Site.on) Site.recheck(); }
   };

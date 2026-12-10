@@ -60,6 +60,9 @@ const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
 /* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
+/* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
+const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지'}, {id: 'ref', name: '클란트 디테일 이미지'}, {id: 'doc', name: '설치시방서 자료'}];
+const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
   {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통'},
@@ -76,7 +79,7 @@ const SAMPLE_CATALOG = [
 /* ───────── 상태 ───────── */
 const S = {
   view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
-  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [],
+  catalog: SAMPLE_CATALOG, catalogDb: [], catSample: true, library: [], libCats: LIB_CATS,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
   admin: false, role: null, prod: 'items', lastGone: null, codeText: '', codeMsg: null
@@ -321,6 +324,10 @@ function fileToDataUrl(file, maxSide, maxLen){
   });
 }
 
+function fileToBase64(file){
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('unreadable')); r.readAsDataURL(file); });
+}
+
 /* ───────── 저장소: 계정(db) 우선, 안 되면 이 브라우저 ───────── */
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -348,7 +355,7 @@ const Store = {
   goLocal(){
     this.mode = 'local'; S.admin = true;
     const m = LS.get('klant.projects.v1', {}); S.projects = Object.keys(m).map(k => m[k]);
-    S.catalogDb = LS.get('klant.catalog.v1', []); S.library = LS.get('klant.library.v1', []);
+    S.catalogDb = LS.get('klant.catalog.v1', []); this.useLibrary(LS.get('klant.library.v1', []));
     this.emit('mode'); this.emit('projects'); this.emit('catalog'); this.emit('library');
   },
   async goAccount(db, user){
@@ -371,14 +378,14 @@ const Store = {
         S.catalogDb = s.docs.map(d => Object.assign({}, d.data(), {id: d.id})); S.catFresh = fresh(s); this.emit('catalog');
       }, () => {}));
       this.off.push(db.collection('library').onSnapshot(s => {
-        S.library = s.docs.map(d => Object.assign({}, d.data(), {id: d.id})); this.emit('library');
+        this.useLibrary(s.docs.map(d => Object.assign({}, d.data(), {id: d.id}))); this.emit('library');
       }, () => {}));
     }catch(e){ done(); if(this.db === db) this.emit('fail'); }
   },
   /* 로그아웃: 받아 둔 내용을 모두 비운다(같은 기기를 다음 사람이 쓸 수 있다) */
   leave(){
     this.off.forEach(f => { try{ f(); }catch(e){} }); this.off = []; this.db = null; this.user = null; this.uid = null; this.mode = 'pending';
-    S.projects = []; S.catalogDb = []; S.library = []; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
+    S.projects = []; S.catalogDb = []; S.library = []; S.libCats = LIB_CATS; S.admin = false; S.role = null; S.cur = null; S.dirty = false; S.pSel = null; IMG.clear();
     this.emit('catalog'); this.emit('projects'); this.emit('library');
   },
   mine(){ return this.db.collection('data/users/' + this.uid); },
@@ -442,15 +449,53 @@ const Store = {
     const list = (S.catalogDb.length ? clone(S.catalogDb) : clone(S.catalog)).filter(x => x.id !== id);
     LS.set('klant.catalog.v1', list); S.catalogDb = list; this.emit('catalog');
   },
-  async saveLib(row){
-    if(this.mode === 'account'){ await this.db.collection('library').doc(row.id).set(row); return; }
-    const list = clone(S.library); list.push(row);
-    if(!LS.set('klant.library.v1', list)) throw {code: 'quota_exceeded'};
-    S.library = list; this.emit('library');
+  /* 자료실: 목록에 보이는 정보(library/<id>)와 내용 조각(library/<id>/chunks/<번호>)을 따로 둔다.
+     목록을 열 때는 작은 미리보기만 받고, 원본은 누를 때 받는다. 분류 이름은 library/_cats 문서에 있다 */
+  useLibrary(rows){
+    const c = rows.find(x => x.id === '_cats');
+    const list = c && Array.isArray(c.list) ? c.list.filter(x => x && x.id && typeof x.name === 'string' && x.name.trim()).map(x => ({id: String(x.id), name: x.name.trim().slice(0, 30)})) : [];
+    S.libCats = list.length ? list : LIB_CATS; S.library = rows.filter(x => x.id !== '_cats');
   },
-  async deleteLib(id){
-    if(this.mode === 'account'){ await this.db.collection('library').doc(id).delete(); return; }
-    const list = S.library.filter(x => x.id !== id); LS.set('klant.library.v1', list); S.library = list; this.emit('library');
+  libChunks(id){ return this.db.collection('library/' + id + '/chunks'); },
+  async saveCats(list){
+    const body = {kind: 'cats', list: list.map(x => ({id: x.id, name: x.name})), at: Date.now()};
+    if(this.mode === 'account'){ await this.db.collection('library').doc('_cats').set(body); return; }
+    const rows = LS.get('klant.library.v1', []).filter(x => x.id !== '_cats'); rows.push(Object.assign({id: '_cats'}, body));
+    if(!LS.set('klant.library.v1', rows)) throw {code: 'quota_exceeded'};
+    this.useLibrary(rows); this.emit('library');
+  },
+  /* 내용(base64 글)을 문서 한 장에 들어가는 크기로 나눠 먼저 올리고, 목록 정보는 맨 끝에 적는다 */
+  async saveLib(row, b64, onStep){
+    if(this.mode === 'account'){
+      const size = Site.on ? 900000 : 180000, n = Math.max(1, Math.ceil(b64.length / size)), ref = this.libChunks(row.id);
+      try{
+        for(let i = 0; i < n; i++){ await ref.doc(String(i)).set({d: b64.slice(i * size, (i + 1) * size)}); if(onStep) onStep(i + 1, n); }
+        await this.db.collection('library').doc(row.id).set(Object.assign({}, row, {n}));
+      }catch(e){ for(let i = 0; i < n; i++) ref.doc(String(i)).delete().catch(() => {}); throw e; }
+      return;
+    }
+    const rows = LS.get('klant.library.v1', []); rows.push(Object.assign({}, row, {data: b64}));
+    if(!LS.set('klant.library.v1', rows)) throw {code: 'quota_exceeded'};
+    this.useLibrary(rows); this.emit('library');
+  },
+  /* 자료의 내용(base64 글). 예전에 올린 이미지는 목록 문서 안에 통째로 들어 있다 */
+  async libData(row){
+    if(row.dataUrl) return String(row.dataUrl).split(',')[1] || '';
+    if(typeof row.data === 'string') return row.data;
+    if(this.mode !== 'account') throw {code: 'not-found'};
+    const n = clamp(Math.round(num(row.n, 1)), 1, 400), ref = this.libChunks(row.id), out = new Array(n); let next = 0;
+    const run = async () => { while(next < n){ const i = next++, snap = await ref.doc(String(i)).get(); if(!snap.exists) throw {code: 'not-found'}; out[i] = String((snap.data() || {}).d || ''); } };
+    await Promise.all([run(), run(), run(), run()]);
+    return out.join('');
+  },
+  async deleteLib(row){
+    if(this.mode === 'account'){
+      await this.db.collection('library').doc(row.id).delete();
+      if(!row.dataUrl){ const ref = this.libChunks(row.id), n = clamp(Math.round(num(row.n, 1)), 1, 400); for(let i = 0; i < n; i++) ref.doc(String(i)).delete().catch(() => {}); }
+      return;
+    }
+    const rows = LS.get('klant.library.v1', []).filter(x => x.id !== row.id); LS.set('klant.library.v1', rows);
+    this.useLibrary(rows); this.emit('library');
   }
 };
 function useCatalog(){

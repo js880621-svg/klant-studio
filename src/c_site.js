@@ -62,7 +62,12 @@ const Site = {
       prof = {loginId: String(u.email || '').split('@')[0], name: '관리자', role: 'admin', active: true, at: Date.now()};
       await this.db.doc('users/' + u.uid).set(prof);
     }
-    if(!prof || prof.active === false){ this.pending = prof ? 'This account has been deactivated. Contact your admin.' : 'This account has not been fully registered. Contact your admin.'; await this.auth.signOut(); return; }
+    if(!prof){   /* 관리자가 지운 계정(또는 만들다 만 계정): 로그인 기록까지 지워 같은 아이디를 다시 만들 수 있게 한다 */
+      this.pending = 'This account is not registered. Contact your admin.';
+      try{ await u.delete(); }catch(e){ await this.auth.signOut(); }
+      return;
+    }
+    if(prof.active === false){ this.pending = 'This account has been deactivated. Contact your admin.'; await this.auth.signOut(); return; }
     const admin = owner === u.uid || prof.role === 'admin';
     if(this.as === 'admin' && !admin){ this.pending = 'This is not an admin account. Log in as User.'; await this.auth.signOut(); return; }
     this.owner = owner; this.me = {uid: u.uid, loginId: prof.loginId || '', name: prof.name || '', admin};
@@ -94,7 +99,7 @@ const Site = {
     const u = this.auth && this.auth.currentUser; if(!u || !this.me) return;
     try{
       const s = await this.db.doc('users/' + u.uid).get(), p = s.exists ? s.data() : null;
-      if(u.uid !== this.owner && (!p || p.active === false)){ this.pending = 'This account has been deactivated. Contact your admin.'; await this.logout(); }
+      if(u.uid !== this.owner && (!p || p.active === false)){ this.pending = p ? 'This account has been deactivated. Contact your admin.' : 'This account is not registered. Contact your admin.'; await this.logout(); }
     }catch(e){}
   },
   /* 관리자가 계정을 만든다: 내 로그인이 바뀌지 않도록 보조 연결에서 만든다 */
@@ -106,6 +111,8 @@ const Site = {
     finally{ try{ await a2.signOut(); }catch(e){} }
   },
   async setUser(uid, patch){ await this.db.doc('users/' + uid).set(patch, {merge: true}); },
+  /* 계정 삭제: 계정 정보를 지우면 서버가 그 계정에 아무것도 내어 주지 않는다. 로그인 기록은 그 계정이 다시 로그인을 시도할 때 지워진다(enter) */
+  async removeUser(uid){ if(uid === this.me.uid || uid === this.owner) throw {code: 'permission-denied'}; await this.db.doc('users/' + uid).delete(); },
   async changePw(cur, next){
     const fb = window.firebase, u = this.auth.currentUser;
     await u.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(u.email, cur));
@@ -149,11 +156,11 @@ async function submitLogin(e){
   }
   finally{ btn.disabled = false; if(btn.textContent === 'Checking…') btn.textContent = label; }
 }
-/* 역할에 따라 메뉴를 가린다: 작업자에게는 제품 관리(품목·단가표)와 계정 관리가 보이지 않는다 */
+/* 역할에 따라 메뉴를 가린다: 작업자에게는 Accounts가 보이지 않는다. Products와 Library는 작업자도 보지만 고칠 수 없다(서버 규칙도 같다) */
 function applyRole(){
   const site = Site.on, admin = !!S.admin, inside = site && !!Site.me;
   const p = $('[data-nav="products"]'), a = $('[data-nav="accounts"]');
-  if(p) p.hidden = site && !admin; if(a) a.hidden = !(site && admin && inside);
+  if(p) p.hidden = false; if(a) a.hidden = !(site && admin && inside);
   const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + LOGIN_ROLE[S.role];
   if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
 }
@@ -184,8 +191,8 @@ function openPw(){
 /* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
 function renderAccounts(){
   const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
-  $('#accNote').textContent = '작업자는 Design·3D Render·Library를 쓰고, 관리자는 Products와 Accounts까지 씁니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 내 계정에서 바꿉니다.';
-  t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날'].map(x => h('th', {text: x})))));
+  $('#accNote').textContent = '작업자는 Design과 3D Render를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정을 지우면 그 계정으로는 들어올 수 없고, 그 계정이 저장한 프로젝트도 볼 수 없게 됩니다.';
+  t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날', ''].map(x => h('th', {text: x})))));
   const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
   Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {
     const fixed = u.uid === Site.me.uid || u.uid === Site.owner, off = u.active === false;
@@ -195,10 +202,11 @@ function renderAccounts(){
       h('td', {text: u.name || ''}),
       h('td', null, fixed ? ROLE[u.role] || '' : h('select', {'aria-label': (u.loginId || '') + ' 역할', value: u.role === 'admin' ? 'admin' : 'worker', onchange: e => save({role: e.target.value})}, h('option', {value: 'worker', text: '작업자'}), h('option', {value: 'admin', text: '관리자'}))),
       h('td', null, h('span', {class: 'tag', text: off ? '중지' : '사용 중'}), ' ', fixed ? null : h('button', {type: 'button', class: 'btn sm quiet', text: off ? '다시 사용' : '사용 중지', onclick: () => save({active: off})})),
-      h('td', {text: day(u.at)})));
+      h('td', {text: day(u.at)}),
+      h('td', null, fixed ? null : delBtn(() => Site.removeUser(u.uid).then(() => toast((u.loginId || '') + ' 계정을 지웠습니다.'))))));
   });
   t.append(tb);
-  if(!Site.users.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: 5, class: 'note', text: '계정을 불러오는 중입니다.'}))));
+  if(!Site.users.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: 6, class: 'note', text: '계정을 불러오는 중입니다.'}))));
 }
 function openAddUser(){
   let role = 'worker';
@@ -213,7 +221,7 @@ function openAddUser(){
     if(pw !== $('#auPw2').value){ say('비밀번호 확인이 다릅니다.'); return; }
     say(''); ok.disabled = true;
     try{ await Site.addUser({loginId, name, role, pw}); closeDlg(); toast(loginId + ' 계정을 만들었습니다. 아이디와 처음 비밀번호를 본인에게 알려 주세요.'); }
-    catch(e){ say(Site.why(e)); ok.disabled = false; }
+    catch(e){ say(/email-already-in-use/.test(String(e && e.code)) ? '이미 쓰고 있는 아이디입니다. 지운 계정의 아이디라면, 그 아이디로 한 번 로그인을 시도한 뒤 다시 만드세요.' : Site.why(e)); ok.disabled = false; }
   }});
   openDlg('계정 추가', [h('div', {class: 'g2'}, text('이름', 'auName'), text('아이디 (영문 소문자·숫자)', 'auId', {maxlength: 20, autocapitalize: 'none', spellcheck: 'false'})), h('div', null, h('h3', {text: '역할'}), seg),
     h('div', {class: 'g2'}, pwField('처음 비밀번호 (8자 이상)', 'auPw', 'new-password'), pwField('비밀번호 확인', 'auPw2', 'new-password')), err],

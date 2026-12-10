@@ -245,6 +245,9 @@ body.locked .top, body.locked #main{display:none}
 .tablewrap{overflow-x:auto;border-top:1px solid var(--ink)} table{border-collapse:collapse;width:100%;min-width:720px} th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:8px 8px;background:var(--mist);white-space:nowrap} td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle} td.num,th.num{text-align:right}
 td input,td select{border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;width:100%;min-width:72px} td input:hover,td select:hover{border-color:var(--line)} td input:focus,td select:focus{border-color:var(--ink);outline:0;background:#fff} td input.price{text-align:right;font-weight:800} td select{min-width:112px} td:last-child{white-space:nowrap;width:1%}
 .libbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .libsec{margin-top:28px} .libsec h2{padding-bottom:8px;border-bottom:1px solid var(--ink);margin-bottom:14px}
+.libsec h2 input{font:inherit;color:inherit;letter-spacing:inherit;border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;margin:-4px 0 -4px -9px;width:min(100%,30ch)} .libsec h2 input:hover{border-color:var(--line)} .libsec h2 input:focus{border-color:var(--ink);outline:0;background:#fff} /* 관리자는 분류 이름을 눌러 바로 고친다(제품 표의 칸과 같은 방식) */
+.libadd{margin-top:28px} .btn[aria-disabled="true"]{opacity:.5;cursor:default;pointer-events:none}
+.filecard{width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:6px;background:var(--mist);display:grid;place-content:center;justify-items:center;gap:2px;padding:8px;cursor:pointer} .filecard:hover{border-color:var(--ink)} .filecard b{font-size:20px;font-weight:800;letter-spacing:.04em} .filecard span{font-size:12px;color:var(--mute)}
 .gridimg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px} .gridimg figure{display:grid;gap:6px} .gridimg img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--mist);display:block} .gridimg figcaption{display:flex;gap:8px;align-items:center;font-size:13px} .gridimg figcaption span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .gridimg .note{grid-column:1/-1}
 @media (max-width:820px){.page{padding:20px 16px}}
 </style>
@@ -271,13 +274,13 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
   <div class="page-head">
     <h1>자료실</h1>
     <div class="libbar" id="libBar">
-      <span class="inp" style="width:190px"><select id="libGroup" aria-label="올릴 분류"><option value="ref">클란트 참고 이미지</option><option value="doc">도면·설치 자료</option></select></span>
-      <label class="btn primary" for="libFile">이미지 올리기</label><input type="file" id="libFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <span class="inp" style="width:210px"><select id="libGroup" aria-label="올릴 분류"></select></span>
+      <label class="btn primary" for="libFile" id="libUp">자료 올리기</label><input type="file" id="libFile" multiple hidden>
     </div>
   </div>
   <p class="page-note" id="libNote"></p>
-  <div class="libsec"><h2>클란트 참고 이미지</h2><div class="gridimg" id="libRef"></div></div>
-  <div class="libsec"><h2>도면·설치 자료</h2><div class="gridimg" id="libDoc"></div></div>
+  <div id="libSecs"></div>
+  <div class="libadd" id="libAdd" hidden><button type="button" class="btn sm" id="btnAddCat">분류 추가</button></div>
 </section>
 
 </main>

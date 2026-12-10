@@ -68,7 +68,6 @@ function show(v){
   if(VIEWS.indexOf(v) < 0) v = 'hub';
   if(Site.on && !Site.me) return;                          /* 로그인 전에는 아무 화면도 그리지 않는다 */
   if(v === 'accounts' && !(Site.on && S.admin)) v = 'hub';  /* 계정 관리는 외부 사이트의 관리자만 */
-  if(v === 'products' && Site.on && !S.admin) v = 'hub';    /* 작업자에게는 제품 관리·단가표를 열지 않는다 */
   const work = v === 'design' || v === 'render';
   if(work && !S.cur) setCur(latestProject() || S.example);
   S.view = v;
@@ -618,7 +617,7 @@ async function saveCurrent(){
 function renderProducts(){
   $$('#prodSeg button').forEach(b => press(b, b.dataset.prod === S.prod));
   const admin = S.admin, items = S.prod === 'items'; $('#btnAddItem').hidden = !admin;
-  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 품목과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 품목과 단가에는 예시 값이 들어 있습니다. 실제 카탈로그 값으로 바꿔 주세요.' : '');
+  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 품목과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 품목과 단가에는 예시 값이 들어 있습니다.' + (admin ? ' 실제 카탈로그 값으로 바꿔 주세요.' : '') : '');
   const t = $('#prodTable'); t.textContent = '';
   const head = items ? ['코드', '품목명', '연결 부품', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '품목명', '단위', '단가(원)', ''];
   t.append(h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: !items && i === 3 ? 'num' : null, text: x})))));
@@ -640,23 +639,88 @@ function addCatalogItem(){
   S.prod = 'items';
   Store.saveItem(it).then(() => { setTimeout(() => { const tr = $('#prodTable tr[data-id="' + it.id + '"]'); const f = tr && tr.querySelector('input'); if(f){ f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
 }
-/* ───────── 자료실 ───────── */
+/* ───────── 자료실 ─────────
+   분류(S.libCats)마다 한 구역. 이미지는 작은 미리보기로 보여 주고 누르면 원본을 받아 크게 보여 준다. 그 밖의 파일은 누르면 내려받는다 */
+const extOf = n => { const m = /\.([0-9A-Za-z]{1,5})$/.exec(String(n || '')); return m ? m[1].toUpperCase() : 'FILE'; };
+const sizeText = b => b >= 1048576 ? (Math.round(b / 104857.6) / 10) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB';
+const safeFile = n => (String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || 'file');
+const isPic = x => x.kind !== 'file';   /* 종류가 적히지 않은 예전 자료는 모두 이미지다 */
 function renderLibrary(){
-  const admin = S.admin; $('#libBar').hidden = !admin;
-  $('#libNote').textContent = admin ? '촬영한 제품 사진과 도면을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 큰 사진은 긴 변 1,280px 안팎으로 줄여 저장합니다.' : '자료는 관리자만 올리거나 지울 수 있습니다.';
-  [['ref', '#libRef', '아직 올린 참고 이미지가 없습니다.' + (admin ? ' 촬영한 클란트 실제 제품 사진을 올려 주세요.' : '')], ['doc', '#libDoc', '아직 올린 도면·설치 자료가 없습니다.']].forEach(g => {
-    const box = $(g[1]), rows = S.library.filter(x => (x.group || 'ref') === g[0] && safeImg(x.dataUrl)).sort((a, b) => num(b.at) - num(a.at)); box.textContent = '';
-    if(!rows.length){ box.append(h('p', {class: 'note', text: g[2]})); return; }
-    rows.forEach(x => box.append(h('figure', null, h('img', {src: x.dataUrl, alt: String(x.title || ''), style: 'cursor:zoom-in', onclick: () => bigImage(x.dataUrl, String(x.title || '이미지'))}), h('figcaption', null, h('span', {text: String(x.title || '이름 없음')}), admin ? delBtn(() => Store.deleteLib(x.id)) : null))));
+  const admin = S.admin, cats = S.libCats, ids = cats.map(c => c.id);
+  $('#libBar').hidden = !admin; $('#libAdd').hidden = !admin;
+  const sel = $('#libGroup'), cur = sel.value; sel.textContent = ''; cats.forEach(c => sel.append(h('option', {value: c.id, text: c.name}))); if(ids.indexOf(cur) >= 0) sel.value = cur;
+  $('#libNote').textContent = admin ? '사진, 도면, PDF 같은 파일을 올려 두면 ' + (Site.on ? '로그인한 사람' : '같은 링크로 들어온 사람') + ' 모두가 봅니다. 사진은 긴 변 1,280px 안팎으로 줄여 저장하고, 그 밖의 파일은 1개에 10MB까지 올릴 수 있습니다. 분류 이름은 눌러서 바꿀 수 있습니다.' : '자료는 관리자만 올리거나 지울 수 있습니다. 이미지는 누르면 크게 보이고, 파일은 누르면 내려받습니다.';
+  const host = $('#libSecs'); host.textContent = '';
+  cats.forEach(c => {
+    const rows = S.library.filter(x => { const g = x.group || 'ref'; return (ids.indexOf(g) >= 0 ? g : ids[0]) === c.id; }).sort((a, b) => num(b.at) - num(a.at));
+    const name = admin ? h('input', {type: 'text', maxlength: 30, 'aria-label': '분류 이름', value: c.name,
+      onkeydown: e => { if(e.key === 'Enter') e.target.blur(); else if(e.key === 'Escape'){ e.stopPropagation(); e.target.value = c.name; e.target.blur(); } },
+      onchange: e => renameCat(c.id, e.target)}) : c.name;
+    const grid = h('div', {class: 'gridimg'});
+    if(rows.length) rows.forEach(x => grid.append(libTile(x, admin))); else grid.append(h('p', {class: 'note', text: '아직 올린 자료가 없습니다.'}));
+    host.append(h('div', {class: 'libsec', 'data-cat': c.id}, h('h2', null, name), grid));
   });
 }
-async function uploadLibrary(files){
-  const group = $('#libGroup').value; let ok = 0, bad = 0;
-  for(const f of files){
-    try{ const u = await fileToDataUrl(f, 1280, 230000); await Store.saveLib({id: rid('l'), title: f.name.replace(/\.[^.]+$/, '').slice(0, 60), group, dataUrl: u, at: Date.now()}); ok++; }
-    catch(e){ bad++; }
+function libTile(x, admin){
+  const title = String(x.title || x.name || '이름 없음');
+  const face = isPic(x)
+    ? h('img', {src: safeImg(x.thumb) || safeImg(x.dataUrl) || null, alt: title, style: 'cursor:zoom-in', onclick: () => openLib(x)})
+    : h('button', {type: 'button', class: 'filecard', title: String(x.name || title) + ' 내려받기', onclick: () => openLib(x)}, h('b', {text: extOf(x.name)}), h('span', {text: sizeText(num(x.size))}));
+  return h('figure', {'data-id': x.id}, face, h('figcaption', null, h('span', {text: title}), admin ? delBtn(() => Store.deleteLib(x)) : null));
+}
+function renameCat(id, el){
+  const cur = S.libCats.find(c => c.id === id), name = el.value.trim().slice(0, 30); if(!cur) return;
+  if(!name){ el.value = cur.name; return; }
+  if(name === cur.name){ el.value = name; return; }
+  Store.saveCats(S.libCats.map(c => c.id === id ? {id, name} : c)).then(() => toast('분류 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = cur.name; toast(saveError(e)); });
+}
+function addCat(){
+  if(S.libCats.length >= 12){ toast('분류는 12개까지 만들 수 있습니다.'); return; }
+  const c = {id: rid('g'), name: '새 분류'};
+  Store.saveCats(S.libCats.concat([c])).then(() => { setTimeout(() => { const f = $('#libSecs .libsec[data-cat="' + c.id + '"] input'); if(f){ f.scrollIntoView({block: 'center'}); f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
+}
+async function openLib(x){
+  const title = String(x.title || x.name || '자료');
+  if(isPic(x)){
+    if(safeImg(x.dataUrl)){ bigImage(x.dataUrl, title); return; }
+    const img = h('img', {class: 'bigimg', src: safeImg(x.thumb) || null, alt: title}), note = h('p', {class: 'note', text: '원본을 불러오는 중입니다.'});
+    openDlg(title, [img, note]);
+    try{ const u = safeImg('data:' + (/^image\/(png|jpeg|webp)$/.test(x.mime) ? x.mime : 'image/jpeg') + ';base64,' + await Store.libData(x)); if(!u) throw {code: 'not-found'}; img.src = u; note.hidden = true; }
+    catch(e){ note.textContent = '원본을 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.'; }
+    return;
   }
-  toast(ok + '장을 올렸습니다.' + (bad ? ' ' + bad + '장은 읽을 수 없거나 저장하지 못했습니다.' : ''));
+  toast('파일을 받아 오는 중입니다.');
+  try{
+    const bin = atob(await Store.libData(x)), a = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    const blob = new Blob([a], {type: String(x.mime || 'application/octet-stream')}), name = safeFile(x.name || title);
+    if(Store.dl){ await Store.dl.save({filename: name, data: blob}); toast(name + ' 파일을 내려받았습니다.'); }
+    else { const u = URL.createObjectURL(blob), link = h('a', {href: u, class: 'btn primary', text: name + ' 내려받기'}); link.download = name; openDlg(title, [h('p', {class: 'note', text: '아래 버튼을 눌러 내려받으세요.'}), link]); }
+  }catch(e){ if(!e || e.code !== 'declined') toast('파일을 내려받지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
+}
+let uploading = false;
+async function uploadLibrary(files){
+  if(uploading) return; uploading = true;
+  const group = $('#libGroup').value || S.libCats[0].id, btn = $('#libUp'), input = $('#libFile'), label = btn.textContent; let ok = 0, big = 0, bad = 0, last = null;
+  btn.setAttribute('aria-disabled', 'true'); input.disabled = true;
+  for(let k = 0; k < files.length; k++){
+    const f = files[k], head = '올리는 중' + (files.length > 1 ? ' ' + (k + 1) + '/' + files.length : ''), step = (i, n) => { btn.textContent = head + ' ' + Math.round(i / n * 100) + '%'; };
+    btn.textContent = head;
+    try{
+      const row = {id: rid('l'), title: f.name.replace(/\.[^.]+$/, '').slice(0, 60) || '이름 없음', name: f.name.slice(0, 120), group, at: Date.now()};
+      if(/^image\/(png|jpeg|webp)$/.test(f.type)){
+        const u = await fileToDataUrl(f, 1280, 230000), thumb = await fileToDataUrl(f, 360, 30000), b = u.split(',')[1];
+        await Store.saveLib(Object.assign(row, {kind: 'image', mime: 'image/jpeg', size: Math.round(b.length * .75), thumb}), b, step);
+      } else {
+        if(f.size > LIB_MAX){ big++; continue; }
+        if(!f.size) throw new Error('unreadable');
+        await Store.saveLib(Object.assign(row, {kind: 'file', mime: String(f.type || 'application/octet-stream').slice(0, 100), size: f.size}), await fileToBase64(f), step);
+      }
+      ok++;
+    }catch(e){ bad++; last = e; }
+  }
+  btn.textContent = label; btn.removeAttribute('aria-disabled'); input.disabled = false; uploading = false;
+  const full = last && (last.code === 'resource-exhausted' || last.code === 'quota_exceeded' || last.code === 'permission-denied');
+  toast((ok ? ok + '개를 올렸습니다.' : '올린 자료가 없습니다.') + (big ? ' ' + big + '개는 10MB를 넘어 올리지 못했습니다.' : '') + (bad ? ' ' + bad + '개는 ' + (full ? '저장하지 못했습니다. ' + saveError(last) : '읽을 수 없거나 저장하지 못했습니다.') : ''));
 }
 
 /* ───────── 시작 ───────── */
@@ -684,6 +748,7 @@ function wire(){
   $$('#prodSeg button').forEach(b => b.addEventListener('click', () => { S.prod = b.dataset.prod; renderProducts(); }));
   $('#btnAddItem').addEventListener('click', addCatalogItem);
   $('#libFile').addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if(fs.length) uploadLibrary(fs); });
+  $('#btnAddCat').addEventListener('click', addCat);
   document.addEventListener('keydown', e => {
     if(e.key === 'Escape'){ if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
@@ -712,7 +777,7 @@ function start(data){
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
     projects: () => { if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },
-    library: () => { if(S.view === 'library') renderLibrary(); },
+    library: () => { const ae = document.activeElement; if(S.view === 'library' && !(ae && ae.tagName === 'INPUT' && $('#libSecs').contains(ae))) renderLibrary(); },   /* 분류 이름을 고치는 중에는 다시 그리지 않는다 */
     slow: () => toast('저장한 프로젝트를 아직 불러오지 못했습니다. 연결을 기다리고 있습니다.'),
     fail: () => { toast('저장소에 연결하지 못했습니다. 잠시 뒤 다시 열어 주세요.'); if(Site.on) Site.recheck(); }
   };
