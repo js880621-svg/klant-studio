@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "project": "klant-studio",
+  "recordedAt": "2026-12-11",
+  "timezone": "Asia/Seoul",
+  "baselineCommit": "656bb0d119cc19593da3aa0b8993648ae06fb423",
+  "repository": "https://github.com/js880621-svg/klant-studio",
+  "website": "https://js880621-svg.github.io/klant-studio/#design/work",
+  "authority": "Read current repository, AGENTS.md and current user request before each task; this is a dated inventory, not a requirement to pin future environment versions.",
+  "package": {
+    "name": "klant-studio",
+    "version": "0.1.0",
+    "type": "commonjs",
+    "nodeEngine": ">=20",
+    "npmDependenciesDeclared": false,
+    "commands": { "test": "npm test", "build": "npm run build" },
+    "generatedFile": "index.html",
+    "builder": "tools/build.js"
+  },
+  "developmentTools": [
+    { "name": "GPT/Codex with shell and file editing", "status": "used", "reconnect": "Discover currently available tools and account access" },
+    { "name": "GitHub connector", "status": "used", "reconnect": "Requires current repository access" },
+    { "name": "Node.js", "observedVersion": "24.22.3", "status": "used", "requiredOnUserPC": false },
+    { "name": "Git", "observedVersion": "2.56.1", "status": "used", "requiredOnUserPC": false },
+    { "name": "Python", "observedVersion": "3.12.16", "status": "used", "requiredOnUserPC": false },
+    { "name": "Cloud Chrome/CUA", "status": "used", "installedOnUserPCByThisWork": false },
+    { "name": "sites-preview", "status": "used_for_local_QA", "productionHost": false },
+    { "name": "GitHub Actions", "status": "used", "source": ".github/workflows/build.yml", "nodeMajor": 20, "runner": "ubuntu-latest", "actions": ["actions/checkout@v4", "actions/setup-node@v4"] },
+    { "name": "GitHub Pages", "status": "production_host" }
+  ],
+  "runtimeLibraries": [
+    { "name": "Three.js", "version": "0.147.0", "source": "src/head.html", "delivery": "CDN", "baseURL": "https://cdn.jsdelivr.net/npm/three@0.147.0/" },
+    { "name": "OrbitControls", "version": "r147", "source": "src/head.html", "delivery": "CDN" },
+    { "name": "RoomEnvironment", "version": "r147", "source": "src/head.html", "delivery": "CDN" },
+    { "name": "RectAreaLightUniformsLib", "version": "r147", "source": "src/head.html", "delivery": "CDN" },
+    { "name": "GLTFLoader", "version": "r147", "source": "vendor/GLTFLoader.r147.js", "delivery": "vendored", "licenseFile": "vendor/LICENSE.three.txt" },
+    { "name": "Firebase App Web SDK", "version": "13.5.0", "versionBasis": "SDK source registration", "source": "vendor/firebase-app-compat.js", "delivery": "vendored" },
+    { "name": "Firebase Auth compat component", "version": "0.6.17", "versionBasis": "component version, not overall SDK version", "source": "vendor/firebase-auth-compat.js", "delivery": "vendored" },
+    { "name": "Firebase Firestore compat component", "version": "0.4.19", "versionBasis": "component version, not overall SDK version", "source": "vendor/firebase-firestore-compat.js", "delivery": "vendored" },
+    { "name": "Tesseract.js", "version": "7.0.0", "source": "src/c_draw.js", "delivery": "on_demand_CDN", "url": "https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js" },
+    { "name": "pdfjs-dist", "version": "4.10.38", "source": "src/c_ui.js", "delivery": "on_demand_CDN", "baseURL": "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/" }
+  ],
+  "sourceOrder": ["src/a_core.js", "src/b_view.js", "src/c_site.js", "src/c_wall.js", "src/c_draw.js", "src/c_workflow.js", "src/c_ui.js"],
+  "security": {
+    "credentialsIncluded": false,
+    "privateAPIKeysIncluded": false,
+    "serverRulesSource": "firestore.rules",
+    "serverRulesDeploymentSeparate": true,
+    "publicBrowserConfig": "firebase-config.json"
+  },
+  "baselineVerification": {
+    "reference": "docs/RELEASE-2026-12-11.md",
+    "automatedTestsPassed": 89,
+    "buildPassed": true,
+    "requiresRerunForFutureCodeChanges": true,
+    "actualGPUVisualQACompleted": false,
+    "productionFirestoreRulesDeploymentCompleted": false,
+    "firestoreEmulatorVerificationCompleted": false
+  },
+  "boundaries": {
+    "offlineCDNArchiveComplete": false,
+    "native3DSImport": false,
+    "GLBImport": true,
+    "AIImageAPIIntegrated": false,
+    "finalPathTracingImplemented": false,
+    "liveAreaLightShelfLimit": 8,
+    "ledVoltageV": 12,
+    "ledWattsPerMeter": 10,
+    "desktopProgramsInstalledByThisWork": [],
+    "optionalConversionProgramsNotExecuted": ["Blender", "3ds Max"],
+    "availableDoesNotMeanUsed": ["3DStudio AI Render", "OpenAI paid image API", "Figma", "React", "Vite", "VS Code"]
+  }
+}
