@@ -288,7 +288,7 @@ function initMain(){
   window.addEventListener('keydown', ev => { if(ev.key === 'Escape' && drag){ ev.preventDefault(); resetDrag(); } });
   if(window.ResizeObserver) new ResizeObserver(() => V.fit()).observe($('#stageBody'));
   window.addEventListener('resize', () => V.fit());
-  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
+  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); V.cullWalls(); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
   requestAnimationFrame(loop);
   return true;
 }
@@ -311,6 +311,7 @@ function wallSegments(wall, roomHeight){
   return out;
 }
 V.wallSegments = wallSegments;
+V.wallSource = p => p.walls && p.walls.on ? 'imported' : (p.room && Array.isArray(p.room.walls) && p.room.walls.length ? 'manual' : 'rectangular');
 V.buildRoom = function(){
   const p = S.cur, rm = p.room, W = rm.w * MM, D = rm.d * MM, H = rm.h * MM, ctx = V.ctx;
   clearGroup(V.roomG); V.spots.forEach(s => { V.lightsG.remove(s); V.lightsG.remove(s.target); if(s.shadow && s.shadow.map) s.shadow.map.dispose(); }); V.spots = []; V.discs = [];
@@ -321,30 +322,39 @@ V.buildRoom = function(){
   const floorM = M(ctx, 'floor', () => new THREE.MeshStandardMaterial({map: ft, roughness: .5, metalness: 0, envMapIntensity: .45}));
   V.roomMats.push([floorM, .45]);
   const plane = (w, hh, m) => { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); me.receiveShadow = true; return me; };
-  const fl = plane(W, D, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, 0, D / 2); V.roomG.add(fl);
-  const customWalls = Array.isArray(rm.walls) && rm.walls.length > 0;
-  if(customWalls){
+  /* Imported wall JSON takes priority. Never render the legacy shell on top of either wall editor. */
+  const source = V.wallSource(p), WB = source === 'imported' ? wallBoxes(p.walls) : null, customWalls = source === 'manual';
+  let fx0 = 0, fx1 = W, fz0 = 0, fz1 = D;
+  if(WB){ WB.forEach(b => { fx0 = Math.min(fx0, b.x0 * MM - .4); fx1 = Math.max(fx1, b.x1 * MM + .4); fz0 = Math.min(fz0, b.z0 * MM - .4); fz1 = Math.max(fz1, b.z1 * MM + .4); }); ft.repeat.set(Math.max(1, (fx1 - fx0) / 2.4), Math.max(1, (fz1 - fz0) / 2.4)); }
+  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); V.roomG.add(fl);
+  V.wallG = null;
+  if(WB || customWalls){ V.wallG = new THREE.Group(); V.roomG.add(V.wallG); }
+  if(WB){
+    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; V.wallG.add(me); });
+  } else if(customWalls){
     rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
-      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; V.roomG.add(me); });
+      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; V.wallG.add(me); });
     });
   } else {
-    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); V.roomG.add(bw);
-    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); V.roomG.add(lw); }
-    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); V.roomG.add(rw); }
+    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; V.roomG.add(bw);
+    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; V.roomG.add(lw); }
+    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; V.roomG.add(rw); }
   }
-  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color: col('#f4f3f0'), roughness: .95, metalness: 0, envMapIntensity: .2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
+  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
   const shell = new THREE.Group(), EXT = 9; V.shell = shell; V.roomG.add(shell);
-  const stretch = (me, k) => { const uv = me.geometry.attributes.uv; for(let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * k); uv.needsUpdate = true; return me; };
-  const f2 = stretch(plane(W, EXT, floorM), EXT / D); f2.rotation.x = -Math.PI / 2; f2.position.set(W / 2, 0, D + EXT / 2); shell.add(f2);
-  const c2 = plane(W, EXT, ce.material); c2.rotation.x = Math.PI / 2; c2.position.set(W / 2, H, D + EXT / 2); shell.add(c2);
-  if(!customWalls && rm.left !== false){ const l2 = plane(EXT, H, wallM); l2.rotation.y = Math.PI / 2; l2.position.set(0, H / 2, D + EXT / 2); shell.add(l2); }
-  if(!customWalls && rm.right !== false){ const r2 = plane(EXT, H, wallM); r2.rotation.y = -Math.PI / 2; r2.position.set(W, H / 2, D + EXT / 2); shell.add(r2); }
-  const bb = num(rm.base, 0);
-  if(bb > 0 && !customWalls){
-    const bm = tmpMat(new THREE.MeshStandardMaterial({color: col('#e2dfd9'), roughness: .7}));
-    V.roomG.add(box(rm.w, bb, 10, bm, rm.w / 2, bb / 2, 5));
-    if(rm.left !== false) V.roomG.add(box(10, bb, rm.d, bm, 5, bb / 2, rm.d / 2));
-    if(rm.right !== false) V.roomG.add(box(10, bb, rm.d, bm, rm.w - 5, bb / 2, rm.d / 2));
+  const stretch = (me,k) => { const uv=me.geometry.attributes.uv; for(let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*k); uv.needsUpdate=true; return me; };
+  if(source === 'rectangular'){
+    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); shell.add(f2);
+    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); shell.add(c2);
+    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); shell.add(l2); }
+    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); shell.add(r2); }
+  }
+  const bb = num(rm.base,0);
+  if(bb > 0 && source === 'rectangular'){
+    const bm=tmpMat(new THREE.MeshStandardMaterial({color:col('#e2dfd9'),roughness:.7}));
+    V.roomG.add(box(rm.w,bb,10,bm,rm.w/2,bb/2,5));
+    if(rm.left !== false) V.roomG.add(box(10,bb,rm.d,bm,5,bb/2,rm.d/2));
+    if(rm.right !== false) V.roomG.add(box(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2));
   }
   if(rm.plan) Store.getImage(rm.plan).then(u => {
     if(!u || S.cur !== p) return;
@@ -362,6 +372,12 @@ V.buildRoom = function(){
   V.key.position.set(-W * .35, H * 1.7, Math.max(D, 2.2) * 1.9); V.key.target.position.set(0, H * .4, 0);
   const sz = Math.max(W, H) * .75 + .6, kc = V.key.shadow.camera; kc.left = -sz; kc.right = sz; kc.top = sz; kc.bottom = -sz; kc.near = .5; kc.far = 24; kc.updateProjectionMatrix();
   V.applyMode();
+};
+/* Hide only perimeter walls between an outside camera and the interior. */
+V.cullWalls = function(){
+  if(!V.wallG || !S.cur) return; const rm = S.cur.room, cx = (V.cam.position.x - V.world.position.x) / MM, cz = V.cam.position.z / MM;
+  const near = cz > rm.d, far = cz < 0, left = cx < 0, right = cx > rm.w;
+  V.wallG.children.forEach(o => { const side = o.userData.side; o.visible = !(side && ((side.near && near) || (side.far && far) || (side.left && left) || (side.right && right))); });
 };
 V.rebuild = function(project){
   if(!V.ok || !S.cur) return; const p = project || S.cur;
@@ -435,11 +451,11 @@ V.snap = function(w, hh, o){
     if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
     if(o.cam){ if(typeof o.cam === 'string') V.setCam(o.cam); else if(!V.putCam(o.cam)) throw new Error('저장 카메라 정보를 확인하세요.'); }
     V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
-    V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
+    V.cullWalls(); V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
   } finally {
     if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
     V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
-    keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.need = true;
+    keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.cullWalls(); V.need = true;
   }
 };
 

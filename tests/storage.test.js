@@ -141,3 +141,14 @@ test('Firestore batch persists catalogue marker and final deletion atomically',a
  db.batch=()=>{const ops=[];return {set:(ref,body)=>ops.push(['set',ref.path,body]),delete:ref=>ops.push(['delete',ref.path]),commit:async()=>{batches++;assert.ok(ops.some(x=>x[1]==='parts/_meta'));assert.ok(ops.some(x=>x[1]==='parts/real'&&x[0]==='delete'));for(const [kind,path,body] of ops){if(kind==='delete')docs.delete(path);else docs.set(path,JSON.parse(JSON.stringify(body)));}}};};
  h.store.mode='account';h.store.db=db;await h.store.deleteItem('real');assert.equal(batches,1);assert.equal(docs.size,1);assert.equal(docs.get('parts/_meta').initialized,true);
 });
+test('imported p.walls and all elevation drawings survive save, history, trash and restore independently of parts',async()=>{
+ const h=harness();
+ const walls={name:'직접 등록 벽체 (시험)',h:2400,room:[0,0,3000,2000],front:'top',walls:[{g:0,r:[0,0,3000,120]},{g:1,r:[0,120,120,2000]}],opens:[{n:'문',r:[900,0,1800,120],sill:0,head:2100}],on:true};
+ const expected=JSON.stringify(walls),input={...project(),walls,draw:{elev:{img:'e1'},elev2:{img:'e2'},elev3:{img:'e3'},elev4:{img:'e4'}}};
+ let saved=await h.store.saveProject(input);input.walls.front='left';input.walls.walls[0].r[2]=100;
+ assert.equal(JSON.stringify((await h.store.getProject('p1')).walls),expected);assert.equal(saved.parts.length,0);
+ saved.walls.front='bottom';saved=await h.store.saveProject(saved);assert.equal(JSON.stringify(saved.versions[0].snapshot.walls),expected);
+ const gone=await h.store.deleteProject(saved);assert.equal(gone.walls.front,'bottom');assert.equal(gone.draw.elev4.img,'e4');
+ const back=await h.store.restoreProject(gone);assert.equal(back.walls.front,'bottom');assert.equal(back.draw.elev2.img,'e2');
+ const restored=await h.store.restoreVersion('p1',1,back.revision);assert.equal(JSON.stringify(restored.walls),expected);assert.equal(restored.draw.elev3.img,'e3');assert.equal(restored.parts.length,0);
+});

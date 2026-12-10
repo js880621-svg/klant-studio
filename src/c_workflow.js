@@ -26,11 +26,7 @@ function svgPlan(p){
   root.append(svg('rect',{x:0,y:0,width:r.w,height:r.d,fill:'#fafafa',stroke:'#aaa','stroke-width':3,'stroke-dasharray':(r.walls||[]).length?'20 12':null}));
   const label=(x,y,text)=>svg('text',{x,y,'text-anchor':'middle','font-size':fs,fill:'#333'},text);
   root.append(label(r.w/2,-90,fmt(r.w)+' mm'),label(r.w/2,r.d+150,'깊이 '+fmt(r.d)+' mm · 천장 '+fmt(r.h)+' mm'));
-  (r.walls || []).forEach(w=>{
-    root.append(svg('line',{x1:w.x1,y1:w.z1,x2:w.x2,y2:w.z2,stroke:'#555','stroke-width':Math.max(1,num(w.thickness,1))}));
-    const length=Math.hypot(w.x2-w.x1,w.z2-w.z1);if(!length)return;
-    (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
-  });
+  drawPlanWalls(root,p);
   const shown=new Set();p.parts.slice().sort((a,b)=>num(b.y)-num(a.y)).forEach(q=>{
     const post=q.type==='post', d=post?POST.d:(q.type==='hanger'?26:num(q.d,30)), x=post?q.x-POST.w/2:q.x, z=POST.gap+(post?0:POST.d)+(q.type==='hanger'?num(q.z,280)-13:0), w=post?POST.w:q.w;
     const key=[q.type,x,z,w,d].join(':');if(shown.has(key)&&q.id!==S.sel)return;shown.add(key);
@@ -40,7 +36,16 @@ function svgPlan(p){
   });
   return root;
 }
-function renderPlan(){ const host=$('#elev'); host.textContent=''; host.append(svgPlan(S.cur)); }
+function drawPlanWalls(root,p){
+  const r=p.room;
+  if(p.walls&&p.walls.on){const bs=wallBoxes(p.walls).filter(b=>b.g<2);bs.forEach(b=>root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:b.g?'#b9b4aa':'#55585c'})));p.walls.opens.forEach(o=>{const b=wallSpan(p.walls,o.r);root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:'#2f9e5a','fill-opacity':.5}));});return;}
+  (r.walls || []).forEach(w=>{
+    root.append(svg('line',{x1:w.x1,y1:w.z1,x2:w.x2,y2:w.z2,stroke:'#555','stroke-width':Math.max(1,num(w.thickness,1))}));
+    const length=Math.hypot(w.x2-w.x1,w.z2-w.z1);if(!length)return;
+    (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
+  });
+}
+function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){
   const r=p.room,root=svg('svg',{viewBox:[-100,-150,r.w+200,r.h+350].join(' '),role:'img','aria-label':'제안 입면도, 단위 mm'});
   root.append(svg('rect',{x:0,y:0,width:r.w,height:r.h,fill:'#fff',stroke:'#666','stroke-width':5}));
@@ -124,7 +129,7 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
-function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
+function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
 async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}

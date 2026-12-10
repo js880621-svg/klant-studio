@@ -11,7 +11,7 @@ function viewer(){
     rid:()=> 'camera-test', lightingLength:p=>p.ledLength || 0, THREE:{Vector2:class{}}};
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/b_view.js'),'utf8')+'\nthis.viewerAPI={V,wallSegments,checkedGlb};',context);
-  return context.viewerAPI;
+  return Object.assign(context.viewerAPI,{context});
 }
 function glb(json){
   let bytes=Buffer.from(JSON.stringify(json)); bytes=Buffer.concat([bytes,Buffer.alloc((4-bytes.length%4)%4,32)]);
@@ -70,4 +70,31 @@ test('failed PNG capture restores renderer, camera and original selection visibi
 test('pinned legacy GLTF loader syntax and exported API match the Three.js version',()=>{
   const source=fs.readFileSync(path.join(__dirname,'../vendor/GLTFLoader.r147.js'),'utf8');
   assert.doesNotThrow(()=>new Function(source));assert(source.includes('THREE.GLTFLoader = GLTFLoader'));
+});
+test('imported walls take precedence without adding manual walls or the legacy shell',()=>{
+  const {V,context}=viewer();
+  const position=()=>({x:0,y:0,z:0,set(x,y,z){Object.assign(this,{x,y,z})}});
+  class Group{constructor(){this.children=[];this.userData={};this.position=position();}add(...items){this.children.push(...items);}remove(o){this.children=this.children.filter(x=>x!==o);}traverse(f){f(this);this.children.forEach(x=>x.traverse(f));}}
+  class Mesh extends Group{constructor(geometry,material){super();this.geometry=geometry;this.material=material;this.rotation={};}}
+  class Geometry{constructor(...dims){this.dims=dims;this.attributes={uv:{count:0}};}dispose(){}}
+  class Material{constructor(o){Object.assign(this,o);this.userData={};}}
+  class Light extends Group{constructor(){super();this.target={position:position()};this.shadow={mapSize:{set(){}},camera:{}};}}
+  Object.assign(context.THREE,{Group,Mesh,MeshStandardMaterial:Material,MeshBasicMaterial:Material,PlaneGeometry:Geometry,BoxGeometry:Geometry,CircleGeometry:Geometry,SpotLight:Light,PointLight:Light});
+  context.WALLS={white:['White','#fff']};context.col=x=>x;context.floorTex=()=>({repeat:{set(){}}});
+  let calls=0;context.wallBoxes=()=>{calls++;return [{x0:-100,x1:4100,y0:0,y1:2700,z0:-120,z1:0,far:true}]};
+  context.S.cur={wall:'white',room:{w:4000,d:3000,h:2700,walls:[{id:'manual',x1:0,z1:0,x2:4000,z2:0,thickness:120,height:2700}]},walls:{on:true}};
+  Object.assign(V,{ctx:{mats:new Map()},roomG:new Group(),lightsG:new Group(),world:new Group(),key:{position:position(),target:{position:position()},shadow:{camera:{updateProjectionMatrix(){}}}},spots:[],applyMode(){}});
+  V.buildRoom();assert.equal(calls,1);assert.equal(V.wallSource(context.S.cur),'imported');
+  assert.equal(V.wallG.children.length,1);assert.equal(V.wallG.children[0].userData.side.far,true);
+  assert.equal(V.shell.children.length,0);assert(!V.roomG.children.some(o=>o.userData.kind==='wall'||o.userData.wallId==='manual'));
+  context.S.cur.walls.on=false;assert.equal(V.wallSource(context.S.cur),'manual');
+  context.S.cur.room.walls=[];assert.equal(V.wallSource(context.S.cur),'rectangular');
+});
+test('perimeter wall culling follows the camera and restores all walls from inside',()=>{
+  const {V,context}=viewer();context.S.cur.room={w:4000,d:3000,h:2700};
+  V.world={position:{x:-2}};V.cam={position:{x:0,z:4}};
+  V.wallG={children:['near','far','left','right'].map(k=>({userData:{side:{[k]:true}},visible:true}))};
+  V.cullWalls();assert.deepEqual(V.wallG.children.map(o=>o.visible),[false,true,true,true]);
+  V.cam.position={x:-3,z:1};V.cullWalls();assert.deepEqual(V.wallG.children.map(o=>o.visible),[true,true,false,true]);
+  V.cam.position={x:0,z:1};V.cullWalls();assert(V.wallG.children.every(o=>o.visible));
 });

@@ -194,10 +194,14 @@ body.locked .top, body.locked #main{display:none}
 .sumrow{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--soft)}
 /* 도면: 평면도·입면도를 올리면 방(벽)의 사각형을 찾아 공간 치수에 넣는다 */
 .draw{background:var(--paper);border-top:1px solid var(--line);min-width:0;container-type:inline-size}
+#dwgRun.todo{background:var(--ink);color:var(--paper);border-color:var(--ink)} #dwgRun.todo::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--led);margin-left:6px;vertical-align:middle}
+.draw-head{flex-wrap:wrap}
 .draw-head h2{margin-right:0} .draw-head .seg{margin-right:auto} .seg.sm button{height:28px;padding:0 12px;font-size:13px} .seg button i{font-style:normal;display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--led);margin-left:6px;vertical-align:2px}
 .dempty{padding:0 16px 16px;color:var(--mute);font-size:13px;max-width:70ch}
 .dgrid{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;padding:0 16px 16px;align-items:start}
 .dview{position:relative;justify-self:center;max-width:100%;background:var(--mist);border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair;line-height:0} .dview canvas{position:absolute;display:block;max-width:none} .dview svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eslots{padding:0 16px 12px;align-items:center}
+.wview{width:min(100%,560px);aspect-ratio:4 / 3;cursor:default;background:var(--paper)} .wsum{margin:0;font-weight:800;font-size:15px;line-height:1.45}
 .dview .hd{cursor:move} .dview .ew{cursor:ew-resize} .dview .ns{cursor:ns-resize}
 .dside{display:grid;gap:12px;align-content:start;font-size:13px;min-width:0} .dside h3{font-size:12px;font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
 .dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -266,8 +270,9 @@ body.locked .top, body.locked #main{display:none}
   <section class="draw" id="dwgSec" aria-label="도면">
     <div class="panel-head draw-head">
       <h2>도면</h2>
-      <div class="seg sm" id="dwgTabs" aria-label="도면 종류"><button type="button" data-dk="plan">평면도</button><button type="button" data-dk="elev">입면도</button></div>
+      <div class="seg sm" id="dwgTabs" aria-label="도면 종류"><button type="button" data-dk="plan">평면도</button><button type="button" data-dk="elev">입면도</button><button type="button" data-dk="wall">벽체</button></div>
       <label class="btn sm" id="dwgUp" for="dwgFile">도면 첨부</label><input type="file" id="dwgFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+      <button type="button" class="btn sm" id="dwgRun" disabled>실행</button>
     </div>
     <div id="dwgBody"></div>
   </section>
@@ -661,7 +666,7 @@ function newPart(type, o){
   const item = o.catalogId || o.code ? catFind(key, o.code, o.catalogId) : null;
   const model = Object.prototype.hasOwnProperty.call(o, 'model') ? modelSnapshot({model: o.model}) : modelSnapshot(item);
   o = Object.assign({}, o, {model});
-  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null};
+  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null, brand: item && item.brand || '', modelName: item && (item.modelName || item.line) || '', catalogSource: item && item.source || ''};
   if(type === 'post') return Object.assign(base, {x: 200, h: 2300}, o);
   if(type === 'shelf') return Object.assign(base, {x: 220, w: 860, y: 1800, d: 400, mat: 'metal', woodColor: '#b08d6a', woodTex: null, glass: 'clear', gOpacity: GLASS.clear.opacity, gReflect: GLASS.clear.reflect, led: false, ledOff: 30}, o);
   if(type === 'hanger') return Object.assign(base, {x: 220, w: 860, y: 1900, z: 280}, o);
@@ -787,7 +792,7 @@ function swapPart(p, part, it){
   if((part.type === 'post') !== (k === 'post')) return {err: part.type === 'post' ? '포스트는 포스트 품목으로만 바꿀 수 있습니다.' : '포스트 품목으로는 바꿀 수 없습니다. 칸 추가를 쓰세요.'};
   const type = k.indexOf('shelf') === 0 ? 'shelf' : k, d = num(it.dim);
   if(type === part.type){
-    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it);
+    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || '';
     if(type === 'shelf'){ part.mat = k.split('-')[1]; if(d) part.d = d; }
     if(type === 'hanger' && d) part.z = d;
     if(type === 'drawer' && d) part.h = d;
@@ -806,7 +811,7 @@ function swapPart(p, part, it){
     q = type === 'shelf' ? newPart('shelf', {x: part.x, w: part.w, y, d: d || 400, mat: k.split('-')[1], code: it.code}) : newPart('hanger', {x: part.x, w: part.w, y, z: d || 280, code: it.code});
     p.parts.splice(i, 1, q);
   }
-  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); if(b) attachToBay(q, b);
+  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); q.brand = it.brand || ''; q.modelName = it.modelName || it.line || ''; q.catalogSource = it.source || ''; if(b) attachToBay(q, b);
   return {part: q};
 }
 /* 공간 폭에 맞춰 칸을 나누고 기본 구성을 채운다 */
@@ -827,7 +832,7 @@ function autoLayout(p, bayW){
     else if(kind === 1){ sh(T - 400, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect}); sh(T - 750, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect, led: true}); sh(T - 1100, 'wood', {}); p.parts.push(newPart('drawer', {x, w, y: 150, h: 560, code: code('drawer')})); }
     else { hg(T - 120); sh(Math.round((T - 120) / 2 / 10) * 10, 'metal', {led: true}); hg(Math.round((T - 120) / 2 / 10) * 10 - 120); }
   }
-  const bs = bays(p); p.parts.forEach(part => { const it = catFind(keyOf(part), part.code); if(it){ part.catalogId = it.id; part.model = modelSnapshot(it); } if(part.type !== 'post'){ const b = bs.find(b => Math.abs(b.x - part.x) < .5); if(b) attachToBay(part, b); } });
+  const bs = bays(p); p.parts.forEach(part => { const it = catFind(keyOf(part), part.code); if(it){ part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || ''; } if(part.type !== 'post'){ const b = bs.find(b => Math.abs(b.x - part.x) < .5); if(b) attachToBay(part, b); } });
 }
 function blankProject(o){
   return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', cat: S.pcat, seg: S.seg, line: S.pcat === 'kitchen' ? '' : 'PAAVO', wall: 'white',
@@ -1480,7 +1485,7 @@ function initMain(){
   window.addEventListener('keydown', ev => { if(ev.key === 'Escape' && drag){ ev.preventDefault(); resetDrag(); } });
   if(window.ResizeObserver) new ResizeObserver(() => V.fit()).observe($('#stageBody'));
   window.addEventListener('resize', () => V.fit());
-  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
+  const loop = () => { requestAnimationFrame(loop); if(!V.need || !S.cur || canvas.width < 2 || canvas.hidden) return; V.need = false; V.selObjs.forEach(o => o.update && o.update()); V.cullWalls(); r.render(scene, cam); };   /* 2D 입면을 보는 동안(canvas.hidden)에는 그리지 않는다 */
   requestAnimationFrame(loop);
   return true;
 }
@@ -1503,6 +1508,7 @@ function wallSegments(wall, roomHeight){
   return out;
 }
 V.wallSegments = wallSegments;
+V.wallSource = p => p.walls && p.walls.on ? 'imported' : (p.room && Array.isArray(p.room.walls) && p.room.walls.length ? 'manual' : 'rectangular');
 V.buildRoom = function(){
   const p = S.cur, rm = p.room, W = rm.w * MM, D = rm.d * MM, H = rm.h * MM, ctx = V.ctx;
   clearGroup(V.roomG); V.spots.forEach(s => { V.lightsG.remove(s); V.lightsG.remove(s.target); if(s.shadow && s.shadow.map) s.shadow.map.dispose(); }); V.spots = []; V.discs = [];
@@ -1513,30 +1519,39 @@ V.buildRoom = function(){
   const floorM = M(ctx, 'floor', () => new THREE.MeshStandardMaterial({map: ft, roughness: .5, metalness: 0, envMapIntensity: .45}));
   V.roomMats.push([floorM, .45]);
   const plane = (w, hh, m) => { const me = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); me.receiveShadow = true; return me; };
-  const fl = plane(W, D, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set(W / 2, 0, D / 2); V.roomG.add(fl);
-  const customWalls = Array.isArray(rm.walls) && rm.walls.length > 0;
-  if(customWalls){
+  /* Imported wall JSON takes priority. Never render the legacy shell on top of either wall editor. */
+  const source = V.wallSource(p), WB = source === 'imported' ? wallBoxes(p.walls) : null, customWalls = source === 'manual';
+  let fx0 = 0, fx1 = W, fz0 = 0, fz1 = D;
+  if(WB){ WB.forEach(b => { fx0 = Math.min(fx0, b.x0 * MM - .4); fx1 = Math.max(fx1, b.x1 * MM + .4); fz0 = Math.min(fz0, b.z0 * MM - .4); fz1 = Math.max(fz1, b.z1 * MM + .4); }); ft.repeat.set(Math.max(1, (fx1 - fx0) / 2.4), Math.max(1, (fz1 - fz0) / 2.4)); }
+  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); V.roomG.add(fl);
+  V.wallG = null;
+  if(WB || customWalls){ V.wallG = new THREE.Group(); V.roomG.add(V.wallG); }
+  if(WB){
+    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; V.wallG.add(me); });
+  } else if(customWalls){
     rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
-      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; V.roomG.add(me); });
+      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; V.wallG.add(me); });
     });
   } else {
-    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); V.roomG.add(bw);
-    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); V.roomG.add(lw); }
-    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); V.roomG.add(rw); }
+    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; V.roomG.add(bw);
+    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; V.roomG.add(lw); }
+    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; V.roomG.add(rw); }
   }
-  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color: col('#f4f3f0'), roughness: .95, metalness: 0, envMapIntensity: .2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
+  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
   const shell = new THREE.Group(), EXT = 9; V.shell = shell; V.roomG.add(shell);
-  const stretch = (me, k) => { const uv = me.geometry.attributes.uv; for(let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * k); uv.needsUpdate = true; return me; };
-  const f2 = stretch(plane(W, EXT, floorM), EXT / D); f2.rotation.x = -Math.PI / 2; f2.position.set(W / 2, 0, D + EXT / 2); shell.add(f2);
-  const c2 = plane(W, EXT, ce.material); c2.rotation.x = Math.PI / 2; c2.position.set(W / 2, H, D + EXT / 2); shell.add(c2);
-  if(!customWalls && rm.left !== false){ const l2 = plane(EXT, H, wallM); l2.rotation.y = Math.PI / 2; l2.position.set(0, H / 2, D + EXT / 2); shell.add(l2); }
-  if(!customWalls && rm.right !== false){ const r2 = plane(EXT, H, wallM); r2.rotation.y = -Math.PI / 2; r2.position.set(W, H / 2, D + EXT / 2); shell.add(r2); }
-  const bb = num(rm.base, 0);
-  if(bb > 0 && !customWalls){
-    const bm = tmpMat(new THREE.MeshStandardMaterial({color: col('#e2dfd9'), roughness: .7}));
-    V.roomG.add(box(rm.w, bb, 10, bm, rm.w / 2, bb / 2, 5));
-    if(rm.left !== false) V.roomG.add(box(10, bb, rm.d, bm, 5, bb / 2, rm.d / 2));
-    if(rm.right !== false) V.roomG.add(box(10, bb, rm.d, bm, rm.w - 5, bb / 2, rm.d / 2));
+  const stretch = (me,k) => { const uv=me.geometry.attributes.uv; for(let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*k); uv.needsUpdate=true; return me; };
+  if(source === 'rectangular'){
+    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); shell.add(f2);
+    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); shell.add(c2);
+    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); shell.add(l2); }
+    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); shell.add(r2); }
+  }
+  const bb = num(rm.base,0);
+  if(bb > 0 && source === 'rectangular'){
+    const bm=tmpMat(new THREE.MeshStandardMaterial({color:col('#e2dfd9'),roughness:.7}));
+    V.roomG.add(box(rm.w,bb,10,bm,rm.w/2,bb/2,5));
+    if(rm.left !== false) V.roomG.add(box(10,bb,rm.d,bm,5,bb/2,rm.d/2));
+    if(rm.right !== false) V.roomG.add(box(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2));
   }
   if(rm.plan) Store.getImage(rm.plan).then(u => {
     if(!u || S.cur !== p) return;
@@ -1554,6 +1569,12 @@ V.buildRoom = function(){
   V.key.position.set(-W * .35, H * 1.7, Math.max(D, 2.2) * 1.9); V.key.target.position.set(0, H * .4, 0);
   const sz = Math.max(W, H) * .75 + .6, kc = V.key.shadow.camera; kc.left = -sz; kc.right = sz; kc.top = sz; kc.bottom = -sz; kc.near = .5; kc.far = 24; kc.updateProjectionMatrix();
   V.applyMode();
+};
+/* Hide only perimeter walls between an outside camera and the interior. */
+V.cullWalls = function(){
+  if(!V.wallG || !S.cur) return; const rm = S.cur.room, cx = (V.cam.position.x - V.world.position.x) / MM, cz = V.cam.position.z / MM;
+  const near = cz > rm.d, far = cz < 0, left = cx < 0, right = cx > rm.w;
+  V.wallG.children.forEach(o => { const side = o.userData.side; o.visible = !(side && ((side.near && near) || (side.far && far) || (side.left && left) || (side.right && right))); });
 };
 V.rebuild = function(project){
   if(!V.ok || !S.cur) return; const p = project || S.cur;
@@ -1627,11 +1648,11 @@ V.snap = function(w, hh, o){
     if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
     if(o.cam){ if(typeof o.cam === 'string') V.setCam(o.cam); else if(!V.putCam(o.cam)) throw new Error('저장 카메라 정보를 확인하세요.'); }
     V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
-    V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
+    V.cullWalls(); V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
   } finally {
     if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
     V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
-    keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.need = true;
+    keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.cullWalls(); V.need = true;
   }
 };
 
@@ -1910,13 +1931,144 @@ function wireSite(){
   $('#btnAddUser').addEventListener('click', openAddUser);
 }
 
+/* ───────── 벽체 JSON: 외부에서 작성한 좌표를 검토하고 반영한다 ─────────
+   파일은 도면 작성자 또는 외부 도구가 만든 보조 자료다. 파일 등록만으로 CAD를 자동 해석하거나 실측을 검증하지 않는다.
+   좌표는 mm이고 위에서 본 그림 기준이다: X 오른쪽, Y 위쪽. room 은 제품을 놓는 방의 안쪽 사각형, front 는 정면 벽이다.
+   프로젝트에는 p.walls = {name, h, room, front, walls: [{g, r}], opens: [{n, r, sill, head}], on} 으로 둔다(on = 실행으로 반영했는지). */
+const WALLG = ['구조벽', '경량벽·마감'];
+const WALL_NOT = '지원하는 벽체 JSON 형식이 아닙니다. 단위·공간·벽체 좌표 형식을 확인하세요.';
+function wallRect(r){ return Array.isArray(r) && r.length === 4 && r.every(v => typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e6) && r[2] > r[0] && r[3] > r[1]; }
+/* 정면 벽에 따라 가로·깊이가 바뀐다 */
+function wallDims(W){
+  const a = W.room[2] - W.room[0], b = W.room[3] - W.room[1], side = W.front === 'left' || W.front === 'right';
+  return {w: Math.round(side ? b : a), d: Math.round(side ? a : b), h: Math.round(W.h)};
+}
+function wallOver(W){
+  const d = wallDims(W), nm = {w: '가로', d: '깊이', h: '높이'};
+  for(const k of ['w', 'd', 'h']){ const R = ROOMDIM[k]; if(d[k] < R.lo || d[k] > R.hi) return '공간 ' + nm[k] + ' ' + fmt(d[k]) + 'mm가 넣을 수 있는 범위(' + fmt(R.lo) + '~' + fmt(R.hi) + 'mm)를 벗어납니다.'; }
+  return '';
+}
+function wallParse(text){
+  let j; try{ j = JSON.parse(text); }catch(e){ return {ok: false, why: WALL_NOT}; }
+  if(!j || typeof j !== 'object' || !Array.isArray(j.walls)) return {ok: false, why: WALL_NOT};
+  if(j.unit !== 'mm') return {ok: false, why: '단위가 mm인 벽체 파일만 넣을 수 있습니다.'};
+  if(!j.walls.length || j.walls.length > 300) return {ok: false, why: '벽은 1개에서 300개까지 넣을 수 있습니다.'};
+  if(typeof j.wall_height !== 'number' || !isFinite(j.wall_height)) return {ok: false, why: '벽체 파일에 벽 높이(wall_height)가 없습니다.'};
+  if(!wallRect(j.room)) return {ok: false, why: '벽체 파일에 방의 안쪽 사각형(room)이 없습니다.'};
+  const walls = [], opens = [], list = Array.isArray(j.openings) ? j.openings : [];
+  for(let i = 0; i < j.walls.length; i++){
+    const w = j.walls[i]; if(!w || !wallRect(w.rect)) return {ok: false, why: (i + 1) + '번째 벽의 좌표가 숫자가 아니거나 뒤집혀 있습니다.'};
+    walls.push({g: w.group === WALLG[0] ? 0 : 1, r: w.rect.map(Math.round)});
+  }
+  if(list.length > 100) return {ok: false, why: '문·창 자리는 100곳까지 넣을 수 있습니다.'};
+  for(let i = 0; i < list.length; i++){
+    const o = list[i]; if(!o || !wallRect(o.rect)) return {ok: false, why: (i + 1) + '번째 문·창 자리의 좌표가 숫자가 아니거나 뒤집혀 있습니다.'};
+    if(!Number.isFinite(o.sill)||!Number.isFinite(o.head)||o.sill<0||o.head<=o.sill||o.head>j.wall_height) return {ok:false,why:(i+1)+'번째 문·창의 하단(sill)과 상단(head)을 실제 mm 값으로 입력하세요.'};
+    opens.push({n: String(o.name || '').slice(0, 40), r: o.rect.map(Math.round), sill: Math.round(o.sill), head: Math.round(o.head)});
+  }
+  const W = {name: String(j.name || '벽체').slice(0, 60), h: Math.round(j.wall_height), room: j.room.map(Math.round), front: ['top', 'bottom', 'left', 'right'].indexOf(j.front) >= 0 ? j.front : 'top', walls, opens};
+  const over = wallOver(W); if(over) return {ok: false, why: over};
+  if(!wallValid(W))return {ok:false,why:'정수 mm로 변환한 벽체 좌표·개구부를 확인하세요.'};
+  wallBoxes(W);if(wallBoxes.lastError)return {ok:false,why:wallBoxes.lastError};
+  return {ok: true, data: W};
+}
+function wallCandidate(p){ return p && (p.wallDraft || p.walls) || null; }
+function wallValid(W){
+  if(!W||!wallRect(W.room)||!Number.isFinite(W.h)||W.h<=0||!Array.isArray(W.walls)||!W.walls.length||W.walls.length>300||!Array.isArray(W.opens)||W.opens.length>100||!['top','bottom','left','right'].includes(W.front))return false;
+  if(W.walls.some(w=>!w||!wallRect(w.r)||![0,1].includes(w.g)))return false;
+  if(W.opens.some(o=>!o||!wallRect(o.r)||!Number.isFinite(o.sill)||!Number.isFinite(o.head)||o.sill<0||o.head<=o.sill||o.head>W.h))return false;
+  return !wallOver(W);
+}
+/* 검토 후보 치수. 유효하지 않은 기존 데이터는 보존하되 실행하지 않는다. */
+function wallWant(p){ const W=wallCandidate(p);return W&&wallValid(W)?wallDims(W):null; }
+/* 파일 좌표(X, Y) → 방 좌표(x: 정면 벽을 따라 0..가로, z: 정면 벽 0에서 앞쪽으로 0..깊이) */
+function wallTo(W){
+  const r = W.room;
+  return {top: (X, Y) => [X - r[0], r[3] - Y], bottom: (X, Y) => [r[2] - X, Y - r[1]], left: (X, Y) => [Y - r[1], X - r[0]], right: (X, Y) => [r[3] - Y, r[2] - X]}[W.front] || ((X, Y) => [X - r[0], r[3] - Y]);
+}
+function wallSpan(W, r){ const f = wallTo(W), a = f(r[0], r[1]), b = f(r[2], r[3]); return {x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), z0: Math.min(a[1], b[1]), z1: Math.max(a[1], b[1])}; }
+/* 3D와 평면 그림에 쓰는 상자들. g: 0 구조벽, 1 경량벽·마감, 2 문·창 위 벽. far/near/left/right = 방의 어느 쪽 밖에 있는지 */
+function wallBoxes(W){
+  wallBoxes.lastError='';if(!wallValid(W))return [];
+  const d=wallDims(W),out=[],open=W.opens.map(o=>Object.assign(wallSpan(W,o.r),{y0:o.sill,y1:o.head}));
+  const subtract=(b,o)=>{
+    const x0=Math.max(b.x0,o.x0),x1=Math.min(b.x1,o.x1),z0=Math.max(b.z0,o.z0),z1=Math.min(b.z1,o.z1),y0=Math.max(b.y0,o.y0),y1=Math.min(b.y1,o.y1);
+    if(x0>=x1||z0>=z1||y0>=y1)return [b];
+    const pieces=[],add=(a,c,e,f,g,h)=>{if(c>a&&f>e&&h>g)pieces.push({x0:a,x1:c,z0:e,z1:f,y0:g,y1:h,g:b.g});};
+    add(b.x0,x0,b.z0,b.z1,b.y0,b.y1);add(x1,b.x1,b.z0,b.z1,b.y0,b.y1);
+    add(x0,x1,b.z0,z0,b.y0,b.y1);add(x0,x1,z1,b.z1,b.y0,b.y1);
+    add(x0,x1,z0,z1,b.y0,y0);add(x0,x1,z0,z1,y1,b.y1);
+    return pieces;
+  };
+  for(const w of W.walls){
+    let pieces=[Object.assign(wallSpan(W,w.r),{g:w.g,y0:0,y1:W.h})];
+    for(const o of open){pieces=pieces.flatMap(b=>subtract(b,o));if(pieces.length+out.length>4000){wallBoxes.lastError='문·창을 나눈 벽체가 4,000조각을 넘습니다. 파일을 단순화하세요.';return [];}}
+    if(pieces.length+out.length>4000){wallBoxes.lastError='벽체가 4,000조각을 넘습니다. 파일을 단순화하세요.';return [];}
+    pieces.forEach(b=>out.push(Object.assign(b,{far:b.z1<=1,near:b.z0>=d.d-1,left:b.x1<=1,right:b.x0>=d.w-1})));
+  }return out;
+}
+
+/* 위에서 본 벽체 그림(정면 벽이 위) */
+function wallSvg(W){
+  const d = wallDims(W), bs = wallBoxes(W).filter(b => b.g < 2), os = W.opens.map(o => wallSpan(W, o.r));
+  const all = bs.concat(os, [{x0: 0, x1: d.w, z0: 0, z1: d.d}]), m = 200;
+  const x0 = Math.min.apply(null, all.map(b => b.x0)) - m, x1 = Math.max.apply(null, all.map(b => b.x1)) + m, z0 = Math.min.apply(null, all.map(b => b.z0)) - m, z1 = Math.max.apply(null, all.map(b => b.z1)) + m;
+  const root = svg('svg', {viewBox: [x0, z0, x1 - x0, z1 - z0].join(' '), role: 'img', 'aria-label': '위에서 본 벽체. 굵은 주황 선이 정면 벽입니다.', preserveAspectRatio: 'xMidYMid meet'});
+  root.append(svg('rect', {x: x0, y: z0, width: x1 - x0, height: z1 - z0, fill: '#fff'}));
+  root.append(svg('rect', {x: 0, y: 0, width: d.w, height: d.d, fill: '#e9a23b', 'fill-opacity': .12}));
+  bs.slice().sort((a, b) => b.g - a.g).forEach(b => root.append(svg('rect', {x: b.x0, y: b.z0, width: b.x1 - b.x0, height: b.z1 - b.z0, fill: b.g ? '#b9b4aa' : '#55585c'})));
+  os.forEach(o => root.append(svg('rect', {x: o.x0, y: o.z0, width: o.x1 - o.x0, height: o.z1 - o.z0, fill: '#2f9e5a', 'fill-opacity': .55})));
+  root.append(svg('line', {x1: 0, y1: 0, x2: d.w, y2: 0, stroke: '#e9a23b', 'stroke-width': 7, 'vector-effect': 'non-scaling-stroke'}));
+  return root;
+}
+function wallShow(){ renderDraw(); if(V.ok && S.cur){ V.buildRoom(); V.need = true; } if(inWork()){if(typeof redrawFlat==='function')redrawFlat();else if(S.stage==='elev')renderElev();} }
+async function wallAttach(file){
+  const p = S.cur; if(!p || !file) return;
+  if(file.size > 1048576){ toast('1MB를 넘는 파일은 벽체 파일이 아닙니다.'); return; }
+  let text = ''; try{ text = await file.text(); }catch(e){ toast(WALL_NOT); return; }
+  if(S.cur !== p) return;
+  const res = wallParse(text); if(!res.ok){ toast(res.why); return; }
+  p.wallDraft = Object.assign(res.data, {on: false,sourceName:String(file.name||'벽체 JSON').slice(0,120),importedAt:Date.now()}); dwgMarkEdited(); DRAW.todo = true; wallShow();
+  toast('벽체 후보를 등록했습니다. 실행에서 검토 후 반영하면 현재 벽체를 교체합니다.');
+}
+function wallFront(k){
+  const p = S.cur, W = wallCandidate(p); if(!W || W.front === k) return;
+  const next = Object.assign({}, W, {front: k}), over = wallOver(next); if(over){ toast(over); return; }
+  p.wallDraft=Object.assign(clone(W),{front:k,on:false}); dwgMarkEdited(); DRAW.todo = true; wallShow();
+}
+function wallRemove(){
+  const p=S.cur;if(!p||(!p.walls&&!p.wallDraft))return;
+  openDlg('JSON 벽체 제거',h('p',{text:'적용한 JSON 벽체와 새 후보를 제거합니다. 공간 치수와 직접 등록한 벽은 유지합니다.'}),[
+    h('button',{type:'button',class:'btn quiet',text:'취소',onclick:closeDlg}),
+    h('button',{type:'button',class:'btn danger',text:'JSON 벽체 제거',onclick:()=>{if(S.cur!==p)return;delete p.walls;delete p.wallDraft;dwgMarkEdited();closeDlg();wallShow();toast('JSON 벽체를 제거했습니다. 공간 치수는 유지합니다.');}})
+  ]);
+}
+
+function renderWall(body){
+  const p = S.cur, W = wallCandidate(p);
+  $('#dwgUp').textContent = W ? '벽체 파일 바꾸기' : '벽체 파일 넣기';
+  if(!W){ body.append(h('p', {class: 'dempty', text: '벽체 JSON 파일을 등록하세요. 좌표와 공간 치수를 미리보기에서 확인한 뒤 실행에서 검토·반영할 수 있습니다. 도면 첨부와 CAD 자동 해석은 별개입니다.'})); return; }
+  if(!wallValid(W)){body.append(h('p',{class:'dempty',text:'저장된 JSON 벽체에 유효하지 않은 좌표·높이·개구부가 있습니다. 원자료를 유지한 상태이며 3D에는 반영하지 않습니다.'}),h('button',{type:'button',class:'btn sm quiet',text:'JSON 벽체 제거',onclick:wallRemove}));return;}
+  const d = wallDims(W), view = h('div', {class: 'dview wview'}); view.append(wallSvg(W));
+  const side = h('div', {class: 'dside'},
+    h('div', {class: 'file'}, h('b', {text: W.name, title: W.name})),
+    h('div', null, h('h3', {text: '읽은 벽체'}), h('p', {class: 'wsum', text: '벽 ' + W.walls.length + '조각 · 문·통로 ' + W.opens.length + '곳 · 공간 ' + fmt(d.w) + ' × ' + fmt(d.d) + ' × ' + fmt(d.h)}),
+      h('p', {class: 'note', text: (!p.wallDraft&&W.on) ? '검토한 벽체가 3D에 반영되어 있습니다.' : '검토 대기 후보입니다. 실행에서 확인한 뒤 반영하세요.'})),
+    h('div', null, h('h3', {text: '정면 벽 (제품을 놓는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '정면 벽'}, DWALL.map(w => chip(w[1], W.front === w[0], () => wallFront(w[0]))))),
+    h('p', {class: 'note', text: '짙은 회색은 구조벽, 옅은 회색은 경량벽·마감, 초록은 문·통로 자리, 굵은 주황 선은 정면 벽입니다.'}),
+    h('div', {class: 'file'}, h('button', {type: 'button', class: 'btn sm quiet', text: '벽체 빼기', onclick: wallRemove})));
+  body.append(h('div', {class: 'dgrid'}, view, side));
+}
+
 /* ───────── 도면: 첨부 → 범위·축척 검토 → 명시적 적용 ─────────
    PDF·이미지의 선/치수 읽기는 보조 후보일 뿐 CAD 자동 해석이 아니다.
    인식·OCR·영역 변경은 공간/부품을 바꾸지 않는다. 사용자가 검토하고 적용해야 반영된다.
    프로젝트에는 줄인 이미지와 검토 이력을 저장한다. 원본 CAD는 해석하지 않는다. */
 const DKIND = {plan: {name: '평면도', what: '평면', a: '가로', b: '깊이', kb: 'd'}, elev: {name: '입면도', what: '입면', a: '가로', b: '높이', kb: 'h'}};
 const DWALL = [['top', '위'], ['bottom', '아래'], ['left', '왼쪽'], ['right', '오른쪽']];
-const DRAW = {tab: 'plan', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0}, pend: new Set(), trash: [], ocr: 0, ui: null};
+const DSLOT = ['elev', 'elev2', 'elev3', 'elev4'];
+function dk(key){ return DKIND[key === 'plan' ? 'plan' : 'elev']; }
+const DRAW = {tab: 'plan', es: 'elev', own: null, mem: {}, busy: {}, job: {plan: 0, elev: 0, elev2: 0, elev3: 0, elev4: 0}, pend: new Set(), trash: [], ocr: 0, ui: null, todo: false};
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 function dwgMarkEdited(){ S.dirty = true; if(typeof noteEdit === 'function') noteEdit(); if(typeof updateSaveStatus === 'function') updateSaveStatus(); }
 const DPEN = 7;   /* 이 굵기(px) 이하는 펜으로 그은 선, 그보다 굵으면 채워 그린 벽으로 본다 */
@@ -1926,7 +2078,7 @@ function dwgData(kind, make){
   if(!p.draw[kind] && make) p.draw[kind] = {wall: 'top', under: true};
   return p.draw[kind] || null;
 }
-function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.job.plan++; DRAW.job.elev++; }
+function dwgForget(){ Object.keys(DRAW.mem).forEach(k => { const m = DRAW.mem[k]; if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} } }); DRAW.mem = {}; DRAW.busy = {}; DRAW.ui = null; DRAW.todo = false; DRAW.es = 'elev'; Object.keys(DRAW.job).forEach(k => DRAW.job[k]++); }
 
 /* ── 1. 그림에서 긴 가로선·세로선 찾기 ── */
 /* 한 줄씩 훑어 이어진 점(3점까지 끊겨도 잇는다)을 찾고, 위아래로 겹치는 것끼리 묶어 '굵기가 있는 선'으로 만든다 */
@@ -2143,6 +2295,66 @@ function dwgNice(mm, kind, i){
   return best || Math.round(mm / 10) * 10;
 }
 function dwgDims(kind){ const D = dwgData(kind), n = dwgSides(kind); return n && D.mmw ? [dwgNice(n[0] * D.mmw, kind, 0), dwgNice(n[1] * D.mmw, kind, 1)] : null; }
+function dwgCheck(kind){
+  const K = dk(kind), D = dwgData(kind), dm = dwgDims(kind); if(!D) return;
+  const ra = ROOMDIM.w, rb = ROOMDIM[K.kb];
+  D.over = !dm ? '' : (dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : ''));
+}
+function eFront(p){ const d = p && p.draw; if(!d) return 'elev'; if(d.front && d[d.front] && d[d.front].rect) return d.front; return DSLOT.find(k => d[k] && d[k].rect) || 'elev'; }
+function dwgCur(){ return DRAW.tab === 'elev' ? DRAW.es : DRAW.tab; }
+function dwgWant(){
+  const p = S.cur, o = {any: false, over: '', src: []}; if(!p) return o;
+  const ek = eFront(p), pl = dwgData('plan'), el = dwgData(ek);
+  const dp = pl && pl.rect ? dwgDims('plan') : null, de = el && el.rect ? dwgDims(ek) : null;
+  const wd = typeof wallWant === 'function' ? wallWant(p) : null;
+  if(wd){ o.w = wd.w; o.d = wd.d; o.h = wd.h; o.src.push('wall'); }
+  if(pl && pl.rect){ o.src.push('plan'); if(dp && !wd){ o.w = dp[0]; o.d = dp[1]; } }
+  if(el && el.rect){ o.src.push('elev'); if(de && !wd){ if(o.w == null) o.w = de[0]; o.h = de[1]; } }
+  o.any = o.src.length > 0;
+  ['w', 'd', 'h'].some(k => { if(o[k] != null && (o[k] < ROOMDIM[k].lo || o[k] > ROOMDIM[k].hi)){ o.over = k; return true; } return false; });
+  return o;
+}
+function dwgRunBtn(){
+  const b = $('#dwgRun'); if(!b) return; const o = dwgWant();
+  b.disabled = !o.any; b.classList.toggle('todo', o.any && !!DRAW.todo);
+  b.title = !o.any ? '도면이나 벽체를 먼저 넣어 주세요.' : (DRAW.todo ? '넣은 도면과 벽체를 공간과 3D Render에 반영합니다.' : '반영했습니다.');
+}
+/* 전체 실행도 바로 반영하지 않고 우선순위와 변경 범위를 검토한다. */
+function dwgRunSignature(p){ return JSON.stringify([p.room,p.draw,p.walls,p.wallDraft]); }
+function dwgRunCommit(p, signature, replaceManual){
+  if(S.cur !== p || dwgRunSignature(p) !== signature){ toast('도면 또는 공간이 바뀌었습니다. 다시 검토하세요.'); return false; }
+  const candidate=typeof wallCandidate==='function'?wallCandidate(p):null;if(candidate&&!wallValid(candidate))return false;
+  const o = dwgWant(); if(!o.any || o.over) return false;
+  if(wallCandidate(p) && p.room.walls && p.room.walls.length && !replaceManual) return false;
+  const set = {}; ['w','d','h'].forEach(k=>{if(o[k]!=null)set[k]=o[k];});
+  if(!Object.keys(set).length){ toast('실제 기준 길이로 축척을 먼저 맞춰 주세요.'); return false; }
+  setRoom(set);
+  if(wallCandidate(p)){ if(replaceManual) p.room.walls=[];p.walls=Object.assign(clone(wallCandidate(p)),{on:true});delete p.wallDraft; }
+  if(o.src.includes('plan')){dwgCrop('plan');const D=dwgData('plan');D.appliedSignature=dwgSignature(D);D.appliedAt=Date.now();}
+  if(o.src.includes('elev')){const k=eFront(p);dwgCrop(k);const D=dwgData(k);D.appliedSignature=dwgSignature(D);D.appliedAt=Date.now();}
+  DRAW.todo=false;dwgMarkEdited();if(typeof changed==='function')changed({keepPal:true});
+  renderDraw();if(V.ok){V.buildRoom();V.need=true;V.setCam('home');}toast('검토한 도면·벽체를 반영했습니다.');return true;
+}
+function dwgRun(){
+  const p=S.cur,o=dwgWant();if(!p||!o.any)return false;
+  if(typeof wallCandidate==='function'&&wallCandidate(p)&&!wallValid(wallCandidate(p))){toast('JSON 벽체가 유효하지 않습니다. 수정한 파일로 다시 등록하세요.');return false;}
+  if(o.over){toast('공간 치수 범위를 벗어납니다. 후보 치수를 확인하세요.');return false;}
+  if(!['w','d','h'].some(k=>o[k]!=null)){toast('실제 기준 길이로 축척을 먼저 맞춰 주세요.');return false;}
+  const signature=dwgRunSignature(p), hasManual=!!(wallCandidate(p)&&p.room.walls&&p.room.walls.length),next=Object.assign({},p.room);
+  ['w','d','h'].forEach(k=>{if(o[k]!=null)next[k]=o[k];});
+  const accepted=h('input',{type:'checkbox'}), replace=h('input',{type:'checkbox'}), apply=h('button',{type:'button',class:'btn primary',text:'검토한 도면·벽체 반영',disabled:true,onclick:()=>{closeDlg();dwgRunCommit(p,signature,replace.checked);}});
+  const ready=()=>{apply.disabled=!accepted.checked||(hasManual&&!replace.checked);};accepted.addEventListener('change',ready);replace.addEventListener('change',ready);
+  const outside=p.parts.filter(x=>x.type==='post'?x.x+POST.w/2>next.w||x.h>next.h:x.x<0||x.x+x.w>next.w||num(x.y)+(x.type==='drawer'?num(x.h):0)>next.h);
+  const body=h('div',{class:'dside'},h('p',{text:'현재 '+[p.room.w,p.room.d,p.room.h].map(fmt).join(' × ')+' mm'}),h('b',{text:'변경 '+[next.w,next.d,next.h].map(fmt).join(' × ')+' mm'}),
+    h('p',{text:'적용 우선순위: 벽체 JSON → 평면도(폭·깊이) → 정면 입면도(높이).'}),
+    h('p',{text:'선택된 자료: '+o.src.map(k=>({wall:'벽체 JSON',plan:'평면도',elev:'정면 입면도'}[k])).join(', ')}),
+    wallCandidate(p)?h('p',{class:'note',text:'JSON에 기록된 좌표·높이·개구부를 사용합니다. 자동 CAD 해석이나 실측 검증이 아니므로 원본 도면과 대조하세요.'}):null,
+    outside.length?h('p',{class:'note warn',text:'변경 후 공간을 벗어나는 부품 '+outside.length+'개가 있습니다. 부품 치수를 자동 축소하지 않습니다.'}):null,
+    hasManual?h('label',{class:'check'},replace,'직접 등록한 벽 '+p.room.walls.length+'개를 비우고 JSON 벽체로 교체합니다.'):null,
+    h('label',{class:'check'},accepted,'자료의 치수·축척·벽체 위치를 확인했습니다.'));
+  openDlg('도면·벽체 전체 반영 전 검토',body,[h('button',{type:'button',class:'btn quiet',text:'취소',onclick:closeDlg}),apply]);return true;
+}
+
 /* 후보 변경과 확정 반영을 분리한다. */
 function dwgSignature(D){ return JSON.stringify([D.rect, D.mmw, D.wall, D.how, D.calibration]); }
 function dwgPending(kind){ const D = dwgData(kind); return !!D && D.appliedSignature !== dwgSignature(D); }
@@ -2153,7 +2365,8 @@ function dwgCalibration(points, length, width){
   return pixels >= 8 ? {pixels, mmw: length / pixels * width} : null;
 }
 function dwgProposal(kind){
-  const p = S.cur, K = DKIND[kind], D = dwgData(kind), dm = dwgDims(kind);
+  const p = S.cur, K = dk(kind), D = dwgData(kind), dm = dwgDims(kind);
+  if(kind !== 'plan' && eFront(p) !== kind) return {valid:false,reason:'공간 높이에 반영하려면 이 입면도를 정면으로 선택하세요.'};
   if(!p || !D || !dm) return {valid: false, reason: '먼저 범위와 기준 길이를 확인하세요.'};
   const ra = ROOMDIM.w, rb = ROOMDIM[K.kb];
   D.over = dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : '');
@@ -2165,7 +2378,7 @@ function dwgProposal(kind){
 function dwgApply(kind){
   const p = S.cur, D = dwgData(kind), q = dwgProposal(kind); if(!q.valid) return false;
   const before = clone(p.room), signature = q.signature;
-  setRoom({w: q.room.w, [DKIND[kind].kb]: q.room[DKIND[kind].kb]});
+  setRoom({w: q.room.w, [dk(kind).kb]: q.room[dk(kind).kb]});
   D.appliedSignature = signature; D.appliedAt = Date.now();
   D.applied = {w: p.room.w, d: p.room.d, h: p.room.h, how: D.how, baseline: D.calibration || null};
   dwgCrop(kind); dwgMarkEdited();
@@ -2174,7 +2387,8 @@ function dwgApply(kind){
   if(V.ok) V.setCam('home'); renderDraw(); return true;
 }
 function dwgReview(kind){
-  const p = S.cur, D = dwgData(kind), K = DKIND[kind], q = dwgProposal(kind);
+  if(typeof wallCandidate==='function'&&wallCandidate(S.cur))return dwgRun();
+  const p = S.cur, D = dwgData(kind), K = dk(kind), q = dwgProposal(kind);
   if(!q.valid){ toast(q.reason); dwgPaint(); return; }
   const source = D.how === 'user' ? '직접 입력한 기준 길이' : D.how === 'ocr' ? 'OCR 보조 인식 (실측 확인 필요)' : D.how === 'paper' ? '도면 표기 축척 1/' + D.declared : 'PDF 치수 글자 보조 인식';
   const body = h('div', {class: 'dside'}, h('p', {text: (D.name || K.name) + ' · ' + (D.page || 1) + '쪽'}),
@@ -2222,12 +2436,18 @@ function dwgCrop(kind){
   dwgMarkEdited();
 }
 function dwgFaceUrl(p){
-  const D = p.draw && p.draw.elev, id = p.room && p.room.face; if(!D || !id || D.under === false) return '';
+  const D = p.draw && p.draw[eFront(p)], id = p.room && p.room.face; if(!D || !id || D.under === false) return '';
   if(IMG.has(id)) return safeImg(IMG.get(id));
   if(DRAW.faceWait !== id){ DRAW.faceWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
   return '';
 }
-function dwgImages(p){ return [p.room && p.room.face].concat(['plan', 'elev'].map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean); }
+function dwgPlanUrl(p){
+  const D = p.draw && p.draw.plan, id = p.room && p.room.plan; if(!D || !id || D.under === false) return '';
+  if(IMG.has(id)) return safeImg(IMG.get(id));
+  if(DRAW.planWait !== id){ DRAW.planWait = id; Store.getImage(id).then(u => { if(u && S.cur === p && S.stage === 'elev' && inWork()) renderElev(); }); }
+  return '';
+}
+function dwgImages(p){ return [p.room && p.room.face].concat(['plan'].concat(DSLOT).map(k => p.draw && p.draw[k] && p.draw[k].img)).filter(Boolean); }
 async function dwgFlush(p,owner){
   const ids = dwgImages(p).concat(p.room && p.room.plan ? [p.room.plan] : []);
   for(const id of ids){ if(owner && Store.ownerKey()!==owner)throw {code:'session-changed'};if(DRAW.pend.has(id) && IMG.has(id)){ await Store.keepImage(id, IMG.get(id)); DRAW.pend.delete(id); } }
@@ -2235,9 +2455,9 @@ async function dwgFlush(p,owner){
 function dwgSaved(p){ DRAW.trash.splice(0); /* 이전 저장본의 이미지 참조를 보존한다. 참조 기반 정리는 별도 관리 작업에서만 한다. */ }
 
 /* ── 6. 올리기 ── */
-function dwgBusy(kind, text){ DRAW.busy[kind] = text || ''; const u = DRAW.ui; if(u && u.kind === kind) dwgNote(); else if(DRAW.tab === kind && S.cur && inWork()) renderDraw(); }
+function dwgBusy(kind, text){ DRAW.busy[kind] = text || ''; const u = DRAW.ui; if(u && u.kind === kind) dwgNote(); else if(dwgCur() === kind && S.cur && inWork()) renderDraw(); }
 async function dwgAttach(file){
-  const kind = DRAW.tab, p = S.cur; if(!p || !file) return;
+  const kind = dwgCur(), p = S.cur; if(!p || !file) return;
   const pdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name), pic = /^image\/(png|jpeg|webp)$/.test(file.type);
   if(!pdf && !pic){ toast('PDF나 이미지(JPG, PNG) 도면을 올려 주세요.'); return; }
   if(file.size > 60 * 1048576){ toast('60MB를 넘는 파일은 올릴 수 없습니다.'); return; }
@@ -2306,7 +2526,7 @@ function dwgZoom(kind){
   m.roi = {x, y, w: Math.min(W, r[2] * W + mx) - x, h: Math.min(H, r[3] * H + my) - y};
 }
 /* 후보만 갱신한다. 공간 치수와 밑그림은 검토 버튼으로 확정할 때 바뀐다. */
-function dwgSettle(kind){ const D = dwgData(kind); if(D) D.over = dwgProposal(kind).valid ? '' : D.over; dwgPaint(); }
+function dwgSettle(kind){ DRAW.todo = true; dwgRunBtn(); const D = dwgData(kind); if(D) D.over = dwgProposal(kind).valid ? '' : D.over; dwgPaint(); }
 /* 저장된 프로젝트를 다시 열었을 때: 줄여 둔 도면 그림을 불러와 사각형을 다시 맞출 수 있게 한다 */
 async function dwgRestore(kind){
   const p = S.cur, D = dwgData(kind); if(!D || !D.img || DRAW.busy[kind]) return;
@@ -2325,14 +2545,21 @@ function dwgRemove(kind){
   if(m && m.doc){ try{ m.doc.destroy(); }catch(e){} }
   delete DRAW.mem[kind]; DRAW.job[kind]++; DRAW.busy[kind] = '';
   dwgKeep('', D.img);
-  if(kind === 'plan'){ p.room.plan = dwgKeep('', p.room.plan); if(V.ok){ V.buildRoom(); V.need = true; } } else p.room.face = dwgKeep('', p.room.face);
-  delete p.draw[kind]; dwgMarkEdited(); renderDraw(); if(S.stage === 'elev') renderElev();
-  toast(DKIND[kind].name + '를 뺐습니다. 공간 치수는 그대로 둡니다.');
+  const front = kind !== 'plan' && eFront(p) === kind;
+  if(kind === 'plan'){ p.room.plan = dwgKeep('', p.room.plan); if(V.ok){ V.buildRoom(); V.need = true; } } else if(front) p.room.face = dwgKeep('', p.room.face);
+  delete p.draw[kind];
+  if(kind !== 'plan'){   /* 정면 입면도를 빼면 남은 첫 장이 정면이 된다(밑그림은 실행할 때 다시 깐다) */
+    if(p.draw.front === kind) delete p.draw.front;
+    if(front && DSLOT.some(k => p.draw[k] && p.draw[k].rect)) DRAW.todo = true;
+    if(DRAW.es === kind) DRAW.es = eFront(p);
+  }
+  dwgMarkEdited(); renderDraw(); if(S.stage === 'elev') renderElev();
+  toast(dk(kind).name + '를 뺐습니다. 공간 치수는 그대로 둡니다.');
 }
 
 /* ── 7. 화면 ── */
 function dwgDimSpec(kind, i){
-  const K = DKIND[kind], R = i ? ROOMDIM[K.kb] : ROOMDIM.w;
+  const K = dk(kind), R = i ? ROOMDIM[K.kb] : ROOMDIM.w;
   return {lo: R.lo, hi: R.hi, label: K.name + ' ' + (i ? K.b : K.a), apply: v => {
     const D = dwgData(kind), n = dwgSides(kind); if(!D || !n || !(n[i] > 0)) return false;
     D.mmw = v / n[i]; D.how = 'user'; D.fix = i; D.n = 0; D.calibration = null; dwgMarkEdited(); dwgPaint();
@@ -2340,7 +2567,7 @@ function dwgDimSpec(kind, i){
 }
 function dwgNote(){
   const u = DRAW.ui; if(!u) return;
-  const D = dwgData(u.kind), K = DKIND[u.kind], m = DRAW.mem[u.kind], busy = DRAW.busy[u.kind]; if(!D) return;
+  const D = dwgData(u.kind), K = dk(u.kind), m = DRAW.mem[u.kind], busy = DRAW.busy[u.kind]; if(!D) return;
   const one = D.n === 1 ? ' 치수가 하나뿐이니 값을 확인해 주세요.' : '';
   u.note.textContent = busy ? busy
     : D.how === 'text' ? '검토 후보 · PDF 치수 글자 ' + D.n + '개로 계산했습니다.' + one
@@ -2384,11 +2611,19 @@ function dwgPaint(){
 }
 function renderDraw(){
   const p = S.cur, body = $('#dwgBody'); if(!p || !body) return;
-  if(DRAW.own !== p){ dwgForget(); DRAW.own = p; }
-  const kind = DRAW.tab, K = DKIND[kind], D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
-  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk; b.textContent = DKIND[k].name; if(p.draw && p.draw[k] && p.draw[k].rect) b.append(h('i', {title: '첨부됨'})); press(b, k === kind); });
+  if(DRAW.own !== p){ dwgForget(); DRAW.own = p; DRAW.es = eFront(p); }
+  $$('#dwgTabs button').forEach(b => { const k = b.dataset.dk, on = k === 'wall' ? !!(p.walls||p.wallDraft) : (k === 'elev' ? DSLOT : [k]).some(q => p.draw && p.draw[q] && p.draw[q].rect); b.textContent = k === 'wall' ? '벽체' : DKIND[k].name; if(on) b.append(h('i', {title: '첨부됨'})); press(b, k === DRAW.tab); });
+  $('#dwgFile').accept = DRAW.tab === 'wall' ? '.json,application/json' : 'application/pdf,image/png,image/jpeg,image/webp';
+  body.textContent = ''; DRAW.ui = null; dwgRunBtn();
+  if(DRAW.tab === 'wall'){ renderWall(body); return; }
+  const kind = dwgCur(), K = dk(kind), D = dwgData(kind), m = DRAW.mem[kind], busy = DRAW.busy[kind];
   $('#dwgUp').textContent = K.name + (D && D.rect ? ' 바꾸기' : ' 첨부');
-  body.textContent = ''; DRAW.ui = null;
+  if(kind !== 'plan'){
+    const has = k => !!(p.draw && p.draw[k] && p.draw[k].rect), used = DSLOT.filter(k => has(k) || DRAW.busy[k] || k === kind), fr = eFront(p), any = DSLOT.some(has), free = DSLOT.find(k => used.indexOf(k) < 0);
+    const bar = h('div', {class: 'eslots chips', role: 'group', 'aria-label': '입면도 목록'}, used.map(k => chip('입면도 ' + (DSLOT.indexOf(k) + 1) + (any && k === fr ? ' · 정면' : ''), k === kind, () => { DRAW.es = k; renderDraw(); })));
+    if(free && has(kind)) bar.append(h('button', {type: 'button', class: 'btn sm quiet', text: '입면도 추가', onclick: () => { DRAW.es = free; renderDraw(); $('#dwgFile').click(); }}));
+    body.append(bar);
+  }
   if(!D || !D.rect){
     body.append(h('p', {class: 'dempty', text: busy || (kind === 'plan' ? '1. 평면도 PDF·이미지를 첨부하세요. 2. 범위를 지정하고 두 점의 실제 길이를 입력하세요. 3. 치수를 검토한 뒤 공간에 반영하세요.' : '1. 입면도 PDF·이미지를 첨부하세요. 2. 범위를 지정하고 기준 길이를 입력하세요. 3. 검토 후 공간 높이에 반영하세요.')}));
     body.append(h('button', {type: 'button', class: 'btn sm quiet', text: '벽·문·창 직접 등록', onclick: dwgWallEditor})); return;
@@ -2421,6 +2656,8 @@ function renderDraw(){
     h('div', null, h('h3', {text: '1. 범위와 치수 후보 확인'}), h('div', {class: 'big'}, h('span', {text: K.a}), ia, h('span', {text: '×'}), h('span', {text: K.b}), ib, h('span', {text: 'mm'})), note, warn),
     kind === 'plan' ? h('div', null, h('h3', {text: '설치 벽 (2D 화면에서 정면으로 보는 벽)'}), h('div', {class: 'chips', role: 'group', 'aria-label': '설치 벽'}, DWALL.map(w => chip(w[1], (D.wall || 'top') === w[0], () => { D.wall = w[0]; dwgMarkEdited(); dwgSettle(kind, true); renderDraw(); }))))
       : h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: D.under !== false, onchange: e => { D.under = e.target.checked; dwgMarkEdited(); if(S.stage === 'elev') renderElev(); }}), '2D 화면에 밑그림으로 깔기'),
+    kind !== 'plan' && kind !== eFront(p) ? h('button', {type:'button',class:'btn sm quiet',text:'정면으로 쓰기',onclick:()=>{p.draw.front=kind;DRAW.todo=true;dwgMarkEdited();renderDraw();}}) : null,
+    kind === 'plan' ? h('label',{class:'check'},h('input',{type:'checkbox',checked:D.under!==false,onchange:e=>{D.under=e.target.checked;dwgMarkEdited();if(S.stage==='elev')renderElev();}}),'평면 화면에 밑그림 표시') : null,
     calibration, h('div', null, h('h3', {text: '3. 검토 후 반영'}), status, apply),
     h('p', {class: 'note', text: '범위 변경은 후보만 바꿉니다. 방 안쪽을 누르거나 모서리를 끌어 맞춘 뒤 검토 버튼을 누르세요.'}),
     h('button', {type: 'button', class: 'btn sm quiet', text: '벽·문·창 직접 등록', onclick: dwgWallEditor}),
@@ -2521,13 +2758,14 @@ function dwgWallPreview(room, walls){
 }
 function dwgWallEditor(){
   const p = S.cur; if(!p) return;
-  const original = JSON.stringify(p.room), room = clone(p.room), walls = clone(room.walls || []);
+  const original = JSON.stringify(p.room), room = clone(p.room), walls = clone(room.walls || []), jsonActive=!!(p.walls&&p.walls.on), replaceJson=h('input',{type:'checkbox'});
   let selected = walls.length ? walls[0].id : null;
   const box = h('div', {class: 'dside'}), preview = h('div'), details = h('div'), error = h('p', {class: 'note warn', role: 'alert'});
   const save = h('button', {type: 'button', class: 'btn', text: '벽·개구부 반영', onclick: () => {
+    if(jsonActive&&!replaceJson.checked){error.textContent='JSON 벽체 대신 직접 등록한 벽을 사용한다는 항목을 확인하세요.';return;}
     const errors = dwgValidateWalls(room, walls); if(errors.length){ error.textContent = errors.join(' '); return; }
     if(S.cur !== p || JSON.stringify(p.room) !== original){ error.textContent = '공간 설정이 바뀌었습니다. 닫고 다시 열어 주세요.'; return; }
-    p.room.walls = clone(walls); closeDlg(); dwgMarkEdited();
+    p.room.walls = clone(walls); if(jsonActive)p.walls.on=false; closeDlg(); dwgMarkEdited();
     if(V.ok){ V.buildRoom(); V.need = true; }
     if(typeof changed === 'function') changed({keepPal: true});
     toast(walls.length ? '직접 입력한 벽·개구부를 반영했습니다.' : '기본 사각 공간 벽으로 돌아갔습니다.');
@@ -2558,15 +2796,17 @@ function dwgWallEditor(){
   };
   box.append(h('p', {text: '공간 ' + [room.w, room.d, room.h].map(fmt).join(' × ') + ' mm · 중심선 좌표 기준'}),
     h('p', {class: 'note', text: '도면을 참고해 벽 중심선의 시작·끝 좌표와 실제 두께를 입력하세요. 모든 외곽 벽을 직접 등록하면 기존 사각 벽 대신 사용합니다. 파란 구간은 창, 비어 있는 구간은 출입문입니다.'}), preview,
+    jsonActive?h('label',{class:'check'},replaceJson,'현재 JSON 벽체를 비활성화하고 직접 등록한 벽을 사용합니다.'):null,
     h('button', {type: 'button', class: 'btn sm quiet', text: '벽 추가', onclick: () => { if(walls.length >= 100) return; const w = {id: rid('wall'), x1: null, z1: null, x2: null, z2: null, thickness: null, height: room.h, openings: []}; walls.push(w); selected = w.id; render(); }}), details, error);
   openDlg('벽·문·창 직접 등록', box, [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), save]); render();
 }
 function dwgInit(){
   $$('#dwgTabs button').forEach(b => b.addEventListener('click', () => { DRAW.tab = b.dataset.dk; renderDraw(); }));
-  $('#dwgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(f) dwgAttach(f); });
+  $('#dwgFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(f) (DRAW.tab === 'wall' ? wallAttach(f) : dwgAttach(f)); });
+  const run = $('#dwgRun'); if(run) run.addEventListener('click', dwgRun);
   const sec = $('#dwgSec');
   sec.addEventListener('dragover', e => { if(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) e.preventDefault(); });
-  sec.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f){ e.preventDefault(); dwgAttach(f); } });
+  sec.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f){ e.preventDefault(); (DRAW.tab === 'wall' ? wallAttach(f) : dwgAttach(f)); } });
 }
 
 /* Shared project workflow. Pure design data is the source for every view and issued quote. */
@@ -2597,11 +2837,7 @@ function svgPlan(p){
   root.append(svg('rect',{x:0,y:0,width:r.w,height:r.d,fill:'#fafafa',stroke:'#aaa','stroke-width':3,'stroke-dasharray':(r.walls||[]).length?'20 12':null}));
   const label=(x,y,text)=>svg('text',{x,y,'text-anchor':'middle','font-size':fs,fill:'#333'},text);
   root.append(label(r.w/2,-90,fmt(r.w)+' mm'),label(r.w/2,r.d+150,'깊이 '+fmt(r.d)+' mm · 천장 '+fmt(r.h)+' mm'));
-  (r.walls || []).forEach(w=>{
-    root.append(svg('line',{x1:w.x1,y1:w.z1,x2:w.x2,y2:w.z2,stroke:'#555','stroke-width':Math.max(1,num(w.thickness,1))}));
-    const length=Math.hypot(w.x2-w.x1,w.z2-w.z1);if(!length)return;
-    (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
-  });
+  drawPlanWalls(root,p);
   const shown=new Set();p.parts.slice().sort((a,b)=>num(b.y)-num(a.y)).forEach(q=>{
     const post=q.type==='post', d=post?POST.d:(q.type==='hanger'?26:num(q.d,30)), x=post?q.x-POST.w/2:q.x, z=POST.gap+(post?0:POST.d)+(q.type==='hanger'?num(q.z,280)-13:0), w=post?POST.w:q.w;
     const key=[q.type,x,z,w,d].join(':');if(shown.has(key)&&q.id!==S.sel)return;shown.add(key);
@@ -2611,7 +2847,16 @@ function svgPlan(p){
   });
   return root;
 }
-function renderPlan(){ const host=$('#elev'); host.textContent=''; host.append(svgPlan(S.cur)); }
+function drawPlanWalls(root,p){
+  const r=p.room;
+  if(p.walls&&p.walls.on){const bs=wallBoxes(p.walls).filter(b=>b.g<2);bs.forEach(b=>root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:b.g?'#b9b4aa':'#55585c'})));p.walls.opens.forEach(o=>{const b=wallSpan(p.walls,o.r);root.append(svg('rect',{x:b.x0,y:b.z0,width:b.x1-b.x0,height:b.z1-b.z0,fill:'#2f9e5a','fill-opacity':.5}));});return;}
+  (r.walls || []).forEach(w=>{
+    root.append(svg('line',{x1:w.x1,y1:w.z1,x2:w.x2,y2:w.z2,stroke:'#555','stroke-width':Math.max(1,num(w.thickness,1))}));
+    const length=Math.hypot(w.x2-w.x1,w.z2-w.z1);if(!length)return;
+    (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
+  });
+}
+function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){
   const r=p.room,root=svg('svg',{viewBox:[-100,-150,r.w+200,r.h+350].join(' '),role:'img','aria-label':'제안 입면도, 단위 mm'});
   root.append(svg('rect',{x:0,y:0,width:r.w,height:r.h,fill:'#fff',stroke:'#666','stroke-width':5}));
@@ -2695,7 +2940,7 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
-function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
+function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
 async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
@@ -2832,6 +3077,7 @@ function tidy(p){
   p.parts = p.parts || []; p.acc = p.acc || []; p.photos = p.photos || []; p.wall = p.wall || 'white';
   p.render = Object.assign({kelvin: 3000, bright: 100, edges: false, cams: []}, p.render || {});
   p.room = Object.assign({w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}, p.room || {});
+  if(p.walls&&typeof wallValid==='function'&&!wallValid(p.walls))p.walls.on=false;
   reconcileAssembly(p); return p;
 }
 function setCur(p){
@@ -2924,7 +3170,7 @@ function renderTop(){
 }
 function renderStage(){
   const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = st !== 'elev'; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
   const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
   if(elev) redrawFlat();
@@ -2937,7 +3183,7 @@ function applyStage(m){
   const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
   if(!V.ok) return;
   if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
-  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = 'front'; }
+  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
   if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
 }
 function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); }
@@ -3126,7 +3372,7 @@ function placeItem(it){
     s.led = true; s.ledCatalogId=it.id; S.sel = s.id; return {};
   }
   const res = autoPlace(p, it, S.bay == null ? 0 : S.bay); if(res.err) return res;
-  res.part.model=modelSnapshot(it);res.part.brand=it.brand||'';res.part.modelName=it.modelName||it.line||'';
+  res.part.model=modelSnapshot(it);res.part.brand=it.brand||'';res.part.modelName=it.modelName||it.line||'';res.part.catalogSource=it.source||'';
   p.parts.push(res.part); S.sel = res.part.id; const b = bayOfPart(p, res.part); if(b) S.bay = b.i; return {};
 }
 function addItem(it){
@@ -3163,7 +3409,7 @@ function renderForm(body){
       if(bad){toast(bad.message);return;}
       p.parts.forEach(x=>{const next=q.parts.find(n=>n.id===x.id);Object.keys(x).forEach(k=>{if(!(k in next))delete x[k];});Object.assign(x,next);});changed({keepPal:!redraw});return;
     }
-    part[k] = v;if(k==='code'){const it=S.catalog.find(x=>x.key===keyOf(part)&&x.code===v);part.catalogId=it?it.id:null;part.model=modelSnapshot(it);part.brand=it&&it.brand||'';part.modelName=it&&it.modelName||'';}changed({keepPal: !redraw});
+    part[k] = v;if(k==='code'){const it=S.catalog.find(x=>x.key===keyOf(part)&&x.code===v);part.catalogId=it?it.id:null;part.model=modelSnapshot(it);part.brand=it&&it.brand||'';part.modelName=it&&(it.modelName||it.line)||'';part.catalogSource=it&&it.source||'';}changed({keepPal: !redraw});
   };
   const nf = (k, label, unit, lo, hi, step) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'},
     h('input', {type: 'number', id: 'f_' + k, min: lo, max: hi, step: step || 10, inputmode: 'numeric', value: String(part[k]), oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)) set(k, clamp(v, lo, hi)); }, onchange: e => { e.target.value = part[k]; }}), unit ? h('i', {text: unit}) : null));
@@ -3387,6 +3633,47 @@ function placeDims(marks, root){
     el.style.left = Math.round(clamp(x - o.left, 2, o.width - w - 2)) + 'px'; el.style.top = Math.round(clamp(y - o.top, 2, o.height - hh - 2)) + 'px';
   });
   DIMIN.forEach((el, id) => { if(!keep.has(id)){ if(document.activeElement === el) el.blur(); el.remove(); DIMIN.delete(id); } });
+}
+
+/* 평면: 위에서 본 그림(정면 벽이 위, 방은 아래로 깊이만큼). 공간 가로·깊이와 칸 폭을 여기서도 고칠 수 있다. 부품 높이는 입면에서 고친다 */
+function renderInteractivePlan(){
+  const host = $('#elev'), p = S.cur, rm = p.room, W = rm.w, D = rm.d, zb = POST.gap + POST.d;
+  const WB = p.walls && p.walls.on ? wallBoxes(p.walls).filter(b => b.g < 2) : null;
+  let x0 = 0, x1 = W, z0 = 0, z1 = D;
+  if(WB) WB.forEach(b => { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1); });
+  const fs = Math.max(56, Math.round((x1 - x0) / 46));   /* 벽체가 있으면 그림이 넓어지므로 글자도 그만큼 키운다 */
+  const padT = 300, padB = 430; let padX = Math.max(340, W * .1); const hw = host.clientWidth - 16;
+  if(hw > 160) padX = Math.min(Math.max(padX, (36 * W + 192 * hw) / (hw - 72)), Math.max(padX, W));
+  const marks = [];
+  host.textContent = '';
+  const root = svg('svg', {viewBox: [x0 - padX, z0 - padT, x1 - x0 + padX * 2, z1 - z0 + padT + padB].join(' '), role: 'img', 'aria-label': '평면도(위에서 본 그림), 단위 mm', preserveAspectRatio: 'xMidYMid meet'});
+  const T = (x, y, s, o) => { o = o || {}; return svg('text', {x, y, 'font-size': o.size || fs, 'text-anchor': o.anchor || 'middle', fill: o.fill || '#000', 'font-weight': o.bold ? 800 : 400}, s); };
+  const ln = (xa, ya, xb, yb, st, sw) => svg('line', {x1: xa, y1: ya, x2: xb, y2: yb, stroke: st || '#000', 'stroke-width': sw || 2});
+  root.append(svg('rect', {x: 0, y: 0, width: W, height: D, fill: '#fff', stroke: WB ? 'none' : '#000', 'stroke-width': 5}));
+  const under = dwgPlanUrl(p);   /* 반영한 평면도를 방 크기에 맞춰 밑그림으로 깐다 */
+  if(under){ const im = svg('image', {x: 0, y: 0, width: W, height: D, preserveAspectRatio: 'none', opacity: .5, style: 'pointer-events:none'}); im.setAttribute('href', under); root.append(im); }
+  if(WB){
+    WB.slice().sort((a, b) => b.g - a.g).forEach(b => root.append(svg('rect', {class: 'pwall', x: b.x0, y: b.z0, width: b.x1 - b.x0, height: b.z1 - b.z0, fill: b.g ? '#b9b4aa' : '#55585c'})));
+    p.walls.opens.forEach(o => { const s = wallSpan(p.walls, o.r); root.append(svg('rect', {class: 'popen', x: s.x0, y: s.z0, width: s.x1 - s.x0, height: s.z1 - s.z0, fill: '#2f9e5a', 'fill-opacity': .5})); });
+  }
+  if(!WB)drawPlanWalls(root,p);
+  root.append(ln(0, 0, W, 0, '#e9a23b', 14));   /* 정면 벽 */
+  const bs = bays(p), ps = posts(p);
+  bs.forEach(b => {
+    const ds = p.parts.filter(x => x.type !== 'post' && midX(x) > b.x0 && midX(x) < b.x1).map(x => num(x.d, 0)), dep = ds.length ? Math.max.apply(null, ds) : 0;
+    const r = svg('rect', {class: 'pbay', x: b.x, y: zb, width: b.w, height: Math.max(dep, 40), fill: '#e9a23b', 'fill-opacity': (!S.sel && S.bay === b.i) ? .3 : .12, stroke: '#000', 'stroke-width': 2, style: 'cursor:pointer'});
+    r.addEventListener('click', () => select(null, b.i)); root.append(r);
+    if(dep) root.append(T(b.x + b.w / 2, zb + dep + fs, '깊이 ' + fmt(dep), {size: fs * .75, fill: '#6f6d69'}));
+  });
+  ps.forEach(q => root.append(svg('rect', {x: q.x - POST.w / 2, y: POST.gap, width: POST.w, height: POST.d, fill: '#000'})));
+  const dimH = (xa, xb, y, s, size) => { const t = T((xa + xb) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(xa, y, xb, y), ln(xa, y - 24, xa, y + 24), ln(xb, y - 24, xb, y + 24), t); return t; };
+  const dimV = (x, ya, yb, s) => { const t = T(x - 22, (ya + yb) / 2, s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + (ya + yb) / 2 + ')'); root.append(ln(x, ya, x, yb), ln(x - 24, ya, x + 24, ya), ln(x - 24, yb, x + 24, yb), t); return t; };
+  marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, z0 - 130, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'd', kind: 'v', el: dimV(x0 - 170, 0, D, fmt(D)), v: D}, roomDim('d')));
+  bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, z1 + 140, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+  root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
+  host.append(root);
+  placeDims(marks, root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
@@ -3724,7 +4011,7 @@ function wire(){
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
   dwgInit();
   dimWire($('#rmW'), () => roomDim('w')); dimWire($('#rmD'), () => roomDim('d')); dimWire($('#rmH'), () => roomDim('h'));
-  if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && S.stage === 'elev') renderElev(); }); }).observe($('#elev')); }
+  if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && (S.stage === 'elev'||S.stage==='plan')) redrawFlat(); }); }).observe($('#elev')); }
   $('#btnSave').addEventListener('click', saveCurrent);
   $('#btnCsv').addEventListener('click', saveCsv); $('#btnCopy').addEventListener('click', copyEst); $('#btnPng').addEventListener('click', savePng);
   $('#kelvin').addEventListener('input', e => { S.cur.render.kelvin = clamp(num(e.target.value,3000),3000,6500); $('#kVal').textContent = S.cur.render.kelvin + 'K'; noteEdit(); V.applyLight(); });

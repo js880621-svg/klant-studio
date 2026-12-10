@@ -4,15 +4,15 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../src/c_draw.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../src/c_draw.js'), 'utf8')+'\n'+fs.readFileSync(path.join(__dirname, '../src/c_wall.js'), 'utf8');
 function app(){
   const p = {room:{w:6000,d:4000,h:2700},parts:[],draw:{plan:{rect:[0,0,.5,.36],ar:1,mmw:10000,how:'user',wall:'top'}}};
   let roomWrites=0;
   const ctx={S:{cur:p,dirty:false},ROOMDIM:{w:{lo:600,hi:8000},d:{lo:600,hi:6000},h:{lo:1800,hi:3500}},POST:{w:40},
     clone:o=>JSON.parse(JSON.stringify(o)),num:(v,d=0)=>Number.isFinite(Number(v))?Number(v):d,fmt:String,clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),
-    setRoom:o=>{roomWrites++;Object.assign(p.room,o);return true;},V:{ok:false},toast(){},changed(){},console};
+    $:()=>null,inWork:()=>false,setRoom:o=>{roomWrites++;Object.assign(p.room,o);return true;},V:{ok:false},toast(){},changed(){},console};
   vm.createContext(ctx);
-  vm.runInContext(source+'\nrenderDraw=()=>{};dwgCrop=()=>{};globalThis.api={DRAW,dwgCalibration,dwgDims,dwgDimSpec,dwgSettle,dwgProposal,dwgApply,dwgPending,dwgValidateWalls,dwgWire};',ctx);
+  vm.runInContext(source+'\nrenderDraw=()=>{};dwgCrop=()=>{};globalThis.api={DRAW,dwgCalibration,dwgDims,dwgDimSpec,dwgSettle,dwgProposal,dwgApply,dwgPending,dwgValidateWalls,dwgWire,DSLOT,eFront,dwgCur,dwgWant,dwgRunSignature,dwgRunCommit,dwgImages,wallParse,wallValid,wallBoxes,wallCandidate,wallWant,wallAttach,wallFront};',ctx);
   return {a:ctx.api,p,roomWrites:()=>roomWrites};
 }
 function wall(){return {id:'wall-1',x1:0,z1:0,x2:5000,z2:0,thickness:100,height:2700,openings:[{id:'door-1',type:'door',offset:100,width:900,height:2100,sill:0}]};}
@@ -71,4 +71,45 @@ test('drawing pointercancel restores the exact candidate rectangle and never app
   handlers.pointerdown({button:0,clientX:100,clientY:300,pointerId:1});
   handlers.pointermove({clientX:150,clientY:300});assert.notEqual(JSON.stringify(p.draw.plan.rect),before);
   handlers.pointercancel({pointerId:1});assert.equal(JSON.stringify(p.draw.plan.rect),before);assert.equal(roomWrites(),0);
+});
+
+function wallFile(){return {unit:'mm',wall_height:2700,room:[0,0,5000,3600],front:'top',walls:[{group:'구조벽',rect:[0,0,5000,100]}],openings:[{name:'출입문',rect:[1000,-10,1900,110],sill:0,head:2100}]};}
+test('four elevation slots keep all images and selected front independently',()=>{
+  const {a,p}=app();assert.equal(a.DSLOT.length,4);
+  for(const [i,key]of Array.from(a.DSLOT.entries()))p.draw[key]={rect:[0,0,.5,.27],ar:1,mmw:10000,how:'user',img:'image-'+i};
+  p.draw.front='elev3';assert.equal(a.eFront(p),'elev3');a.DRAW.tab='elev';a.DRAW.es='elev4';assert.equal(a.dwgCur(),'elev4');
+  assert.equal(a.dwgImages(p).length,4);assert.equal(a.dwgProposal('elev4').valid,false);assert.equal(a.dwgProposal('elev3').valid,true);
+});
+test('JSON parsing validates measured opening heights and saved malformed walls stay invalid',()=>{
+  const {a}=app(), file=wallFile();let r=a.wallParse(JSON.stringify(file));assert.equal(r.ok,true);assert.equal(a.wallValid(r.data),true);
+  delete file.openings[0].head;r=a.wallParse(JSON.stringify(file));assert.equal(r.ok,false);
+  assert.equal(a.wallValid({on:true,walls:'broken'}),false);
+});
+test('JSON opening subtraction produces real holes without duplicate solid volume',()=>{
+  const {a}=app(),r=a.wallParse(JSON.stringify(wallFile())),boxes=a.wallBoxes(r.data);
+  const volume=boxes.reduce((sum,b)=>sum+(b.x1-b.x0)*(b.z1-b.z0)*(b.y1-b.y0),0);
+  assert.equal(volume,5000*100*2700-900*100*2100);
+  for(const b of boxes)assert.ok(!(b.x0<1900&&b.x1>1000&&b.z0<3610&&b.z1>3490&&b.y0<2100&&b.y1>0));
+});
+test('JSON candidate import leaves current applied wall geometry unchanged until reviewed commit',async()=>{
+  const {a,p}=app(),active=a.wallParse(JSON.stringify(wallFile())).data;active.on=true;p.walls=active;
+  a.DRAW.own=p;const before=JSON.stringify(p.walls),file=wallFile();file.wall_height=2600;
+  await a.wallAttach({name:'new-wall.json',size:100,text:async()=>JSON.stringify(file)});
+  assert.equal(JSON.stringify(p.walls),before);assert.equal(p.wallDraft.h,2600);assert.equal(p.wallDraft.on,false);assert.equal(p.room.h,2700);
+  const sig=a.dwgRunSignature(p);assert.equal(a.dwgRunCommit(p,sig,false),true);assert.equal(p.wallDraft,undefined);assert.equal(p.walls.on,true);assert.equal(p.walls.h,2600);assert.equal(p.room.h,2600);
+});
+test('reviewed JSON replacement requires explicit permission before clearing manual walls',()=>{
+  const {a,p}=app();p.room.walls=[wall()];p.wallDraft=a.wallParse(JSON.stringify(wallFile())).data;
+  const sig=a.dwgRunSignature(p);assert.equal(a.dwgRunCommit(p,sig,false),false);assert.equal(p.room.walls.length,1);
+  assert.equal(a.dwgRunCommit(p,sig,true),true);assert.equal(p.room.walls.length,0);assert.equal(p.walls.on,true);
+});
+test('changed review signature prevents JSON dimensions applying from a stale dialog',()=>{
+  const {a,p,roomWrites}=app();p.wallDraft=a.wallParse(JSON.stringify(wallFile())).data;
+  const sig=a.dwgRunSignature(p);p.wallDraft.front='right';assert.equal(a.dwgRunCommit(p,sig,false),false);assert.equal(roomWrites(),0);
+});
+test('JSON geometry expansion refuses more than 4000 generated pieces',()=>{
+  const {a}=app(),W={h:2700,room:[0,0,2000,2000],front:'top',walls:[],opens:[]};
+  for(let i=0;i<300;i++)W.walls.push({g:0,r:[0,0,2000,100]});
+  for(let i=0;i<100;i++)W.opens.push({n:'opening',r:[i*20+5,0,i*20+10,100],sill:0,head:2700});
+  assert.equal(a.wallBoxes(W).length,0);assert.match(a.wallBoxes.lastError,/4,000/);
 });

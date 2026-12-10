@@ -284,7 +284,7 @@ function newPart(type, o){
   const item = o.catalogId || o.code ? catFind(key, o.code, o.catalogId) : null;
   const model = Object.prototype.hasOwnProperty.call(o, 'model') ? modelSnapshot({model: o.model}) : modelSnapshot(item);
   o = Object.assign({}, o, {model});
-  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null};
+  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null, brand: item && item.brand || '', modelName: item && (item.modelName || item.line) || '', catalogSource: item && item.source || ''};
   if(type === 'post') return Object.assign(base, {x: 200, h: 2300}, o);
   if(type === 'shelf') return Object.assign(base, {x: 220, w: 860, y: 1800, d: 400, mat: 'metal', woodColor: '#b08d6a', woodTex: null, glass: 'clear', gOpacity: GLASS.clear.opacity, gReflect: GLASS.clear.reflect, led: false, ledOff: 30}, o);
   if(type === 'hanger') return Object.assign(base, {x: 220, w: 860, y: 1900, z: 280}, o);
@@ -410,7 +410,7 @@ function swapPart(p, part, it){
   if((part.type === 'post') !== (k === 'post')) return {err: part.type === 'post' ? '포스트는 포스트 품목으로만 바꿀 수 있습니다.' : '포스트 품목으로는 바꿀 수 없습니다. 칸 추가를 쓰세요.'};
   const type = k.indexOf('shelf') === 0 ? 'shelf' : k, d = num(it.dim);
   if(type === part.type){
-    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it);
+    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || '';
     if(type === 'shelf'){ part.mat = k.split('-')[1]; if(d) part.d = d; }
     if(type === 'hanger' && d) part.z = d;
     if(type === 'drawer' && d) part.h = d;
@@ -429,7 +429,7 @@ function swapPart(p, part, it){
     q = type === 'shelf' ? newPart('shelf', {x: part.x, w: part.w, y, d: d || 400, mat: k.split('-')[1], code: it.code}) : newPart('hanger', {x: part.x, w: part.w, y, z: d || 280, code: it.code});
     p.parts.splice(i, 1, q);
   }
-  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); if(b) attachToBay(q, b);
+  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); q.brand = it.brand || ''; q.modelName = it.modelName || it.line || ''; q.catalogSource = it.source || ''; if(b) attachToBay(q, b);
   return {part: q};
 }
 /* 공간 폭에 맞춰 칸을 나누고 기본 구성을 채운다 */
@@ -450,7 +450,7 @@ function autoLayout(p, bayW){
     else if(kind === 1){ sh(T - 400, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect}); sh(T - 750, 'glass', {glass: 'half', gOpacity: GLASS.half.opacity, gReflect: GLASS.half.reflect, led: true}); sh(T - 1100, 'wood', {}); p.parts.push(newPart('drawer', {x, w, y: 150, h: 560, code: code('drawer')})); }
     else { hg(T - 120); sh(Math.round((T - 120) / 2 / 10) * 10, 'metal', {led: true}); hg(Math.round((T - 120) / 2 / 10) * 10 - 120); }
   }
-  const bs = bays(p); p.parts.forEach(part => { const it = catFind(keyOf(part), part.code); if(it){ part.catalogId = it.id; part.model = modelSnapshot(it); } if(part.type !== 'post'){ const b = bs.find(b => Math.abs(b.x - part.x) < .5); if(b) attachToBay(part, b); } });
+  const bs = bays(p); p.parts.forEach(part => { const it = catFind(keyOf(part), part.code); if(it){ part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || ''; } if(part.type !== 'post'){ const b = bs.find(b => Math.abs(b.x - part.x) < .5); if(b) attachToBay(part, b); } });
 }
 function blankProject(o){
   return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', cat: S.pcat, seg: S.seg, line: S.pcat === 'kitchen' ? '' : 'PAAVO', wall: 'white',

@@ -194,10 +194,14 @@ body.locked .top, body.locked #main{display:none}
 .sumrow{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--soft)}
 /* 도면: 평면도·입면도를 올리면 방(벽)의 사각형을 찾아 공간 치수에 넣는다 */
 .draw{background:var(--paper);border-top:1px solid var(--line);min-width:0;container-type:inline-size}
+#dwgRun.todo{background:var(--ink);color:var(--paper);border-color:var(--ink)} #dwgRun.todo::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--led);margin-left:6px;vertical-align:middle}
+.draw-head{flex-wrap:wrap}
 .draw-head h2{margin-right:0} .draw-head .seg{margin-right:auto} .seg.sm button{height:28px;padding:0 12px;font-size:13px} .seg button i{font-style:normal;display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--led);margin-left:6px;vertical-align:2px}
 .dempty{padding:0 16px 16px;color:var(--mute);font-size:13px;max-width:70ch}
 .dgrid{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;padding:0 16px 16px;align-items:start}
 .dview{position:relative;justify-self:center;max-width:100%;background:var(--mist);border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair;line-height:0} .dview canvas{position:absolute;display:block;max-width:none} .dview svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.eslots{padding:0 16px 12px;align-items:center}
+.wview{width:min(100%,560px);aspect-ratio:4 / 3;cursor:default;background:var(--paper)} .wsum{margin:0;font-weight:800;font-size:15px;line-height:1.45}
 .dview .hd{cursor:move} .dview .ew{cursor:ew-resize} .dview .ns{cursor:ns-resize}
 .dside{display:grid;gap:12px;align-content:start;font-size:13px;min-width:0} .dside h3{font-size:12px;font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
 .dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -266,8 +270,9 @@ body.locked .top, body.locked #main{display:none}
   <section class="draw" id="dwgSec" aria-label="도면">
     <div class="panel-head draw-head">
       <h2>도면</h2>
-      <div class="seg sm" id="dwgTabs" aria-label="도면 종류"><button type="button" data-dk="plan">평면도</button><button type="button" data-dk="elev">입면도</button></div>
+      <div class="seg sm" id="dwgTabs" aria-label="도면 종류"><button type="button" data-dk="plan">평면도</button><button type="button" data-dk="elev">입면도</button><button type="button" data-dk="wall">벽체</button></div>
       <label class="btn sm" id="dwgUp" for="dwgFile">도면 첨부</label><input type="file" id="dwgFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden>
+      <button type="button" class="btn sm" id="dwgRun" disabled>실행</button>
     </div>
     <div id="dwgBody"></div>
   </section>
