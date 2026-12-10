@@ -163,6 +163,7 @@ function applyRole(){
   const p = $('[data-nav="products"]'), a = $('[data-nav="accounts"]');
   if(p) p.hidden = false; if(a) a.hidden = !(site && admin && inside);
   const g = $('[data-nav="plugin"]'); if(g) g.hidden = !(admin && (!site || inside));   /* Plug-in은 관리자에게만 */
+  if(!admin) plugForget();                                    /* 관리자가 보던 목록을 화면에 남기지 않는다 */
   const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + LOGIN_ROLE[S.role];
   if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
 }
