@@ -27,12 +27,14 @@ KLANT 드레스룸 시스템(PAAVO·LASDUN)을 부품 단위로 배치하고 견
 | `firebase-config.json` | 사이트가 서버를 찾는 데 쓰는 값. 브라우저로 그대로 내려가는 공개 식별자이며 비밀 값이 아닙니다. |
 | `firestore.rules` | 누가 무엇을 읽고 쓸 수 있는지 정한 서버 규칙. Firebase 콘솔의 Firestore > 규칙에 같은 내용이 들어가 있어야 합니다. |
 | `tools/build.js` | `src/`를 묶어 `index.html`을 만드는 도구 |
+| `.github/workflows/build.yml` | `src/`가 바뀌면 위 도구를 자동으로 실행해 `index.html`을 다시 올리는 설정 |
 
 ## 고치는 방법
 
-1. `src/`의 파일을 고칩니다.
-2. `node tools/build.js`를 실행해 `index.html`을 다시 만듭니다.
-3. 바뀐 파일을 `main`에 올리면 몇 분 안에 사이트에 반영됩니다.
+1. `src/`의 파일을 고쳐 `main`에 올립니다. GitHub 웹사이트에서 파일을 열어 연필 아이콘으로 고치고 `Commit changes`를 눌러도 됩니다.
+2. GitHub가 자동으로 `index.html`을 다시 묶어 올립니다(`.github/workflows/build.yml`). 1~2분 안에 사이트에 반영됩니다.
+
+`index.html`은 직접 고치지 않습니다. 다음 자동 묶기 때 `src/` 내용으로 덮어써집니다. 진행 상황은 저장소의 Actions 탭에서 볼 수 있습니다.
 
 `firestore.rules`를 고쳤다면 Firebase 콘솔의 Firestore > 규칙에도 같은 내용을 붙여 넣고 게시해야 적용됩니다.
 
