@@ -451,6 +451,14 @@ V.renderStats = function(){
   return {method:'WebGL 실시간 검토',ledTotal,liveLedCount:V.leds.length,ledLimit:V.maxLiveLeds,approximation:ledTotal > V.maxLiveLeds,models:parts.map(p => Object.assign({partId:p.id},V.modelStatus(p))),message:ledTotal > V.maxLiveLeds ? '발광 표시는 전체 적용, 공간 조도 계산은 처음 ' + V.maxLiveLeds + '개 선반으로 제한됩니다.' : '실시간 조명·그림자 근사 표현이며 최종 물리 렌더링과 다를 수 있습니다.'};
 };
 V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); const c = S.cur.render && S.cur.render.camera; if(c && V.putCam(c)){ V.camPending = null; } else { V.setCam('home'); V.camPending = 'home'; } };
+/* 캡처 크기 프리셋(3D디자인1팀 render-room §1): 모두 16의 배수, 긴 변 ≤ 2048. 기본 4:3 2048×1536. 저사양(maxTextureSize < 4096)·실패 시 1536×1152 폴백 */
+const SNAP_SIZES = {'4:3': [2048, 1536], '3:2': [2048, 1360], '16:10': [2048, 1280], '16:9': [2048, 1152], 'portrait': [1536, 2048]}, SNAP_FALLBACK = [1536, 1152], SNAP_LONG = 2048;
+V.snapSizes = SNAP_SIZES; V.snapFallback = SNAP_FALLBACK;
+V.snapSize = function(preset, maxTex){
+  const key = SNAP_SIZES[preset] ? preset : '4:3', cap = Number.isFinite(maxTex) ? maxTex : (V.ok && V.r.capabilities ? num(V.r.capabilities.maxTextureSize, 0) : 0);
+  const low = cap > 0 && cap < 4096, s = low ? SNAP_FALLBACK : SNAP_SIZES[key];
+  return {w: s[0], h: s[1], preset: key, fallback: low};
+};
 /* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
 V.snap = function(w, hh, o){
   if(!V.ok || !S.cur) return ''; o = o || {};

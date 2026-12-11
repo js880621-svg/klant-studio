@@ -28,7 +28,8 @@ if (preview !== null) {
   head = head.replace('<body>\n', '<body>\n<div id="previewMark" role="note" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-top:0;border-radius:0 0 4px 4px;padding:0 8px;font:600 var(--fs-small)/20px var(--font);white-space:nowrap">' + esc(preview) + '</div>\n');
 }
 head = head.replace('<!--site:firebase-->', inject).replace(/<meta name="claude:search"[^>]*>\n/, '<meta name="robots" content="noindex,nofollow">\n');
-let js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
+// c_adjust.js(브라우저 보정)·c_studio.js(Render 무대)·c_video.js(Video 무대)는 c_ui.js 앞에 둔다: c_ui.js 초기화가 window.KS.studio·KS.video를 찾는다
+let js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
 // 미리보기판은 운영(같은 origin: <소유자>.github.io)과 localStorage를 함께 쓴다. 미리보기판에서만 모든 키에 PREVIEW_PREFIX를 붙여 운영 키를 읽거나 쓰지 않게 하고,
 // storage 이벤트도 미리보기 키만 접두사를 뗀 이름으로 전달한다(운영 탭의 변경은 무시). 운영 기본 빌드에는 들어가지 않는다.
 const PREVIEW_PREFIX = 'klant.preview.';

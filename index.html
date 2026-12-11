@@ -188,6 +188,8 @@ body.locked .top, body.locked #main{display:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .gl-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+/* 결과 무대: Render(#stageStudio)는 3D 캔버스 자리를 통째로 쓰고, Video(#stageVideo)는 3D 캔버스를 위 58%로 줄인 뒤 아래 42%에 붙는다. 안쪽 내용은 c_studio.js·c_video.js가 그린다 */
+.stage-mount{position:absolute;inset:0;z-index:3;background:var(--paper);overflow:auto}.stage-video{top:auto;height:42%;border-top:1px solid var(--ink)}.stage-body.video #gl{height:58%}.rpanel .btn.quiet{background:transparent;color:#fff;border-color:#9a9a9a}
 .ctx{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 250px);background:var(--paper);border:1px solid var(--ink);border-radius:19px;padding:5px 8px 5px 14px;font-size:var(--fs-small)} .ctx b{font-weight:800;white-space:nowrap} .ctx .chips button{height:26px;padding:0 10px} .ctx .sep{width:1px;height:18px;background:var(--line)}
 .ctx.wide{max-width:calc(100% - 24px)} @container (max-width:580px){.elev{padding-top:100px}} /* 입면에는 '현재 작업' 미리보기가 없어 막대를 넓게 쓰고, 좁은 무대에서는 막대가 두 줄이 되어도 도면을 가리지 않게 위를 비운다 */
 .now{position:absolute;right:12px;top:12px;width:224px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden} .now header{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-size:var(--fs-small);color:var(--mute)} .now header b{color:var(--ink);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .now canvas{display:block;width:100%;height:128px} .now p{padding:6px 10px 8px;font-size:var(--fs-small);color:var(--soft);line-height:1.4}
@@ -260,6 +262,7 @@ body.locked .top, body.locked #main{display:none}
     <div class="stage-top">
       <b class="stage-name" id="stageName">정면 입면 · 2D</b>
       <div class="seg stage-tabs" id="stageTabs" aria-label="2D 도면 보기" hidden><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
+      <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
       <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <div class="pill" id="pill"></div>
@@ -267,13 +270,15 @@ body.locked .top, body.locked #main{display:none}
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
-      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button></div></details>
+      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button><button type="button" class="btn quiet" id="roomReset">현재 공간 초기화</button></div></details>
     </div>
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
       <div id="elev" class="elev" hidden></div>
       <div id="dims" class="dims" hidden></div>
       <div id="glMsg" class="gl-msg" hidden></div>
+      <section id="stageStudio" class="stage-mount" hidden aria-label="Render"></section>
+      <section id="stageVideo" class="stage-mount stage-video" hidden aria-label="Video"></section>
       <div class="ctx" id="ctx" hidden></div>
       <div class="now" id="now">
         <header><span>현재 작업</span><b id="nowTitle"></b></header>
@@ -285,7 +290,7 @@ body.locked .top, body.locked #main{display:none}
         <label><span>색온도 <b id="kVal">3000K</b></span><span class="range"><input type="range" id="kelvin" min="3000" max="6500" step="100" value="3000" aria-label="색온도"><b>6500K</b></span></label>
         <label><span>밝기 <b id="bVal">100%</b></span><span class="range"><input type="range" id="bright" min="50" max="160" step="5" value="100" aria-label="밝기"><b>160%</b></span></label>
         <label class="check"><input type="checkbox" id="edges"> 제품 외곽선 표시(펜으로 그은 듯한 선)</label>
-        <button type="button" class="btn" id="btnPng">렌더링 이미지 저장 (PNG)</button>
+        <button type="button" class="btn" id="btnCapture" title="현재 구도를 2048×1536 PNG와 부위 ID 맵으로 캡처해 Render 탭을 엽니다">Render로 보내기(캡처)</button><button type="button" class="btn quiet" id="btnPng">PNG 저장</button>
         <p class="note">실시간 3D 검토용입니다. 실제 유리 반사·간접광을 계산하는 최종 CG 렌더링과 다를 수 있습니다.</p>
       </div>
     </div>
@@ -446,6 +451,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 <style>
 .validation{display:grid;gap:8px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f6f7f8;font-size:var(--fs-small);line-height:1.65}.validation b,.validation span{display:block}.validation .btn{white-space:normal;text-align:left;height:auto;min-height:36px}.inspector .note{font-size:var(--fs-small);line-height:1.6}.inspector .tabs{margin:12px -4px;padding:0;flex-wrap:wrap}.inspector .group>h3{font-size:var(--fs-small)}.proposal{line-height:1.75}.proposal>svg{display:block;width:100%;max-height:460px;border:1px solid var(--line);margin:12px 0 24px}.proposal table{width:100%;border-collapse:collapse;margin:12px 0 24px}.proposal th,.proposal td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:var(--fs-small)}.proposal .bigimg{max-height:600px;object-fit:contain}.proposal h3{margin-top:24px}
 </style>
+<script>window.KS = window.KS || {};</script><!-- 결과 무대(Render·VR·Video) 조각 사이의 연결점. c_ui.js가 KS.onStage(name)·KS.setStage(name)·KS.lastCapture를, c_studio.js가 KS.studio를, c_video.js가 KS.video를 붙인다 -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
@@ -1933,6 +1939,14 @@ V.renderStats = function(){
   return {method:'WebGL 실시간 검토',ledTotal,liveLedCount:V.leds.length,ledLimit:V.maxLiveLeds,approximation:ledTotal > V.maxLiveLeds,models:parts.map(p => Object.assign({partId:p.id},V.modelStatus(p))),message:ledTotal > V.maxLiveLeds ? '발광 표시는 전체 적용, 공간 조도 계산은 처음 ' + V.maxLiveLeds + '개 선반으로 제한됩니다.' : '실시간 조명·그림자 근사 표현이며 최종 물리 렌더링과 다를 수 있습니다.'};
 };
 V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); const c = S.cur.render && S.cur.render.camera; if(c && V.putCam(c)){ V.camPending = null; } else { V.setCam('home'); V.camPending = 'home'; } };
+/* 캡처 크기 프리셋(3D디자인1팀 render-room §1): 모두 16의 배수, 긴 변 ≤ 2048. 기본 4:3 2048×1536. 저사양(maxTextureSize < 4096)·실패 시 1536×1152 폴백 */
+const SNAP_SIZES = {'4:3': [2048, 1536], '3:2': [2048, 1360], '16:10': [2048, 1280], '16:9': [2048, 1152], 'portrait': [1536, 2048]}, SNAP_FALLBACK = [1536, 1152], SNAP_LONG = 2048;
+V.snapSizes = SNAP_SIZES; V.snapFallback = SNAP_FALLBACK;
+V.snapSize = function(preset, maxTex){
+  const key = SNAP_SIZES[preset] ? preset : '4:3', cap = Number.isFinite(maxTex) ? maxTex : (V.ok && V.r.capabilities ? num(V.r.capabilities.maxTextureSize, 0) : 0);
+  const low = cap > 0 && cap < 4096, s = low ? SNAP_FALLBACK : SNAP_SIZES[key];
+  return {w: s[0], h: s[1], preset: key, fallback: low};
+};
 /* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
 V.snap = function(w, hh, o){
   if(!V.ok || !S.cur) return ''; o = o || {};
@@ -3511,6 +3525,12 @@ function renderPlug(){
     });
   });
 }
+/* ───────── 브라우저 보정(노출·대비·색온도 …) — KS.adjust ───────── */
+/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
+/* ───────── Render 무대(#stageStudio: 캡처 원본·부위 선택·보정·AI 수정) — KS.studio = {open(capture)} ───────── */
+/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
+/* ───────── Video 무대(#stageVideo: 평면 카메라 경로 → WebM 영상) — KS.video ───────── */
+/* 개발2팀 C 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
 
 /* ───────── 공통 UI ───────── */
 let toastTimer = null;
@@ -3721,11 +3741,14 @@ function select(id, bay){
 }
 function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
-  $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
+  const result = S.stage === 'studio' || S.stage === 'video', cap = !!(window.KS && window.KS.lastCapture);
+  $('#stageName').textContent = S.stage === 'plan' ? '평면 · 2D' : S.stage === 'studio' ? 'Render' : S.stage === 'video' ? 'Video' : '정면 입면 · 2D';
   $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
   /* 평면·입면 탭은 2D 도면을 연 동안에만 보인다. 3D로 가는 길은 '3D로 돌아가기' 하나(탭의 3D 버튼은 숨김) */
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
-  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
+  $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
+  /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
@@ -3736,24 +3759,35 @@ function renderTop(){
   const tag = $('#curTag'); tag.textContent = p.example ? '예시 · 저장 전' : (p.line || ''); tag.hidden = !tag.textContent;
 }
 function renderStage(){
-  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen', studio = st === 'studio', video = st === 'video', K = window.KS || {};
+  $('#gl').hidden = elev || !V.ok || studio; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  /* 결과 무대 마운트: 안쪽은 c_studio.js(KS.studio)·c_video.js(KS.video)가 그린다. Render 조각이 아직 없으면 빈 흰 화면 대신 안내만 */
+  $('#stageStudio').hidden = !studio || !K.studio; $('#stageVideo').hidden = !video; $('#stageBody').classList.toggle('video', video);
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.";
+  const msg = $('#glMsg'); msg.hidden = elev || (V.ok && !(studio && !K.studio));
+  if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다."; else if(studio) msg.textContent = 'Render 화면이 아직 연결되지 않았습니다. 캡처는 보관되어 있습니다.';
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링 */
+/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링,
+   studio = Render 결과(캡처 보정·AI 수정, c_studio.js가 #stageStudio에 그린다), video = Video(c_video.js, 3D 화면은 그대로 두고 아래 #stageVideo), vr = 준비 중.
+   결과 무대(studio·video·vr)는 3D 상태(V.mode·카메라)를 바꾸지 않고, 결과 무대에서 3D·2D로 돌아갈 때는 직전 3D 무대(S.stage3)에서 온 것으로 본다.
+   무대가 바뀔 때마다 window.KS.onStage(name)을 부른다(결과 조각이 받는 알림). 무대는 저장 값(S.cur)에 넣지 않는다 */
 function applyStage(m){
-  const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
-  if(!V.ok) return;
-  if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
-  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
-  if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  const was = isResult(S.stage) ? (S.stage3 || 'design') : S.stage; S.stage = m; if(m === 'design' || m === 'render') S.stage3 = m;
+  if(V.ok && !isResult(m)){
+    if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
+    if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
+    if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  }
+  const K = typeof window !== 'undefined' && window.KS; if(K && typeof K.onStage === 'function') K.onStage(m);
 }
-function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); }
+const isResult = m => m === 'studio' || m === 'video' || m === 'vr';
+/* Render는 캡처(KS.lastCapture)가 있어야, VR은 아직 열리지 않는다 */
+const canStage = m => !isResult(m) || m === 'video' || (m === 'studio' && !!(typeof window !== 'undefined' && window.KS && window.KS.lastCapture));
+function setStage(m){ if(!canStage(m)) return false; applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); return true; }
 /* ───────── 치수 입력칸: 치는 동안 바로 반영한다 ─────────
    범위를 벗어난 값은 반영하지 않고, 칸을 떠날 때 마지막으로 반영된 값으로 되돌린다. 위·아래 화살표는 10mm(Shift는 100mm)씩 바꾼다 */
 const ROOMDIM = {w: {lo: 600, hi: 8000, label: '가로 폭'}, d: {lo: 600, hi: 6000, label: '깊이'}, h: {lo: 1800, hi: 3500, label: '천장 높이'}};
@@ -3802,7 +3836,7 @@ function roomSettled(){
 }
 const roomDim = k => ({lo: ROOMDIM[k].lo, hi: ROOMDIM[k].hi, label: ROOMDIM[k].label, apply: v => setRoomDim(k, v), done: roomSettled});
 function renderBar(){
-  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan';
+  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan' || S.stage === 'studio';   /* Render 결과 무대에도 벽 색상·카메라는 숨긴다(3D 화면이 없다) */
   dimShow($('#rmW'), rm.w); dimShow($('#rmD'), rm.d); dimShow($('#rmH'), rm.h);
   const w = $('#walls'); w.textContent = ''; w.hidden = flat; w.append(h('span', {class: 'note', text: '벽 색상'}));
   Object.keys(WALLS).forEach(k => w.append(h('button', {type: 'button', title: WALLS[k][0], 'aria-label': '벽 색상 ' + WALLS[k][0], 'aria-pressed': p.wall === k ? 'true' : 'false', style: 'background:' + WALLS[k][1], onclick: () => { p.wall = k; noteEdit(); if(V.ok){ V.buildRoom(); V.need = true; } renderBar(); }})));
@@ -4048,7 +4082,7 @@ function renderForm(body){
 /* 3D 위 상황 막대: 고른 대상에 맞는 빠른 조절 */
 function renderCtx(){
   const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = ''; c.classList.toggle('wide', S.stage === 'elev');
-  if(S.stage === 'render'){ c.hidden = true; return; }
+  if(S.stage === 'render' || isResult(S.stage)){ c.hidden = true; return; }
   if(part){
     c.hidden = false; c.append(h('b', {text: TYPE[part.type] + (part.code ? ' · ' + part.code : '')}));
     if(part.type === 'post') c.append(chipset('높이', [2000, 2200, 2300, 2400].filter(v => v <= p.room.h), part.h, v => quickPartPatch(part.id, {h:v})));
@@ -4154,6 +4188,29 @@ async function savePng(){
     catch(e){ if(e && e.code === 'declined') return; }
   }
   openDlg('렌더링 이미지', [h('img', {class: 'bigimg', src: u, alt: '렌더링 결과'}), h('p', {class: 'note', text: '이미지를 마우스 오른쪽 버튼으로 눌러 저장하세요.'})]);
+}
+/* "Render로 보내기(캡처)": 현재 구도를 캡처 규격(V.snap, 기본 4:3 2048×1536 PNG + 같은 크기 부위 ID 맵)으로 찍어 KS.lastCapture에 두고 Render 무대를 연다.
+   결과 화면은 c_studio.js(KS.studio.open)가 그린다. 그 조각이 없으면 캡처만 보관하고 안내한다 */
+function sendToRender(){
+  if(!V.ok || !S.cur) return; let cap = null;
+  try{ const sz = V.snapSize(S.cur.render.size); cap = V.snap(sz.w, sz.h, {mode: 'render', type: 'image/png', id: true, preset: sz.preset, fallback: sz.fallback}); }
+  catch(e){ toast(e && e.message ? e.message : '캡처하지 못했습니다.'); return; }
+  if(!cap || !cap.beauty) { toast('캡처하지 못했습니다.'); return; }
+  const K = window.KS; K.lastCapture = cap;
+  if(K.studio && typeof K.studio.open === 'function'){ K.studio.open(cap); setStage('studio'); }
+  else { renderTop(); toast('캡처를 보관했습니다(' + cap.meta.size.join('×') + ', 부위 ' + cap.map.entries.length + '개). Render 화면은 아직 연결되지 않았습니다.'); }
+}
+/* 더보기 → "현재 공간 초기화": 공간 치수·벽·배치를 새 프로젝트 기본값(blankProject)으로 되돌린다. 이름·메모·사진·부속·저장 이력은 둔다. 되돌리기(↶)로 취소할 수 있다 */
+function resetRoom(){
+  const p = S.cur; if(!p || !inWork()) return; $$('.toolbar-more[open]').forEach(d => { d.open = false; });
+  const b = blankProject(), rm = b.room;
+  const run = () => {
+    p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; S.sel = null; S.bay = null; S.editing = false;
+    noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
+    closeDlg(); renderDesign(); drawNow(); toast('공간을 초기화했습니다. 되돌리기(↶)로 취소할 수 있습니다.');
+  };
+  openDlg('현재 공간 초기화', [h('p', {text: '공간 치수·벽·배치가 지워지고 기본 공간 ' + fmt(rm.w) + '×' + fmt(rm.d) + '×' + fmt(rm.h) + 'mm으로 돌아갑니다. 부품 ' + p.parts.length + '개가 지워집니다. 되돌리기(↶)로 취소할 수 있습니다.'})],
+    [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), h('button', {type: 'button', class: 'btn danger', text: '초기화', onclick: run})]);
 }
 /* 입면에서 끌어 옮기기: 포스트는 좌우, 나머지는 위아래로 10mm씩(3D 화면에서 끌 때와 같은 규칙).
    끄는 동안 도면을 다시 그리므로 움직임은 창(window)에서 듣는다 */
@@ -4784,6 +4841,9 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $$('#resultTabs [data-stage]').forEach(b => b.addEventListener('click', () => { if(!b.disabled) setStage(b.dataset.stage); }));
+  $('#btnCapture').addEventListener('click', sendToRender); $('#roomReset').addEventListener('click', resetRoom);
+  window.KS.setStage = m => !!(S.cur && inWork() && setStage(m));   /* 결과 조각(c_studio.js·c_video.js)이 무대를 바꿀 때 쓴다 */
   $('#plugAdd').addEventListener('click', plugAdd);
   /* 3D와 2D 도면 사이: 같은 화면 안에서 무대만 바꾼다(주소·메뉴는 그대로). 2D에서는 직전 3D 무대(3D 작업/렌더링)로 돌아간다 */
   $('#btnSwap').addEventListener('click', () => setStage(S.stage === 'elev' || S.stage === 'plan' ? (S.stage3 || 'design') : 'elev'));

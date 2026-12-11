@@ -208,11 +208,14 @@ function select(id, bay){
 }
 function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
-  $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
+  const result = S.stage === 'studio' || S.stage === 'video', cap = !!(window.KS && window.KS.lastCapture);
+  $('#stageName').textContent = S.stage === 'plan' ? '평면 · 2D' : S.stage === 'studio' ? 'Render' : S.stage === 'video' ? 'Video' : '정면 입면 · 2D';
   $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
   /* 평면·입면 탭은 2D 도면을 연 동안에만 보인다. 3D로 가는 길은 '3D로 돌아가기' 하나(탭의 3D 버튼은 숨김) */
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
-  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
+  $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
+  /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
@@ -223,24 +226,35 @@ function renderTop(){
   const tag = $('#curTag'); tag.textContent = p.example ? '예시 · 저장 전' : (p.line || ''); tag.hidden = !tag.textContent;
 }
 function renderStage(){
-  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen', studio = st === 'studio', video = st === 'video', K = window.KS || {};
+  $('#gl').hidden = elev || !V.ok || studio; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  /* 결과 무대 마운트: 안쪽은 c_studio.js(KS.studio)·c_video.js(KS.video)가 그린다. Render 조각이 아직 없으면 빈 흰 화면 대신 안내만 */
+  $('#stageStudio').hidden = !studio || !K.studio; $('#stageVideo').hidden = !video; $('#stageBody').classList.toggle('video', video);
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.";
+  const msg = $('#glMsg'); msg.hidden = elev || (V.ok && !(studio && !K.studio));
+  if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다."; else if(studio) msg.textContent = 'Render 화면이 아직 연결되지 않았습니다. 캡처는 보관되어 있습니다.';
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링 */
+/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링,
+   studio = Render 결과(캡처 보정·AI 수정, c_studio.js가 #stageStudio에 그린다), video = Video(c_video.js, 3D 화면은 그대로 두고 아래 #stageVideo), vr = 준비 중.
+   결과 무대(studio·video·vr)는 3D 상태(V.mode·카메라)를 바꾸지 않고, 결과 무대에서 3D·2D로 돌아갈 때는 직전 3D 무대(S.stage3)에서 온 것으로 본다.
+   무대가 바뀔 때마다 window.KS.onStage(name)을 부른다(결과 조각이 받는 알림). 무대는 저장 값(S.cur)에 넣지 않는다 */
 function applyStage(m){
-  const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
-  if(!V.ok) return;
-  if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
-  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
-  if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  const was = isResult(S.stage) ? (S.stage3 || 'design') : S.stage; S.stage = m; if(m === 'design' || m === 'render') S.stage3 = m;
+  if(V.ok && !isResult(m)){
+    if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
+    if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
+    if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  }
+  const K = typeof window !== 'undefined' && window.KS; if(K && typeof K.onStage === 'function') K.onStage(m);
 }
-function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); }
+const isResult = m => m === 'studio' || m === 'video' || m === 'vr';
+/* Render는 캡처(KS.lastCapture)가 있어야, VR은 아직 열리지 않는다 */
+const canStage = m => !isResult(m) || m === 'video' || (m === 'studio' && !!(typeof window !== 'undefined' && window.KS && window.KS.lastCapture));
+function setStage(m){ if(!canStage(m)) return false; applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); return true; }
 /* ───────── 치수 입력칸: 치는 동안 바로 반영한다 ─────────
    범위를 벗어난 값은 반영하지 않고, 칸을 떠날 때 마지막으로 반영된 값으로 되돌린다. 위·아래 화살표는 10mm(Shift는 100mm)씩 바꾼다 */
 const ROOMDIM = {w: {lo: 600, hi: 8000, label: '가로 폭'}, d: {lo: 600, hi: 6000, label: '깊이'}, h: {lo: 1800, hi: 3500, label: '천장 높이'}};
@@ -289,7 +303,7 @@ function roomSettled(){
 }
 const roomDim = k => ({lo: ROOMDIM[k].lo, hi: ROOMDIM[k].hi, label: ROOMDIM[k].label, apply: v => setRoomDim(k, v), done: roomSettled});
 function renderBar(){
-  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan';
+  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan' || S.stage === 'studio';   /* Render 결과 무대에도 벽 색상·카메라는 숨긴다(3D 화면이 없다) */
   dimShow($('#rmW'), rm.w); dimShow($('#rmD'), rm.d); dimShow($('#rmH'), rm.h);
   const w = $('#walls'); w.textContent = ''; w.hidden = flat; w.append(h('span', {class: 'note', text: '벽 색상'}));
   Object.keys(WALLS).forEach(k => w.append(h('button', {type: 'button', title: WALLS[k][0], 'aria-label': '벽 색상 ' + WALLS[k][0], 'aria-pressed': p.wall === k ? 'true' : 'false', style: 'background:' + WALLS[k][1], onclick: () => { p.wall = k; noteEdit(); if(V.ok){ V.buildRoom(); V.need = true; } renderBar(); }})));
@@ -535,7 +549,7 @@ function renderForm(body){
 /* 3D 위 상황 막대: 고른 대상에 맞는 빠른 조절 */
 function renderCtx(){
   const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = ''; c.classList.toggle('wide', S.stage === 'elev');
-  if(S.stage === 'render'){ c.hidden = true; return; }
+  if(S.stage === 'render' || isResult(S.stage)){ c.hidden = true; return; }
   if(part){
     c.hidden = false; c.append(h('b', {text: TYPE[part.type] + (part.code ? ' · ' + part.code : '')}));
     if(part.type === 'post') c.append(chipset('높이', [2000, 2200, 2300, 2400].filter(v => v <= p.room.h), part.h, v => quickPartPatch(part.id, {h:v})));
@@ -641,6 +655,29 @@ async function savePng(){
     catch(e){ if(e && e.code === 'declined') return; }
   }
   openDlg('렌더링 이미지', [h('img', {class: 'bigimg', src: u, alt: '렌더링 결과'}), h('p', {class: 'note', text: '이미지를 마우스 오른쪽 버튼으로 눌러 저장하세요.'})]);
+}
+/* "Render로 보내기(캡처)": 현재 구도를 캡처 규격(V.snap, 기본 4:3 2048×1536 PNG + 같은 크기 부위 ID 맵)으로 찍어 KS.lastCapture에 두고 Render 무대를 연다.
+   결과 화면은 c_studio.js(KS.studio.open)가 그린다. 그 조각이 없으면 캡처만 보관하고 안내한다 */
+function sendToRender(){
+  if(!V.ok || !S.cur) return; let cap = null;
+  try{ const sz = V.snapSize(S.cur.render.size); cap = V.snap(sz.w, sz.h, {mode: 'render', type: 'image/png', id: true, preset: sz.preset, fallback: sz.fallback}); }
+  catch(e){ toast(e && e.message ? e.message : '캡처하지 못했습니다.'); return; }
+  if(!cap || !cap.beauty) { toast('캡처하지 못했습니다.'); return; }
+  const K = window.KS; K.lastCapture = cap;
+  if(K.studio && typeof K.studio.open === 'function'){ K.studio.open(cap); setStage('studio'); }
+  else { renderTop(); toast('캡처를 보관했습니다(' + cap.meta.size.join('×') + ', 부위 ' + cap.map.entries.length + '개). Render 화면은 아직 연결되지 않았습니다.'); }
+}
+/* 더보기 → "현재 공간 초기화": 공간 치수·벽·배치를 새 프로젝트 기본값(blankProject)으로 되돌린다. 이름·메모·사진·부속·저장 이력은 둔다. 되돌리기(↶)로 취소할 수 있다 */
+function resetRoom(){
+  const p = S.cur; if(!p || !inWork()) return; $$('.toolbar-more[open]').forEach(d => { d.open = false; });
+  const b = blankProject(), rm = b.room;
+  const run = () => {
+    p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; S.sel = null; S.bay = null; S.editing = false;
+    noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
+    closeDlg(); renderDesign(); drawNow(); toast('공간을 초기화했습니다. 되돌리기(↶)로 취소할 수 있습니다.');
+  };
+  openDlg('현재 공간 초기화', [h('p', {text: '공간 치수·벽·배치가 지워지고 기본 공간 ' + fmt(rm.w) + '×' + fmt(rm.d) + '×' + fmt(rm.h) + 'mm으로 돌아갑니다. 부품 ' + p.parts.length + '개가 지워집니다. 되돌리기(↶)로 취소할 수 있습니다.'})],
+    [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), h('button', {type: 'button', class: 'btn danger', text: '초기화', onclick: run})]);
 }
 /* 입면에서 끌어 옮기기: 포스트는 좌우, 나머지는 위아래로 10mm씩(3D 화면에서 끌 때와 같은 규칙).
    끄는 동안 도면을 다시 그리므로 움직임은 창(window)에서 듣는다 */
@@ -1271,6 +1308,9 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $$('#resultTabs [data-stage]').forEach(b => b.addEventListener('click', () => { if(!b.disabled) setStage(b.dataset.stage); }));
+  $('#btnCapture').addEventListener('click', sendToRender); $('#roomReset').addEventListener('click', resetRoom);
+  window.KS.setStage = m => !!(S.cur && inWork() && setStage(m));   /* 결과 조각(c_studio.js·c_video.js)이 무대를 바꿀 때 쓴다 */
   $('#plugAdd').addEventListener('click', plugAdd);
   /* 3D와 2D 도면 사이: 같은 화면 안에서 무대만 바꾼다(주소·메뉴는 그대로). 2D에서는 직전 3D 무대(3D 작업/렌더링)로 돌아간다 */
   $('#btnSwap').addEventListener('click', () => setStage(S.stage === 'elev' || S.stage === 'plan' ? (S.stage3 || 'design') : 'elev'));
