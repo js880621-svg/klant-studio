@@ -916,7 +916,7 @@ function renderProducts(){
     /* 칸 저장은 마지막으로 저장된 행에서 시작한다. 표를 다시 그리기 전에 같은 줄의 칸을 이어서 고쳐도 앞에서 고친 값이 되돌아가지 않는다 */
     const latest = () => (S.catalogDb || []).find(x => x && x.id === it.id) || it;
     const save = (k, v) => { const b = Object.assign({}, latest()); b[k] = v; return Store.saveItem(b).catch(e => { toast(saveError(e)); throw e; }); };
-    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, value: v, onchange: e => { if(k === 'code'){ const own = codeOwner(e.target.value, S.catalog, it.id); if(own){ e.target.value = v; toast("이미 '" + (own.name || own.code) + "'에 쓰는 코드입니다."); return; } } save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim()).catch(() => {}); }}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
+    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, title: o.tip ? v : null, value: v, onchange: e => { if(k === 'code'){ const own = codeOwner(e.target.value, S.catalog, it.id); if(own){ e.target.value = v; toast("이미 '" + (own.name || own.code) + "'에 쓰는 코드입니다."); return; } } save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim()).catch(() => {}); }}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
     const pick = (k, label, opts) => h('td', null, admin ? h('select', {'aria-label': label, value: String(it[k] || opts[0][0]), onchange: e => save(k, e.target.value).catch(() => {})}, opts.map(o => h('option', {value: o[0], text: o[1]}))) : ((opts.find(o => o[0] === it[k]) || [0, it[k] || ''])[1]));
     /* 쓰는 파트: 토글 세 개, 누르면 바로 저장. 보고 있는 탭의 파트를 끄면 다음에 다시 그릴 때 이 줄이 탭에서 빠지므로 되돌리기를 띄운다 */
     let now = Array.isArray(it.areas) ? it.areas.slice() : [];
@@ -933,7 +933,7 @@ function renderProducts(){
     /* 꼬리표는 제품명 칸 둘째 줄에 둔다(끝 칸이 넓어져 버튼이 화면 밖으로 밀리지 않게). 파트 미지정은 표 보기에서는 쓰는 파트 칸이 이미 보여 주므로 단가표에서만 */
     const tags = h('div', {class: 'rowtags'}, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null,
       items ? null : untag, admin ? missTag(it) : null);
-    const nameCell = items ? txt('name', '제품명') : h('td', null, it.name || '');
+    const nameCell = items ? txt('name', '제품명', {cls: 'pname', tip: true}) : h('td', null, it.name || '');
     if(Array.from(tags.children).some(c => !c.hidden)) nameCell.append(tags);
     const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(currentItem(it))}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(currentItem(it))}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
     /* 추가 부속 요약(읽기 전용). 고치는 곳은 사양 창 하나뿐이다 */
