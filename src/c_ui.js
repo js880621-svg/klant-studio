@@ -111,8 +111,46 @@ function renderHub(){
   ['kitchen', 'wardrobe'].forEach(cat => box.append(h('div', {class: 'door', 'data-cat': cat}, h('h2', {text: CATS[cat]}), h('p', {text: about[cat]}),
     h('div', {class: 'go', role: 'group', 'aria-label': CATS[cat]}, ['B2C', 'B2B'].map(seg => h('button', {type: 'button', class: 'btn', 'data-seg': seg, 'aria-label': CATS[cat] + ' ' + seg + ', 프로젝트 ' + countOf(cat, seg) + '건', onclick: () => openList(cat, seg)}, seg, h('span', {text: '프로젝트 ' + fmt(countOf(cat, seg)) + '건'})))))));
   const r = $('#resume'), p = S.cur; r.textContent = ''; r.hidden = !p;
-  if(p) r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: (p.name || '이름 없는 프로젝트') + (S.dirty ? ' · 저장하지 않은 변경 있음' : '')}),
-    h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')}));
+  if(p){ const who = p.ownerName || boardMe();   /* 프로젝트 현황과 같은 줄 모양: 이름 · 담당 · 마지막 수정일 */
+    r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: p.name || '이름 없는 프로젝트'}),
+      h('span', {class: 'who', text: [who ? '담당 ' + who : '', S.dirty ? '저장하지 않은 변경 있음' : ''].filter(Boolean).join(' · ')}), h('span', {class: 'when', text: p.updatedAt && !p.example ? day(p.updatedAt) : '저장 전'}),
+      h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
+  renderBoard();
+}
+
+/* ───────── 프로젝트 현황 ─────────
+   Design 첫 화면의 목록: 프로젝트 이름 · 담당(저장한 계정 이름) · 마지막 수정일, 최근에 고친 순서.
+   작업자는 자기 것만 본다. 관리자는 서버 규칙이 허용하면 모든 담당자의 것을 본다(읽기만). */
+const BOARD = {run: 0, key: '', at: 0, busy: false, others: [], state: ''};
+function boardMe(){ return Site.on && Site.me ? (Site.me.name || Site.me.loginId || '') : ''; }
+/* 로그아웃하면 불러 둔 목록과 화면에 그린 줄을 비운다 */
+function boardForget(){
+  BOARD.run++; BOARD.key = ''; BOARD.at = 0; BOARD.busy = false; BOARD.others = []; BOARD.state = '';
+  const rows = $('#boardRows'), note = $('#boardNote'); if(rows) rows.textContent = ''; if(note) note.textContent = '';
+}
+/* 관리자만: 다른 담당자의 프로젝트를 읽어 온다. 화면을 열 때마다가 아니라 30초에 한 번까지만 */
+function boardLoad(){
+  const key = Store.ownerKey();
+  if(BOARD.busy || (BOARD.key === key && Date.now() - BOARD.at < 30000)) return;
+  const run = ++BOARD.run; BOARD.busy = true;
+  Store.listAdminProjects().then(rows => ({others: rows.filter(p => p.ownerUid !== key), state: 'all'}), e => ({others: [], state: e && e.code === 'permission-denied' ? 'denied' : 'failed'}))
+    .then(got => { if(run !== BOARD.run) return; BOARD.busy = false; BOARD.key = key; BOARD.at = Date.now(); BOARD.others = got.others; BOARD.state = got.state; if(S.view === 'hub') renderBoard(); });
+}
+function renderBoard(){
+  const box = $('#boardRows'), note = $('#boardNote'); if(!box || !note) return;
+  const all = !!S.admin && Store.mode === 'account', me = boardMe(), ready = all && BOARD.key === Store.ownerKey();
+  if(all) boardLoad();
+  const rows = S.projects.map(p => ({name: p.name, who: me, at: num(p.updatedAt)}))
+    .concat(ready ? BOARD.others.map(p => ({name: p.name, who: p.ownerName || '', at: num(p.updatedAt)})) : [])
+    .sort((a, b) => b.at - a.at);
+  box.textContent = '';
+  rows.forEach(r => box.append(h('div', {class: 'brow'}, h('b', {text: r.name || '이름 없는 프로젝트'}), h('span', {class: 'who', text: r.who ? '담당 ' + r.who : ''}), h('span', {class: 'when', text: day(r.at)}))));
+  if(!rows.length) box.append(h('p', {class: 'empty', text: '저장한 프로젝트가 아직 없습니다.'}));
+  note.textContent = !all ? (Site.on ? '내 프로젝트입니다. 최근에 고친 순서입니다.' : '이 브라우저에 저장한 프로젝트입니다. 최근에 고친 순서입니다.')
+    : !ready ? '다른 담당자의 프로젝트를 불러오는 중입니다.'
+    : BOARD.state === 'denied' ? '지금은 내 프로젝트만 보입니다. 다른 담당자의 프로젝트는 서버 규칙을 게시한 뒤에 보입니다.'
+    : BOARD.state === 'failed' ? '지금은 내 프로젝트만 보입니다. 다른 담당자의 프로젝트를 불러오지 못했습니다. 잠시 뒤 이 화면을 다시 열어 주세요.'
+    : '모든 담당자의 프로젝트입니다. 최근에 고친 순서입니다.';
 }
 
 /* ───────── 프로젝트 ───────── */

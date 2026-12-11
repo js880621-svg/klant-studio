@@ -164,6 +164,7 @@ function applyRole(){
   if(p) p.hidden = false; if(a) a.hidden = !(site && admin && inside);
   const g = $('[data-nav="plugin"]'); if(g) g.hidden = !(admin && (!site || inside));   /* Plug-in은 관리자에게만 */
   if(!admin) plugForget();                                    /* 관리자가 보던 목록을 화면에 남기지 않는다 */
+  if(site && !inside) boardForget();                          /* 로그아웃하면 프로젝트 현황도 비운다 */
   const who = $('#who'); who.hidden = !inside; if(inside) who.textContent = (Site.me.name || Site.me.loginId) + ' · ' + LOGIN_ROLE[S.role];
   if(site){ $('#chipStore').hidden = true; $('#chipRole').hidden = true; }
 }
