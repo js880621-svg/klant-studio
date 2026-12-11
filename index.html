@@ -1324,7 +1324,12 @@ function checkedGlb(buffer){
   let json; try{ json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLen)).replace(/\0+$/, '').trim()); }catch(e){ throw new Error('GLB 정보를 읽을 수 없습니다.'); }
   if((json.buffers || []).concat(json.images || []).some(x => x.uri && !/^data:/i.test(x.uri))) throw new Error('외부 파일 참조가 있습니다. 재질과 이미지를 포함한 GLB로 내보내세요.');
   if((json.skins || []).length || (json.animations || []).length) throw new Error('움직임이 없는 가구 부품 GLB로 등록하세요.');
-  const verts = (json.accessors || []).reduce((s, a) => s + (a.type === 'VEC3' ? Number(a.count) || 0 : 0), 0);
+  /* 함께 올려 둔 로더에는 압축 해제기가 없다. 읽지 못하는 압축 모델은 여기서 이유를 알려 거절한다.
+     meshopt는 필수일 때만 못 읽고(선택이면 압축하지 않은 대체 데이터를 읽는다), Draco는 쓰이기만 해도 못 읽는다. */
+  const extUsed = Array.isArray(json.extensionsUsed) ? json.extensionsUsed : [], extNeed = Array.isArray(json.extensionsRequired) ? json.extensionsRequired : [];
+  if(extNeed.includes('EXT_meshopt_compression')) throw new Error('압축된 GLB(meshopt)는 아직 읽지 못합니다. 압축하지 않고 내보낸 GLB로 등록하세요.');
+  if(extUsed.concat(extNeed).includes('KHR_draco_mesh_compression')) throw new Error('압축된 GLB(Draco)는 아직 읽지 못합니다. 압축하지 않고 내보낸 GLB로 등록하세요.');
+  const verts =(json.accessors || []).reduce((s, a) => s + (a.type === 'VEC3' ? Number(a.count) || 0 : 0), 0);
   if(verts > 1500000) throw new Error('모델이 너무 복잡합니다. 정점 수를 줄인 GLB로 등록하세요.');
   return json;
 }
