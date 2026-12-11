@@ -310,8 +310,8 @@ function previewItem(it){
 }
 /* 왼쪽: 부품 추가 · 배치 목록 · 세부 수정 */
 function renderPal(){
-  const ae = document.activeElement, typing = !!(ae && ae.id === 'codeIn'), caret = typing ? [ae.selectionStart, ae.selectionEnd] : null;
   const p = S.cur, body = $('#palBody'), kit = catOf(p) === 'kitchen'; body.textContent = '';
+  renderCodeEntry();
   $('#palTabs').hidden = kit;
   $$('#palTabs button').forEach(b => press(b, b.dataset.ptab === S.ptab));
   $('#cntParts').textContent = p.parts.length ? '(' + p.parts.length + ')' : '';
@@ -334,27 +334,42 @@ function renderPal(){
   const filter=(label,value,values,update)=>h('label',{class:'fld'},h('span',{text:label}),h('span',{class:'inp'},h('select',{'aria-label':label,value:value||'',onchange:e=>{update(e.target.value);renderPal();}},h('option',{value:'',text:'전체'}),values.map(v=>h('option',{value:v,text:v})))));
   body.append(h('div',{class:'grid2'},filter('브랜드',S.brandFilter,brands,v=>{S.brandFilter=v;S.modelFilter='';}),filter('모델',S.modelFilter,models,v=>{S.modelFilter=v;})));
   body.append(h('div', {class: 'group'}, h('h3', null, '품목 ', S.catSample ? h('span', {class: 'tag', text: '샘플 단가'}) : null),
-    codeBox(),
     h('div', {class: 'chips', id: 'catChips', role: 'group', 'aria-label': '품목 분류'}, cats.map(c => chip(c[1], S.cat === c[0], () => { S.cat = c[0]; renderPal(); }))),
     h('div', {class: 'cards', id: 'cardsBox'})));
   fillCards(false);
-  if(typing){ const el = $('#codeIn'); if(el){ el.focus(); try{ el.setSelectionRange(caret[0], caret[1]); }catch(e){} } }
   if(PV.ok) drawNowSoon();
+}
+/* 코드는 목록 탭과 카탈로그 스크롤에 관계없이 같은 위치에서 입력한다. */
+function renderCodeEntry(){
+  const host = $('#catalogQuickBox'); if(!host || !S.cur) return;
+  const ae = document.activeElement, typing = !!(ae && ae.id === 'codeIn'), caret = typing ? [ae.selectionStart, ae.selectionEnd] : null;
+  host.hidden = catOf(S.cur) === 'kitchen'; host.replaceChildren(); if(host.hidden) return;
+  host.append(codeBox()); updateCodePreview();
+  if(typing){ const input = $('#codeIn'); input.focus({preventScroll:true}); try{ input.setSelectionRange(caret[0], caret[1]); }catch(e){} }
+}
+function updateCodePreview(){
+  const el = $('#codePreview'); if(!el) return;
+  const tokens = parseCodes(S.codeText), bay = S.bay == null ? 0 : S.bay;
+  if(!tokens.length){ el.textContent = bays(S.cur).length ? (bay + 1) + '번 칸에 추가 · 부품을 선택하면 코드로 교체할 수 있습니다.' : '선반·행거바·서랍을 처음 넣으면 칸과 포스트가 함께 만들어집니다.'; return; }
+  el.textContent = tokens.slice(0,3).map(t => t.item && !t.why ? t.item.code + ' × ' + t.qty + ' · ' + (t.bay == null ? bay + 1 : t.bay) + '번 칸' : (t.code || t.raw) + ' · ' + t.why).join(' / ') + (tokens.length > 3 ? ' 외 ' + (tokens.length - 3) + '개' : '');
 }
 /* 품목 코드 입력: 치는 동안 아래 목록이 좁혀지고, Enter를 누르면 선택한 칸에 놓인다 */
 function codeBox(){
   const part = partById(S.sel), m = S.codeMsg;
-  const inp = h('input', {type: 'text', id: 'codeIn', placeholder: '예: KH-SM40*2, KH-HB01', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 400, 'aria-label': '품목 코드 입력', 'aria-describedby': 'codeHelp', value: S.codeText || '',
-    oninput: e => { S.codeText = e.target.value; if(S.codeMsg){ S.codeMsg = null; const el = $('#codeMsg'); if(el) el.hidden = true; } fillCards(true); },
+  const example = S.catalog.find(it => it.key === 'shelf-metal') || S.catalog[0];
+  const inp = h('input', {type: 'text', id: 'codeIn', placeholder: example ? '예: ' + example.code + '*2' : '등록된 품목 코드', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 400, 'aria-label': '품목 코드 입력', 'aria-describedby': 'codeHelp codePreview', value: S.codeText || '',
+    oninput: e => { S.codeText = e.target.value; if(S.codeMsg){ S.codeMsg = null; const el = $('#codeMsg'); if(el) el.hidden = true; } fillCards(true); updateCodePreview(); },
     onkeydown: e => {
       if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); runCodes(e.shiftKey); }
-      else if(e.key === 'Escape' && S.codeText){ e.stopPropagation(); S.codeText = ''; S.codeMsg = null; e.target.value = ''; const el = $('#codeMsg'); if(el) el.hidden = true; fillCards(true); }
+      else if(e.key === 'Escape' && S.codeText){ e.stopPropagation(); S.codeText = ''; S.codeMsg = null; e.target.value = ''; const el = $('#codeMsg'); if(el) el.hidden = true; fillCards(true); updateCodePreview(); }
     }});
   return h('div', {class: 'codebox'},
+    h('label', {class:'code-label', htmlFor:'codeIn', text:'품목 코드로 빠르게 배치'}),
     h('div', {class: 'coderow'}, h('span', {class: 'inp'}, inp), h('button', {type: 'button', class: 'btn primary', text: '넣기', onclick: () => runCodes(false)})),
     part ? h('button', {type: 'button', class: 'btn sm', title: '코드 칸에서 Shift+Enter를 눌러도 됩니다', text: '선택한 ' + TYPE[part.type] + ' 바꾸기', onclick: () => runCodes(true)}) : null,
     h('div', {class: 'codemsg', id: 'codeMsg', role: 'status', hidden: !m}, m && m.ok ? h('p', {text: m.ok}) : null, m ? m.bad.map(x => h('p', {class: 'bad', text: x})) : null),
-    h('p', {class: 'note', id: 'codeHelp', text: '품목 코드를 적고 Enter를 누르면 선택한 칸에 바로 놓입니다. 여러 개는 쉼표, 수량은 *2, 칸은 @2로 적습니다.'}));
+    h('p', {class:'note code-preview', id:'codePreview', role:'status', 'aria-live':'polite'}),
+    h('p', {class: 'note', id: 'codeHelp', text: 'Enter 넣기 · Shift+Enter 교체. 수량 *2, 칸 @2, 여러 코드는 쉼표. 전체 입력을 검토한 뒤 한 번에 반영합니다.'}));
 }
 function fillCards(preview){
   const box = $('#cardsBox'); if(!box) return;
@@ -367,32 +382,37 @@ function fillCards(preview){
 }
 /* 입력한 코드를 실행한다: 넣기(여러 개 가능) 또는 선택한 부품 바꾸기(코드 하나) */
 function runCodes(replace){
-  const p = S.cur, toks = parseCodes(S.codeText);
+  const p = S.cur; if(!p) return;
+  const toks = parseCodes(S.codeText);
   const stop = text => { S.codeMsg = {ok: null, bad: [text]}; renderPal(); };
   if(!toks.length){ stop('품목 코드를 입력하세요.'); return; }
-  const keep = {parts: clone(p.parts), acc: clone(p.acc), bay: S.bay};
-  const undo = () => { p.parts = keep.parts; p.acc = keep.acc; S.sel = null; S.bay = keep.bay; S.editing = false; S.codeMsg = null; changed(); };
+  const invalid = toks.filter(t => !t.item || t.why);
+  if(invalid.length){ stop(invalid.map(t => (t.code || t.raw) + ': ' + t.why).join(' / ') + ' 입력한 배치는 변경하지 않았습니다.'); return; }
+  const keep = {parts: clone(p.parts), acc: clone(p.acc || []), bay: S.bay, sel:S.sel};
+  const undo = () => { if(S.cur !== p) return; p.parts = clone(keep.parts); p.acc = clone(keep.acc); S.sel = keep.sel; S.bay = keep.bay; S.editing = false; S.codeMsg = null; changed(); };
   if(replace){
     const part = partById(S.sel), t = toks[0];
     if(!part){ stop('바꿀 부품을 먼저 고르세요.'); return; }
     if(toks.length > 1){ stop('바꾸기에는 코드를 하나만 적어 주세요.'); return; }
-    if(!t.item){ stop(t.code + ': ' + t.why); return; }
+    if(t.qtySpecified || t.baySpecified){ stop('교체할 때는 수량과 칸 지정 없이 품목 코드 하나만 입력하세요.'); return; }
     const r = swapPart(p, part, t.item); if(r.err){ stop(r.err); return; }
     S.sel = r.part.id; S.codeText = ''; S.codeMsg = {ok: '선택한 부품을 ' + t.item.code + ' ' + t.item.name + ' 품목으로 바꿨습니다.', bad: []};
     changed(); toast('선택한 부품을 ' + t.item.code + ' 품목으로 바꿨습니다.', '되돌리기', undo); return;
   }
-  const done = [], bad = [], left = []; let count = 0;
-  toks.forEach(t => {
-    if(!t.item){ bad.push((t.code || t.raw) + ': ' + t.why); left.push(t.raw); return; }
-    if(t.bay != null){ if(t.bay < 1 || t.bay > bays(p).length){ bad.push(t.item.code + ': ' + t.bay + '번 칸이 없습니다.'); left.push(t.raw); return; } S.bay = t.bay - 1; S.sel = null; }
-    let ok = 0, err = '';
-    for(let i = 0; i < t.qty; i++){ const r = placeItem(t.item); if(r.err){ err = r.err; break; } ok++; }
-    if(ok){ done.push(t.item.code + (ok > 1 ? ' ' + ok + '개' : '')); count += ok; }
-    if(err){ bad.push(t.item.code + ': ' + err); if(!ok) left.push(t.raw); }
-  });
-  S.codeText = left.join(', ');
-  S.codeMsg = {ok: done.length ? done.join(', ') + ' 넣음' : null, bad};
-  if(done.length){ changed(); toast('코드로 품목 ' + count + '개를 넣었습니다.', '되돌리기', undo); } else renderPal();
+  const done = []; let next = clone(p), selection = S.sel, bay = S.bay, count = 0;
+  for(const t of toks){
+    if(t.baySpecified && (t.item.key === 'post' || t.item.key === 'acc')){ stop(t.item.code + ': 포스트는 끝에 새 칸을 만들고, 부속은 프로젝트 수량으로 추가합니다. 이 품목에는 칸 번호를 지정하지 마세요.'); return; }
+    if(t.bay != null){ bay = t.bay - 1; selection = null; }
+    for(let i = 0; i < t.qty; i++){
+      const r = proposeCatalogPlacement(next, t.item, bay, selection);
+      if(!r.valid){ stop(t.item.code + ': ' + r.err + ' 입력한 배치는 변경하지 않았습니다.'); return; }
+      next = r.project; selection = r.selection; bay = r.bayIndex; count++;
+    }
+    done.push(t.item.code + (t.qty > 1 ? ' ' + t.qty + '개' : ''));
+  }
+  p.parts = next.parts; p.acc = next.acc; S.sel = selection; S.bay = bay;
+  S.codeText = ''; S.codeMsg = {ok: done.join(', ') + ' 넣음', bad:[]};
+  changed(); toast('코드로 품목 ' + count + '개를 넣었습니다.', '되돌리기', undo);
 }
 let nowQueued = false;
 function drawNowSoon(){ if(nowQueued) return; nowQueued = true; requestAnimationFrame(() => { nowQueued = false; drawNow(); }); }
@@ -404,26 +424,23 @@ function card(it){
     h('span', {class: 'plus', 'aria-hidden': 'true', text: '+'}));
 }
 function doAddBay(){
-  const p = S.cur; if(!addBay(p, S.bayW)){ toast('공간 폭이 모자라 칸을 더 넣을 수 없습니다.'); return; }
+  const p = S.cur; if(!addBay(p, S.bayW)){ toast(addBay.lastError || '칸을 더 넣을 수 없습니다. 공간과 제작 조건을 확인하세요.'); return; }
   S.sel = null; S.bay = bays(p).length - 1; changed();
 }
 function doAutoLayout(){
-  const p = S.cur, run = () => { autoLayout(p, S.bayW); S.sel = null; S.bay = 0; changed(); if(V.ok) V.setCam('home'); };
-  if(p.parts.length){ const keep = clone(p.parts); run(); toast('공간에 맞춰 다시 채웠습니다.', '되돌리기', () => { p.parts = keep; S.sel = null; changed(); }); } else run();
+  const p = S.cur, next = clone(p), keep = clone(p.parts);
+  autoLayout(next, S.bayW); const checked = validateDesign(next);
+  if(!checked.valid){ toast(checked.errors[0].message + ' 기존 배치는 유지했습니다. 칸 폭과 제작 조건을 확인하세요.'); return; }
+  p.parts = next.parts; S.sel = null; S.bay = 0; changed(); if(V.ok) V.setCam('home');
+  if(keep.length) toast('공간에 맞춰 다시 채웠습니다.', '되돌리기', () => { if(S.cur !== p) return; p.parts = clone(keep); S.sel = null; changed(); });
 }
 /* 품목 하나를 설계에 놓는다(화면 갱신은 부르는 쪽에서). 못 놓으면 {err} */
 function placeItem(it){
-  const p = S.cur;
-  if(it.key === 'post'){ if(!addBay(p, S.bayW,it)) return {err: '공간 폭이 모자라 칸을 더 넣을 수 없습니다.'}; S.sel = null; S.bay = bays(p).length - 1; return {}; }
-  if(it.key === 'acc'){ const a = p.acc.find(x => x.ref === it.id); if(a) a.qty = num(a.qty, 1) + 1; else p.acc.push({ref: it.id, qty: 1}); return {acc: true}; }
-  if(it.key === 'led'){
-    let s = partById(S.sel); if(!s || s.type !== 'shelf' || s.led){ const b = bays(p)[S.bay == null ? 0 : S.bay]; s = b ? inBay(p, b).filter(x => x.type === 'shelf' && !x.led).sort((a, c) => c.y - a.y)[0] : null; }
-    if(!s) return {err: '조명을 넣을 선반이 없습니다. 선반을 먼저 넣으세요.'};
-    s.led = true; s.ledCatalogId=it.id; S.sel = s.id; return {};
-  }
-  const res = autoPlace(p, it, S.bay == null ? 0 : S.bay); if(res.err) return res;
-  res.part.model=modelSnapshot(it);res.part.brand=it.brand||'';res.part.modelName=it.modelName||it.line||'';res.part.catalogSource=it.source||'';
-  p.parts.push(res.part); S.sel = res.part.id; const b = bayOfPart(p, res.part); if(b) S.bay = b.i; return {};
+  const p = S.cur, result = proposeCatalogPlacement(p, it, S.bay, S.sel);
+  if(!result.valid) return {err:result.err};
+  p.parts = result.project.parts; p.acc = result.project.acc;
+  S.sel = result.selection; S.bay = result.bayIndex;
+  return {acc:!!result.acc};
 }
 function addItem(it){
   const r = placeItem(it); if(r.err){ toast(r.err); return; }
@@ -516,11 +533,11 @@ function renderCtx(){
   const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = ''; c.classList.toggle('wide', S.stage === 'elev');
   if(S.stage === 'render'){ c.hidden = true; return; }
   if(part){
-    c.hidden = false; c.append(h('b', {text: TYPE[part.type]}));
-    if(part.type === 'post') c.append(chipset('높이', [2000, 2200, 2300, 2400].filter(v => v <= p.room.h), part.h, v => { part.h = v; changed(); }));
-    if(part.type === 'shelf') c.append(chipset('깊이', [300, 350, 400, 450], part.d, v => { part.d = v; changed(); }), sep(), h('div', {class: 'chips'}, chip(part.led ? '조명 켬' : '조명 끔', !!part.led, () => { part.led = !part.led; changed(); })));
-    if(part.type === 'drawer') c.append(chipset('단', [2, 3, 4], part.rows, v => { part.rows = v; changed(); }));
-    c.append(sep(), h('button', {type: 'button', class: 'btn sm quiet', text: '세부 수정', onclick: () => { S.editing = true; S.ptab = 'add'; renderPal(); }}));
+    c.hidden = false; c.append(h('b', {text: TYPE[part.type] + (part.code ? ' · ' + part.code : '')}));
+    if(part.type === 'post') c.append(chipset('높이', [2000, 2200, 2300, 2400].filter(v => v <= p.room.h), part.h, v => quickPartPatch(part.id, {h:v})));
+    if(part.type === 'shelf') c.append(chipset('깊이', [300, 350, 400, 450], part.d, v => quickPartPatch(part.id, {d:v})), sep(), h('div', {class: 'chips'}, chip(part.led ? '조명 켬' : '조명 끔', !!part.led, () => quickPartPatch(part.id, {led:!part.led}))));
+    if(part.type === 'drawer') c.append(chipset('단', [2, 3, 4], part.rows, v => quickPartPatch(part.id, {rows:v})));
+    c.append(sep(), h('button', {type: 'button', class: 'btn sm quiet', text: '세부 수정', onclick: openSelectedInspector}));
     if(part.type !== 'post') c.append(h('button', {type: 'button', class: 'btn sm quiet', text: '복제', onclick: () => dup(part)}));
     c.append(h('button', {type: 'button', class: 'btn sm danger', text: '삭제', onclick: () => removePart(part.id)}));
   } else if(S.bay != null && bays(p)[S.bay]){
@@ -528,6 +545,16 @@ function renderCtx(){
     c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast('공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
       h('button', {type: 'button', class: 'btn sm danger', text: '칸 삭제', onclick: () => { const keep = clone(p.parts); removeBay(p, b.i); const n = bays(p).length; S.bay = n ? Math.min(b.i, n - 1) : null; changed(); toast((b.i + 1) + '번 칸을 지웠습니다.', '되돌리기', () => { p.parts = keep; changed(); }); }}));
   } else c.hidden = true;
+}
+function quickPartPatch(id, patch){
+  const p = S.cur, result = proposalMove(p, id, patch);
+  if(!result.valid){ toast(((result.newErrors || [])[0] || (result.blockingErrors || [])[0] || result.errors[0] || {}).message || '등록된 제작 조건과 공간 치수를 확인하세요.'); return false; }
+  p.parts = result.project.parts; changed(); return true;
+}
+function openSelectedInspector(){
+  const panel = $('#inspectorPanel'); panel.open = true; S.inspectorTab = 'size'; renderInspector();
+  panel.scrollIntoView({block:'nearest'});
+  const input = $('#inspectorBody').querySelector('input:not([type="hidden"]),select'); if(input) input.focus({preventScroll:true});
 }
 /* 오른쪽: 견적 */
 function renderEst(){
@@ -1122,7 +1149,7 @@ function onMode(){
 }
 function onCatalog(){
   useCatalog();
-  if(inWork() && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); renderEst(); }
+  if(inWork() && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); else renderCodeEntry(); renderEst(); renderInspector(); }
   if(S.view === 'products' && !$('#prodTable').contains(document.activeElement)) renderProducts();
   if(S.view === 'projects') renderProjects();
 }
