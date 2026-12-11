@@ -142,20 +142,67 @@ function lightingIssue(part){
   if(part.ledOff != null && (!registeredNumber(part.ledOff) || Number(part.ledOff) < 0 || Number(part.ledOff) > num(part.d))) return '조명 깊이 위치는 선반 앞쪽부터 깊이 범위 안에 입력하세요.';
   return '';
 }
+/* ───────── 추가 부속 ─────────
+   제품(accessories: [{ref, qtyPer, per?: 'piece'|'m', inheritFinish?}])에 딸린 부속을 견적에 자동으로 더한다.
+   놓은 제품 1개마다(per 'm'이면 그 제품 길이 1m마다) 더한다. 부속의 부속, LED와 직접 넣은 부속(p.acc)의 부속은 펼치지 않는다.
+   자동 부속은 프로젝트에 저장하지 않고 견적 때마다 배치에서 계산한다. 규칙: 카탈로그·견적데이터팀 klant-accessories-parts 2절 */
+const ACC_PER = ['piece', 'm'];
+const round6 = x => Math.round(x * 1e6) / 1e6;
+const accLinks = it => Array.isArray(it && it.accessories) ? it.accessories : [];
+const unitWord = it => it && it.unit === 'M' ? 'm' : '개';
+const qtyFmt = n => (Math.round(num(n) * 100) / 100).toLocaleString('ko-KR');   /* 부속 수량(0.01 단위까지) */
+/* 표·단가표의 읽기 전용 요약: "포스트 엔드캡 ×2 · 클립 ×3/m" */
+const accSummary = it => accLinks(it).map(l => { const a = S.catalog.find(i => i.id === l.ref); return (a ? a.name || a.code : '삭제된 제품') + ' ×' + qtyFmt(l.qtyPer) + (l.per === 'm' ? '/m' : ''); }).join(' · ');
+function accessoryLinkIssue(parent, link){
+  if(!link || typeof link !== 'object' || Array.isArray(link)) return '추가 부속 연결 형식이 올바르지 않습니다.';
+  const per = link.per == null || link.per === '' ? 'piece' : link.per;
+  if(!ACC_PER.includes(per)) return '추가 부속 기준(개당/m당)을 확인하세요.';
+  if(!registeredNumber(link.qtyPer) || Number(link.qtyPer) <= 0) return '추가 부속 수량을 확인하세요.';
+  if(per === 'm' && parent.unit !== 'M') return 'm당 부속은 길이(M) 단위 제품에만 연결할 수 있습니다.';
+  if(link.ref === parent.id) return '자기 자신을 부속으로 연결할 수 없습니다.';
+  const it = S.catalog.find(i => i.id === link.ref);
+  if(!it) return '연결된 부속 품목이 없습니다.';
+  if(it.key !== 'acc') return '추가 부속은 부속(acc) 품목만 연결할 수 있습니다.';
+  if(per === 'piece' && it.unit === 'EA' && !Number.isInteger(Number(link.qtyPer))) return '개 단위 부속의 개당 수량은 정수여야 합니다.';
+  return '';
+}
+/* 놓은 제품 1개에 붙는 부속 수량. m당이면 제품마다 길이(mm 정수)로 계산하고, 개 단위 부속은 제품마다 올린다 */
+function accessoryQty(link, part, acc){
+  const q = Number(link.qtyPer);
+  if((link.per || 'piece') === 'piece') return q;
+  const raw = round6(q * Math.round(num(lenOf(part))) / 1000);
+  return acc.unit === 'EA' ? Math.ceil(raw) : raw;
+}
 function estimate(p){
-  const by = new Map(), missing = new Set(), unresolved = []; let ledLen = 0;
+  const by = new Map(), missing = new Set(), unresolved = [], autoBy = new Map(), manualBy = new Map(); let ledLen = 0;
   const issue = (key, part, reason) => { missing.add(key); unresolved.push({partId: part && part.id || null, key, code: part && part.code || '', reason}); };
-  const add = (it, qty, part, key) => {
+  /* src: 'auto' = 추가 부속, 'manual' = 직접 넣은 부속. 자동 부속이 들어간 줄에만 autoQty·manualQty를 남긴다 */
+  const add = (it, qty, part, key, src) => {
     const dims = part && part.type ? {w: part.w == null ? null : part.w, h: part.h == null ? null : part.h, d: part.d == null ? null : part.d} : null;
     const finish = part && part.finish || '', token = JSON.stringify([it.id, dims, finish, part && part.ralCode || '']);
-    const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && part.type ? finName(part) : '', sample: !!it.sample};
+    const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && (part.type || part.finishOf) ? finName(part) : '', sample: !!it.sample};
     if(!registeredNumber(qty) || Number(qty) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
-    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id); by.set(token, L);
+    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id);
+    const tally = src === 'auto' ? autoBy : src === 'manual' ? manualBy : null; if(tally) tally.set(it.id, round6((tally.get(it.id) || 0) + Number(qty)));
+    if(src === 'auto' || L.autoQty != null){
+      if(L.autoQty == null){ L.autoQty = 0; L.manualQty = round6(L.qty - Number(qty)); }
+      if(src === 'auto') L.autoQty = round6(L.autoQty + Number(qty)); else if(src === 'manual') L.manualQty = round6(L.manualQty + Number(qty));
+      L.qty = round6(L.qty);
+    }
+    by.set(token, L);
   };
   for(const part of p.parts || []){
     const key = keyOf(part), it = part.catalogId || String(part.code || '').trim() ? catFind(key, part.code, part.catalogId) : null;
     if(it) add(it, it.unit === 'M' ? lenOf(part) / 1000 : 1, part, key);
     else issue(key, part, part.catalogId || part.code ? '연결된 품목이 없거나 같은 코드가 중복됩니다.' : '견적 품목을 선택하세요.');
+    /* 추가 부속: 놓은 제품 1개마다. 제품을 찾지 못한 부품은 무엇이 붙는지 모르므로 만들지 않는다 */
+    if(it) for(const link of accLinks(it)){
+      const why = accessoryLinkIssue(it, link);
+      if(why){ issue('acc', {id: part.id, code: it.code}, why); continue; }
+      const acc = S.catalog.find(i => i.id === link.ref);
+      const who = link.inheritFinish ? {id: part.id, code: acc.code, finish: part.finish, ral: part.ral, ralCode: part.ralCode, finishOf: true} : {id: part.id, code: acc.code};
+      add(acc, accessoryQty(link, part, acc), who, 'acc', 'auto');
+    }
     if(part.type === 'shelf' && part.led){
       const lightingError = lightingIssue(part);
       if(lightingError){ issue('led', part, lightingError); continue; }
@@ -168,7 +215,7 @@ function estimate(p){
   }
   for(const a of p.acc || []){
     const it = S.catalog.find(i => i.id === a.ref);
-    if(it) add(it, a.qty, {id: a.id || a.ref, code: it.code}, it.key);
+    if(it) add(it, a.qty, {id: a.id || a.ref, code: it.code}, it.key, 'manual');
     else issue('acc', {id: a.id || a.ref, code: a.code || a.ref}, '등록되지 않은 부속입니다.');
   }
   const lines = Array.from(by.values()).map(L => {
@@ -184,9 +231,13 @@ function estimate(p){
     else { L.amount = Math.round(L.qty * Number(it.price)); L.status = 'confirmed'; }
     return L;
   });
+  /* 같은 부속을 자동과 직접 양쪽에서 넣었으면 더하고(직접 = 여분) 알린다. 완료(isComplete)는 막지 않는다.
+     '마감 따라감' 자동 줄은 마감별로 따로 서서 직접 넣은 줄과 합쳐지지 않으므로, 줄이 아니라 부속(품목 id)마다 센다 */
+  const accessoryOverlap = Array.from(autoBy.keys()).filter(id => manualBy.get(id) > 0).map(id => { const it = S.catalog.find(i => i.id === id) || {}, autoQty = autoBy.get(id), manualQty = manualBy.get(id);
+    return {ref: id, code: it.code || '', autoQty, manualQty, message: '자동 부속 ' + autoQty + '개에 직접 넣은 ' + manualQty + '개가 더해졌습니다. 여분이 아니면 직접 넣은 수량을 지우세요.'}; });
   return {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
     missing: Array.from(missing), unresolved, confirmedCount: lines.filter(l => l.status === 'confirmed').length,
-    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample)};
+    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap};
 }
 
 /* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */
@@ -246,7 +297,8 @@ function validateDesign(p){
       if(registeredNumber(rule.step) && Number(rule.step) > 0){ const base = registeredNumber(rule.base) ? Number(rule.base) : registeredNumber(rule.min) ? Number(rule.min) : 0, q = (value - base) / Number(rule.step); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'step-' + k, k.toUpperCase() + ' 변경 단위는 ' + rule.step + 'mm입니다.'); }
     });
     if(c.fixed) Object.keys(c.fixed).forEach(k => { if(registeredNumber(c.fixed[k]) && Math.abs(num(part[k]) - Number(c.fixed[k])) > .01) push(errors, part, 'fixed-' + k, k.toUpperCase() + ' 고정 규격 ' + c.fixed[k] + 'mm를 유지해야 합니다.'); });
-    [['finishes', 'finish', '마감'], ['materials', 'mat', '재질'], ['hardware', 'hardware', '하드웨어']].forEach(([key, field, label]) => { if(Array.isArray(c[key]) && c[key].length && !c[key].includes(part[field])) push(errors, part, 'option-' + field, '등록된 ' + label + ' 옵션을 선택하세요.'); });
+    /* constraints.hardware는 검사하지 않는다(값은 보존). 부품에 하드웨어를 고르는 자리가 없어 목록을 넣으면 모든 부품이 오류가 됐다. 따라붙는 수량은 추가 부속이 맡는다 */
+    [['finishes', 'finish', '마감'], ['materials', 'mat', '재질']].forEach(([key, field, label]) => { if(Array.isArray(c[key]) && c[key].length && !c[key].includes(part[field])) push(errors, part, 'option-' + field, '등록된 ' + label + ' 옵션을 선택하세요.'); });
     if(Array.isArray(c.incompatibleKeys) && c.incompatibleKeys.length){ const b = bayOfPart(p, part); if(b && inBay(p, b).some(q => q.id !== part.id && c.incompatibleKeys.includes(keyOf(q)))) push(errors, part, 'combination', '같은 칸의 부품 조합이 등록된 조건과 맞지 않습니다.'); }
     if(registeredNumber(c.mountPitch) && Number(c.mountPitch) > 0 && !isPost){ const q = (y - num(c.mountOrigin)) / Number(c.mountPitch); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'mount-pitch', '등록된 설치 간격 ' + c.mountPitch + 'mm에 맞춰 위치를 지정하세요.'); }
   }

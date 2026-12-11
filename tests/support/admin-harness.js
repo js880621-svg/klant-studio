@@ -17,7 +17,8 @@ function sourceBetween(text, start, end){
 }
 const uiSource = [
   sourceBetween(ui, 'let toastTimer', 'function bigImage'),
-  sourceBetween(ui, '/* ───────── 제품 관리', '/* ───────── 자료실')
+  sourceBetween(ui, '/* ───────── 제품 관리', '/* ───────── 자료실'),
+  sourceBetween(ui, 'function renderEst()', 'function openQuote()')
 ].join('\n');
 
 function dom(){
@@ -59,7 +60,7 @@ function dom(){
   document.body = element('body');
   document.querySelector = s => document.body.querySelector(s);
   document.querySelectorAll = s => document.body.querySelectorAll(s);
-  for(const id of ['veil', 'toast', 'prodSeg', 'prodNote', 'prodZones', 'prodTable', 'prodEmpty']){ const e = element(); e.id = id; document.body.append(e); }
+  for(const id of ['veil', 'toast', 'prodSeg', 'prodNote', 'prodZones', 'prodTable', 'prodEmpty', 'estBody', 'sampleTag', 'stageQuoteTotal', 'totalWon', 'stageQuoteStatus', 'quoteStatus', 'btnPrintQuote']){ const e = element(); e.id = id; document.body.append(e); }
   const add = element('button'); add.id = 'btnAddItem'; document.body.append(add);
   return document;
 }
@@ -76,7 +77,7 @@ function harness(rows, admin = true){
   };
   vm.createContext(context);
   vm.runInContext(core + '\n' + workflow + '\n' + uiSource + `
-globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, estimate};
+globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, estimate, renderEst};
 })();`, context);
   const a = context.api, saves = [];
   a.S.admin = admin; a.Store.mode = 'local';
