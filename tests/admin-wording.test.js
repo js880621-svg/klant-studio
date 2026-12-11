@@ -12,8 +12,8 @@ const pageHead = between(head, 'id="v-products"', 'id="prodNote"');
 const screen = between(ui, '/* ───────── 제품 관리', '/* ───────── 자료실');
 const specDialog = between(flow, 'function catalogueSpecs', 'function showAdminProjects');
 
-test('the product-management header offers 제품 / 단가표 and a 제품 추가 button', () => {
-  assert.match(pageHead, /data-prod="items">제품</);
+test('the product-management header offers 카드 / 표 / 단가표 (D-1) and a 제품 추가 button', () => {
+  assert.match(pageHead, /data-prod="cards">카드<\/button><button type="button" data-prod="items">표</);
   assert.match(pageHead, /data-prod="prices">단가표</);
   assert.match(pageHead, /id="btnAddItem">제품 추가</);
   assert.doesNotMatch(pageHead, /품목 단가|품목 등록/);

@@ -158,7 +158,13 @@ function catalogueSpecs(it){
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
-  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
+  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),
+    /* 5단계: 분류·공급 구분·제조사(모두 선택, 보여 주기·찾기 전용). 빈 값은 ''로 저장한다 */
+    h('label',{class:'fld'},h('span',{text:'분류 (선택)'}),h('span',{class:'inp'},h('input',{id:'specCategory',maxlength:40,list:'specCategoryList',value:d.category||'',onchange:e=>{d.category=e.target.value.trim();}}),h('datalist',{id:'specCategoryList'},[...new Set(S.catalog.map(x=>String(x.category||'').trim()).filter(Boolean))].map(c=>h('option',{value:c}))))),
+    h('p',{class:'note',text:'비우면 종류('+(KEYS[d.key]||'')+')로 보입니다. 카드·찾기에만 씁니다.'}),
+    h('label',{class:'fld'},h('span',{text:'공급 구분 (선택)'}),h('select',{id:'specSupply',value:SUPPLY[d.supplyType]!=null?(d.supplyType||''):'',onchange:e=>{d.supplyType=e.target.value;}},Object.keys(SUPPLY).map(k=>h('option',{value:k,text:SUPPLY[k]})))),
+    h('label',{class:'fld'},h('span',{text:'제조사·공급사 (선택)'}),h('span',{class:'inp'},h('input',{id:'specMaker',maxlength:60,value:d.maker||'',onchange:e=>{d.maker=e.target.value.trim();}}))),
+    h('p',{class:'note',text:'작업자 계정에도 보입니다. 거래처에 알리면 안 되는 이름은 적지 마세요.'}),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
     /* 쓰는 파트: 여러 개. 누르기 전에는 d.areas를 만들지 않는다(파트를 정하지 않은 옛 제품에 빈 칸을 더하지 않음) */
     h('div',{class:'specsec'},h('b',{text:'쓰는 파트'}),h('span',{class:'note',text:' 여러 개 고를 수 있습니다'}),
       h('div',{class:'areatog',role:'group','aria-label':'쓰는 파트',id:'specAreas'},Object.keys(AREAS).map(a=>{const b=h('button',{type:'button','data-area':a,'aria-pressed':areasOf(d).includes(a)?'true':'false',text:AREAS[a],onclick:()=>{d.areas=withArea(d.areas,a,!areasOf(d).includes(a));press(b,areasOf(d).includes(a));}});return b;})),
