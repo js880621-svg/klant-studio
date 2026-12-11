@@ -151,19 +151,22 @@ function accessoryEditor(d){
   draw();
   return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
 }
-/* GLB 단위 확인: 읽은 크기를 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다 */
+/* GLB 단위 확인: 읽은 크기(폭×높이×깊이)와 다음 행동을 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다.
+   잘못된 단위일 가능성이 큰 상황이라 포커스는 등록하지 않는 쪽('취소')에 둔다. 글자는 검정(빨강은 삭제 확인 전용) */
 function unitAsk(box,n,unit){
   return new Promise(done=>{
     const mm=x=>(Math.round(x*10)/10).toLocaleString('ko-KR'),pick=v=>{box.textContent='';box.hidden=true;done(v);};
+    const read=unit==='mm'?'밀리미터':'미터',other=unit==='mm'?'미터':'밀리미터';
+    const no=h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)});
     box.textContent='';box.hidden=false;
-    box.append(h('span',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm입니다('+(unit==='mm'?'밀리미터':'미터')+'로 읽음). 모델 크기 단위가 맞는지 확인하세요. '}),
-      h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),' ',
-      h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)}));
+    box.append(h('p',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm(폭×높이×깊이)입니다. '+read+'로 읽었습니다. '+other+"로 만든 모델이면 '취소'를 누르고 단위를 '"+other+"'로 바꿔 다시 등록하세요."}),
+      h('div',{class:'acts'},h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),no));
+    no.focus();
   });
 }
 function catalogueSpecs(it){
   if(!S.admin) return;
-  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('p',{class:'err',id:'unitAsk',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
+  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('div',{class:'unitask',id:'unitAsk',role:'alert',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);

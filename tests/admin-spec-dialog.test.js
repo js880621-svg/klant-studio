@@ -246,9 +246,13 @@ test('GLB 단위 확인 대기 중 제품 저장을 눌러도 확인 버튼이 �
   let puts = 0; a.Store.putModel = async () => { puts++; return 'model_x'; };
   a.catalogueSpecs(a.S.catalog[0]);
   const file = dialog(a).querySelectorAll('input').find(x => x.type === 'file');
+  a.node('modelUnit').value = 'mm';   // 미터로 만든 모델을 밀리미터로 잘못 고름
   const pick = file.onchange({target: {files: [{name: 'post-m.glb'}], value: 'post-m.glb'}}); await flush();
   const box = a.node('unitAsk'), btn = id => box.querySelectorAll('button').find(b => b.id === id);
   assert.equal(box.hidden, false); assert.ok(btn('unitOk') && btn('unitNo'), '단위 확인 버튼이 보인다');
+  assert.equal(box.role, 'alert', '화면 읽기 프로그램이 바로 읽는다');
+  assert.equal(a.document.activeElement, btn('unitNo'), "포커스는 등록하지 않는 쪽('취소')");
+  assert.match(box.textContent, /0\.9×0\.3×0\.4mm\(폭×높이×깊이\)입니다\. 밀리미터로 읽었습니다\. 미터로 만든 모델이면 '취소'를 누르고 단위를 '미터'로 바꿔 다시 등록하세요\./);
   await saveButton(a).onclick(); await flush();
   assert.equal(a.saves.length, 0, '확인 전에는 제품을 저장하지 않는다');
   assert.ok(btn('unitOk') && btn('unitNo'), '제품 저장을 눌러도 확인 버튼이 남는다');

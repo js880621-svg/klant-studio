@@ -430,6 +430,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 .dlg .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .dlg .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .dlg h3{font-size:var(--fs-small);font-weight:800;margin-bottom:6px}
 .photos{display:flex;gap:8px;flex-wrap:wrap} .photos figure{position:relative} .photos img{width:84px;height:64px;object-fit:cover;border-radius:5px;display:block;border:1px solid var(--line)} .photos button{position:absolute;right:-6px;top:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#000;color:#fff;cursor:pointer;line-height:1;font-size:var(--fs-small)}
 .err{color:var(--danger);font-size:var(--fs-small)}
+.unitask{margin-top:8px;font-size:var(--fs-small)} .unitask .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px} @media (max-width:600px){.unitask .btn{min-height:44px}} /* GLB 단위 확인 줄: 검정 글자, 버튼 한 줄 */
 .bigimg{max-width:100%;max-height:70vh;display:block;margin:auto;border-radius:6px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#000;color:#fff;border-radius:8px;padding:10px 14px;display:flex;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 32px);font-size:var(--fs-small)} .toast button{border:0;background:none;color:#fff;font-weight:800;text-decoration:underline;cursor:pointer;white-space:nowrap;flex:none}
 @media (max-width:560px){.dlg .g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -3258,19 +3259,22 @@ function accessoryEditor(d){
   draw();
   return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
 }
-/* GLB 단위 확인: 읽은 크기를 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다 */
+/* GLB 단위 확인: 읽은 크기(폭×높이×깊이)와 다음 행동을 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다.
+   잘못된 단위일 가능성이 큰 상황이라 포커스는 등록하지 않는 쪽('취소')에 둔다. 글자는 검정(빨강은 삭제 확인 전용) */
 function unitAsk(box,n,unit){
   return new Promise(done=>{
     const mm=x=>(Math.round(x*10)/10).toLocaleString('ko-KR'),pick=v=>{box.textContent='';box.hidden=true;done(v);};
+    const read=unit==='mm'?'밀리미터':'미터',other=unit==='mm'?'미터':'밀리미터';
+    const no=h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)});
     box.textContent='';box.hidden=false;
-    box.append(h('span',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm입니다('+(unit==='mm'?'밀리미터':'미터')+'로 읽음). 모델 크기 단위가 맞는지 확인하세요. '}),
-      h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),' ',
-      h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)}));
+    box.append(h('p',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm(폭×높이×깊이)입니다. '+read+'로 읽었습니다. '+other+"로 만든 모델이면 '취소'를 누르고 단위를 '"+other+"'로 바꿔 다시 등록하세요."}),
+      h('div',{class:'acts'},h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),no));
+    no.focus();
   });
 }
 function catalogueSpecs(it){
   if(!S.admin) return;
-  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('p',{class:'err',id:'unitAsk',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
+  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('div',{class:'unitask',id:'unitAsk',role:'alert',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
