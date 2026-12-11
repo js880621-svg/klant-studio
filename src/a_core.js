@@ -176,7 +176,7 @@ function accessoryQty(link, part, acc){
 /* ───────── 제품 관리 카드 보기·복사 등록(5단계) ─────────
    웹디자인팀 참조 구현(tools/klant-cards-rules.js)을 옮겼다. 3·4단계가 들어와 있으므로 '파트 미지정'(areas)과 '연결 부속 삭제됨'을 늘 본다.
    category(분류)·maker(제조사·공급사)·supplyType(공급 구분 ''|'make'|'buy')는 보여 주기·찾기 전용이고 배치·견적을 바꾸지 않는다 */
-const SUPPLY = {'': '미정', make: '자체 제작', buy: '구매'};
+const SUPPLY = {'': '정하지 않음', make: '자체 제작', buy: '외부 구매'};   /* 값은 그대로, 화면 글만(명세 4절). 선택지는 데이터팀 D-7 확인 전 */
 const PROD_VIEWS = ['cards', 'items', 'prices'];
 /* 치수(dim)를 3D 형상에 쓰는 종류. 없으면 partFromItem이 기본값으로 그린다 */
 const NEEDS_DIM = ['post', 'shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer'];
@@ -208,6 +208,9 @@ function missingInfo(it, all){
   if(gone.length) out.push({key: 'acc-gone', text: '연결 부속 삭제됨 ' + gone.length + '개'});
   return out;
 }
+/* 화면에 '빠진 정보 N'으로 세는 목록. 표·카드·'빠진 정보만'이 모두 이 함수를 쓴다.
+   예시 값은 '예시' 꼬리표로, 파트 미지정은 쓰는 파트 칸·줄로 따로 보이므로 여기서는 세지 않는다 */
+const missCore = (it, all) => missingInfo(it, all).filter(x => x.key !== 'sample' && x.key !== 'areas');
 /* 찾기: 코드·이름·분류(없으면 종류)의 일부. 대소문자 무시 */
 const categoryOf = it => String(it.category || '').trim() || KEYS[it.key] || '';
 function prodMatch(it, q){

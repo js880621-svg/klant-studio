@@ -91,7 +91,7 @@ test('first view is the table (D-2); 카드 shows one card per product and hides
   a.S.prod = 'cards'; a.LS.set('klant.prodView', 'cards'); a.renderProducts();
   assert.equal(cards(a).length, 3); assert.equal(a.node('prodTableWrap').hidden, true);
   const c1 = cards(a).find(c => c['data-id'] === 'c1');
-  assert.match(c1.textContent, /코드 없음/); assert.match(c1.textContent, /단가 미등록/); assert.match(c1.textContent, /빠진 정보 4 코드 확인 필요 · 이름 확인 필요 · 단가 확인 필요 · 파트 미지정/);
+  assert.match(c1.textContent, /코드 없음/); assert.match(c1.textContent, /단가 미등록/); assert.match(c1.textContent, /파트 미지정빠진 정보 3 코드 확인 필요 · 이름 확인 필요 · 단가 확인 필요사양/);
   assert.match(c1.textContent, /3D 그림 없음/);
   assert.equal(c1.querySelectorAll('button').length, 3);
   const b = harness(live()); b.LS.set('klant.prodView', 'cards'); b.renderProducts();
@@ -108,7 +108,7 @@ test('worker cards have no buttons and no missing-info line, only 단가 확인 
 test('search and 빠진 정보만 filter the same rows in table and cards', () => {
   const a = harness(live().concat(post())); a.renderProducts();
   const find = a.node('prodFind'), q = find.querySelector('input');
-  assert.match(find.textContent, /빠진 정보만 3제품 4개 \/ 전체 4개/);
+  assert.match(find.textContent, /빠진 정보만 2제품 4개 \/ 전체 4개/);
   q.value = '엔드캡'; q.oninput({target: q});
   assert.deepEqual(a.node('prodTable').querySelectorAll('tr').filter(t => t['data-id']).map(t => t['data-id']), ['kh-ac02']);
   q.value = '없는말'; q.oninput({target: q});
@@ -116,7 +116,7 @@ test('search and 빠진 정보만 filter the same rows in table and cards', () =
   button(a.node('prodEmpty'), '찾기 지우기').onclick();
   find.querySelector('[data-miss="1"]').onclick();
   a.S.prod = 'cards'; a.renderProducts();
-  assert.deepEqual(cards(a).map(c => c['data-id']).sort(), ['c1', 'c2', 'kh-ac02']);
+  assert.deepEqual(cards(a).map(c => c['data-id']).sort(), ['c1', 'c2']);
 });
 test('복사 등록 from the table saves one new product with the new code; the source is unchanged; a taken code is refused', async () => {
   const a = harness(live().concat(post())); a.renderProducts();
@@ -170,4 +170,36 @@ test('review fix: the overlap alert for an m accessory says m, not 개', () => {
   a.S.cur = {id: 'p1', room: {w: 4000, d: 1800, h: 2700}, parts: [{id: 'A', type: 'post', x: 200, h: 2400, code: 'T-PO01'}], acc: [{ref: 'c-tape', qty: 1}]};
   a.renderEst();
   assert.match(a.node('estBody').textContent, /시험 마감 테이프 · 추가 부속과 직접 넣은 부속이 겹칩니다추가 부속 2\.4m \+ 직접 넣은 부속 1m\./);
+});
+
+// Live-site review fixes (web design team, main bb29cda)
+const tagText = (root) => root.querySelectorAll('span').filter(s => /\bmisstag\b/.test(s.className)).map(s => s.textContent);
+test('M2: table, card and 빠진 정보만 count missing information with the same rule', () => {
+  const a = harness(live().concat(post())); a.renderProducts();
+  const counts = {};
+  for(const id of ['c1', 'c2', 'kh-ac02', 'kh-po01']) counts[id] = (tagText(rowFor(a, id))[0] || '빠진 정보 0').replace('빠진 정보 ', '');
+  a.S.prod = 'cards'; a.renderProducts();
+  for(const c of cards(a)){
+    const m = /빠진 정보 (\d+)/.exec(c.querySelector('.pcmiss').textContent);
+    assert.equal(m ? m[1] : '0', counts[c['data-id']], c['data-id']);
+  }
+  assert.deepEqual(counts, {c1: '3', c2: '3', 'kh-ac02': '0', 'kh-po01': '0'});
+  assert.match(a.node('prodFind').textContent, /빠진 정보만 2/);
+  const ac = cards(a).find(c => c['data-id'] === 'kh-ac02');
+  assert.match(ac.textContent, /빠진 정보 없음/); assert.ok(ac.querySelectorAll('span').some(s => s.className === 'tag' && s.textContent === '예시'));
+});
+test('M1: tags sit under the product name and the last cell holds only the three buttons; the missing-info tag reads out on press', () => {
+  const a = harness(live()); a.renderProducts();
+  const tr = rowFor(a, 'c1'), tds = tr.querySelectorAll('td'), last = tds[tds.length - 1];
+  assert.equal(last.className, 'rowacts');
+  assert.deepEqual(last.querySelectorAll('button').map(b => b.textContent), ['사양·3D', '복사 등록', '삭제']);
+  assert.equal(last.querySelectorAll('span').length, 0);
+  const tag = tds[1].querySelectorAll('span').find(s => /misstag/.test(s.className));
+  assert.equal(tag['aria-label'], '빠진 정보 3: 코드 확인 필요 · 이름 확인 필요 · 단가 확인 필요');
+  tag.onclick(); assert.match(a.node('toast').textContent, /빠진 정보 3: 코드 확인 필요/);
+});
+test('R3: supply type shows 정하지 않음 · 자체 제작 · 외부 구매 and stores the same values', () => {
+  const a = harness([post()]); a.catalogueSpecs(a.S.catalog[0]);
+  const sel = dialog(a).querySelectorAll('select').find(s => s.id === 'specSupply');
+  assert.deepEqual(sel.querySelectorAll('option').map(o => [o.value, o.textContent]), [['', '정하지 않음'], ['make', '자체 제작'], ['buy', '외부 구매']]);
 });

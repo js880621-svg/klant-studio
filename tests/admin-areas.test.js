@@ -46,9 +46,12 @@ test('products saved before areas existed all stay listed, under 전체 and 파�
   assert.deepEqual(rowIds(a).sort(), ['c-live1', 'c-live2', 'kh-ac02']);
   assert.deepEqual(tabs(a), [['all', '전체3', 'true'], ['kitchen', 'Kitchen0', 'false'], ['walkin', 'Walk-In0', 'false'], ['wardrobe', 'Wardrobe0', 'false'], ['none', '파트 미지정 3개 보기', 'false']]);
   for(const id of ['c-live1', 'c-live2', 'kh-ac02']){
-    assert.ok(rowFor(a, id).querySelectorAll('span').some(s => s.className === 'tag' && s.textContent === '파트 미지정'), id + ' is marked 파트 미지정');
+    assert.ok(!rowFor(a, id).querySelectorAll('span').some(s => s.className === 'tag' && s.textContent === '파트 미지정'), id + ': the table view shows 파트 미지정 by its three toggles, not a second tag');
     assert.deepEqual(areaButtons(a, id).map(b => b['aria-pressed']), ['false', 'false', 'false']);
   }
+  a.S.prod = 'prices'; a.renderProducts();
+  for(const id of ['c-live1', 'c-live2', 'kh-ac02']) assert.ok(rowFor(a, id).querySelectorAll('span').some(s => s.className === 'tag' && s.textContent === '파트 미지정'), id + ' is marked 파트 미지정 in the price list');
+  a.S.prod = 'items'; a.renderProducts();
   assert.equal(a.saves.length, 0, 'just looking saves nothing');
   assert.deepEqual(a.S.catalog.map(x => without(x)).sort((x, y) => x.id.localeCompare(y.id)), live().sort((x, y) => x.id.localeCompare(y.id)));
 });
