@@ -195,7 +195,7 @@ function openPw(){
 /* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
 function renderAccounts(){
   const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
-  $('#accNote').textContent = '작업자는 Projects와 3D Render를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정 보관은 사용을 중지하며 로그인 기록과 프로젝트는 보존합니다. 다시 사용으로 복구할 수 있습니다. Auth 계정의 영구 삭제는 서버 관리자 작업입니다.';
+  $('#accNote').textContent = '작업자는 Projects와 2D·3D를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정 보관은 사용을 중지하며 로그인 기록과 프로젝트는 보존합니다. 다시 사용으로 복구할 수 있습니다. Auth 계정의 영구 삭제는 서버 관리자 작업입니다.';
   t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날', ''].map(x => h('th', {text: x})))));
   const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
   Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {
