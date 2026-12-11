@@ -863,7 +863,7 @@ async function saveCurrent(){
 
 /* ───────── 제품 관리 ───────── */
 const ZONE_NAMES = Object.assign({all: '전체'}, AREAS);
-/* 탭 줄: [전체 | 키친 | 워크인 | 워드로브]와 제품 수, 오른쪽에 '파트 미지정 N개 보기'. 표를 다시 그리지 않고도 숫자만 새로 그릴 수 있게 따로 둔다 */
+/* 탭 줄: [전체 | Kitchen | Walk-In | Wardrobe]와 제품 수, 오른쪽에 '파트 미지정 N개 보기'. 표를 다시 그리지 않고도 숫자만 새로 그릴 수 있게 따로 둔다 */
 function renderProdZones(){
   const bar = $('#prodZones'); if(!bar) return;
   const count = z => S.catalog.filter(it => inArea(it, z)).length, none = count('none');
@@ -917,12 +917,11 @@ function renderProducts(){
   /* 빈 파트 탭: 표 밖에 안내를 둔다(좁은 화면에서 가로로 밀리는 표 안에 두면 문장이 잘린다) */
   const empty = $('#prodEmpty'); if(empty){ empty.textContent = ''; empty.hidden = true; }
   if(empty && S.catalog.length && !rows.length && AREAS[zone]){
-    const name = AREAS[zone], last = name.charCodeAt(name.length - 1), batchim = last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 > 0;
-    const iga = name + (batchim ? '이' : '가'), eul = name + (batchim ? '을' : '를');   /* 키친이·워크인을 / 워드로브가·워드로브를 */
+    const name = AREAS[zone];   /* 영문 파트 이름 뒤에는 조사를 바로 붙이지 않고 '칸이/칸을'로 쓴다 */
     t.textContent = ''; empty.hidden = false;
     empty.append(h('div', {class: 'zone-empty'},
       h('b', {text: name + '에 쓰는 제품이 아직 없습니다'}),
-      h('p', {class: 'note', text: admin ? "새 제품은 '제품 추가'로 만들면 " + iga + ' 켜진 채로 시작합니다. 이미 등록한 제품을 ' + name + '에도 쓰려면 전체 탭에서 그 제품의 쓰는 파트에 ' + eul + ' 켜세요. 복사할 필요는 없습니다.' : '관리자가 제품의 쓰는 파트에 ' + eul + ' 켜면 여기에 보입니다.'}),
+      h('p', {class: 'note', text: admin ? "새 제품은 '제품 추가'로 만들면 쓰는 파트의 " + name + ' 칸이 켜진 채로 시작합니다. 이미 등록한 제품을 ' + name + '에도 쓰려면 전체 탭에서 그 제품의 쓰는 파트에서 ' + name + ' 칸을 켜세요. 복사할 필요는 없습니다.' : '관리자가 제품의 쓰는 파트에서 ' + name + ' 칸을 켜면 여기에 보입니다.'}),
       h('div', {class: 'acts'}, admin ? h('button', {type: 'button', class: 'btn primary', text: '제품 추가', onclick: addCatalogItem}) : null, ' ', h('button', {type: 'button', class: 'btn', text: '전체 보기', onclick: () => { S.prodZone = 'all'; renderProducts(); }}))));
   }
 }
