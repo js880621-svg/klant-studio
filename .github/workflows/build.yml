@@ -1,5 +1,7 @@
-# src/ is authoritative. PRs run tests; main passes tests before rebuilding and publishing.
-name: 사이트 검증 및 자동 묶기
+# src/ is authoritative. index.html은 src/를 바꾼 PR에 함께 올린다.
+# 시험은 커밋된 index.html이 src/를 묶은 결과와 같은지 확인하고, main에서는 게시 요청만 한다.
+# main은 PR로만 바뀌므로(보호 설정) 이 작업은 main에 커밋하지 않는다.
+name: 사이트 검증 및 게시 요청
 
 on:
   pull_request:
@@ -8,6 +10,7 @@ on:
       - 'tools/**'
       - 'tests/**'
       - 'vendor/**'
+      - 'index.html'
       - 'firebase-config.json'
       - 'firestore.rules'
       - 'package.json'
@@ -19,6 +22,7 @@ on:
       - 'tools/**'
       - 'tests/**'
       - 'vendor/**'
+      - 'index.html'
       - 'firebase-config.json'
       - 'firestore.rules'
       - 'package.json'
@@ -43,35 +47,26 @@ jobs:
           node-version: 20
       - name: 자동 테스트
         run: node --test tests/*.test.js
-      - name: 배포 파일 구문 검증
-        run: node tools/build.js
+      - name: index.html이 src/를 묶은 결과와 같은지 확인
+        run: |
+          node tools/build.js
+          if git diff --quiet -- index.html; then
+            echo "index.html은 src/를 묶은 결과와 같습니다."
+          else
+            echo "::error file=index.html::index.html이 src/를 묶은 결과와 다릅니다. 'npm run build'를 돌린 뒤 index.html을 같은 PR에 함께 커밋하세요."
+            git diff --stat -- index.html
+            exit 1
+          fi
 
-  build:
-    name: main 사이트 묶기 및 게시 요청
+  publish:
+    name: main 사이트 게시 요청
     needs: verify
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: index.html 다시 묶기
-        run: node tools/build.js
-      - name: 바뀐 index.html 올리기
-        run: |
-          if git diff --quiet -- index.html; then
-            echo "index.html은 이미 최신입니다."
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add index.html
-            git commit -m "index.html 자동 묶기"
-            git push origin HEAD:main
-          fi
       - name: 사이트 게시 요청
         env:
           GH_TOKEN: ${{ github.token }}

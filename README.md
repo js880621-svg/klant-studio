@@ -94,9 +94,10 @@ KLANT 드레스룸 시스템(PAAVO·LASDUN)을 부품 단위로 배치하고 견
    node tools/build.js
    ```
 
-2. PR에서 테스트를 통과한 내용을 `main`에 반영합니다. GitHub Actions는 테스트 후 `index.html`을 다시 묶고, 변경된 생성물을 커밋한 뒤 Pages 게시를 요청합니다. 진행·실패 여부와 실제 게시 완료는 Actions와 Pages에서 확인합니다.
+2. `src/`를 바꿨으면 `node tools/build.js`로 다시 묶은 `index.html`을 같은 PR에 함께 커밋합니다. PR에서 GitHub Actions가 테스트를 돌리고, 커밋된 `index.html`이 `src/`를 묶은 결과와 같은지 확인합니다. 다르면 실패합니다.
+3. 통과한 PR을 `main`에 합칩니다. `main`은 PR로만 바뀌고, GitHub Actions는 `main`에 커밋하지 않고 Pages 게시만 요청합니다. 진행·실패 여부와 실제 게시 완료는 Actions와 Pages에서 확인합니다.
 
-`index.html`은 직접 고치지 않습니다. 다음 자동 묶기 때 `src/` 내용으로 덮어써집니다. `.preview/`와 `.openai/`는 로컬 검토용이며 배포 소스에서 제외합니다.
+`index.html`은 직접 고치지 않습니다. `src/`를 고친 뒤 다시 묶습니다. `.preview/`와 `.openai/`는 로컬 검토용이며 배포 소스에서 제외합니다.
 
 `firestore.rules` 변경은 GitHub 게시만으로 서버에 적용되지 않습니다. 운영 Firebase에 규칙을 별도로 배포해야 관리자 취합과 새 저장 제약을 검증할 수 있습니다. 실제 규칙 배포·보안 규칙 Emulator 검증은 이번 코드 작업에서 완료하지 않았습니다. 배포 명령과 되돌리기 방법은 [변경 기록](docs/RELEASE-2026-12-11.md)을 참고하세요.
 

@@ -15,12 +15,14 @@
 - `main`에 합치는 것은 이 저장소 담당 Claude 세션(홈페이지 작업 세션) 한 곳만 합니다.
 - 그 밖의 작업자는 모두(GPT/Codex, 마스터 팀 포함) 가지(branch)를 만들어 PR로 올립니다. PR 없이 `main`에 직접 올리지 않습니다.
 - 담당 세션이 PR을 한 번에 하나씩 받아 `npm test`를 돌린 뒤 합칩니다.
+- GitHub 보호 설정으로 `main`에는 직접 올릴 수 없습니다(PR 필수, 강제 푸시·삭제 금지). 담당 세션도 PR로 합칩니다.
 
 ## 소스와 생성물
 
 - `src/head.html`: HTML·CSS·화면 구조. `src/a_core.js`: 품목·치수·제작 조건·견적·저장. `src/b_view.js`: 3D·GLB·조명·카메라.
 - `src/c_site.js`: 로그인·역할. `src/c_wall.js`: 벽체 JSON. `src/c_draw.js`: 도면·축척·입면. `src/c_workflow.js`: 작업 이력·속성·고객 제안. `src/c_plug.js`: Plug-in 화면(관리자 전용 프로그램·플러그인 목록). `src/c_ui.js`: 화면 이벤트.
 - `index.html`은 `tools/build.js`가 만드는 생성물입니다. 직접 수정하지 말고 `src/`를 수정한 뒤 다시 빌드합니다.
+- `src/`를 바꾼 PR에는 `npm run build`로 다시 묶은 `index.html`을 함께 커밋합니다. 자동 작업은 `main`에 커밋하지 않습니다. PR 시험이 커밋된 `index.html`이 묶은 결과와 같은지 확인하고, 다르면 실패합니다.
 - 새 기능이 있으면 연결된 화면·계산·저장·견적이 같은 프로젝트 데이터를 쓰는지 확인합니다. 배포에 필요한 `vendor/`와 라이선스 파일을 유지합니다.
 
 ## 데이터와 동작 보존
