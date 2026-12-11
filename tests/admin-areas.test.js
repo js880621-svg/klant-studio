@@ -22,6 +22,13 @@ for(const c of cases.areaCases){
   });
 }
 
+test('areas that are not a list (bad data) count as 파트 미지정 instead of matching a tab', () => {
+  const a = core();
+  assert.equal(a.inArea({areas: 'kitchen'}, 'kitchen'), false);
+  assert.equal(a.inArea({areas: 'kitchen'}, 'none'), true);
+  assert.equal(a.inArea({areas: null}, 'all'), true);
+});
+
 // The three products on the live site today (2026-12-11): saved before areas existed, so none has an areas field.
 const live = () => [
   {id: 'c-live1', code: 'KH-', name: '새 품목', key: 'acc', spec: '', dim: null, unit: 'M', price: null, line: '공통', source: '', constraints: {}},
@@ -164,6 +171,13 @@ test('the specification dialog keeps parts it does not know and an untouched pro
   a.catalogueSpecs(a.S.catalog.find(x => x.id === 'c-post'));
   await button(dialog(a), '제품 저장').onclick(); await flush();
   assert.deepEqual(a.saved('c-post').areas, ['walkin', 'garage'], 'a value this screen does not know is not dropped');
+  a.catalogueSpecs(a.S.catalog.find(x => x.id === 'c-post'));
+  dialog(a).querySelector('#specAreas').querySelectorAll('button').find(b => b.dataset.area === 'kitchen').onclick();
+  await button(dialog(a), '제품 저장').onclick(); await flush();
+  assert.deepEqual(a.saved('c-post').areas, ['kitchen', 'walkin', 'garage'], 'turning a part on keeps the unknown value too');
+  a.renderProducts();
+  rowFor(a, 'c-post').querySelectorAll('button').find(b => b.dataset.area === 'walkin').onclick(); await flush();
+  assert.deepEqual(a.saved('c-post').areas, ['kitchen', 'garage'], 'the table toggle keeps it as well');
   a.catalogueSpecs(a.S.catalog.find(x => x.id === 'c-live1'));
   await button(dialog(a), '제품 저장').onclick(); await flush();
   assert.equal('areas' in a.saved('c-live1'), false, 'opening and saving does not add an empty areas field');
