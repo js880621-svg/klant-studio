@@ -41,6 +41,23 @@ test('GLB checks reject external resources, animations, invalid headers and exce
   const corrupt=glb({asset:{version:'2.0'}});new DataView(corrupt).setUint32(8,0,true);
   assert.throws(()=>checkedGlb(corrupt),/GLB/);
 });
+test('compressed GLB the bundled loader cannot decode is refused with a plain reason',()=>{
+  const {checkedGlb}=viewer();
+  assert.throws(()=>checkedGlb(glb({extensionsUsed:['EXT_meshopt_compression'],extensionsRequired:['EXT_meshopt_compression']})),/압축.*meshopt/);
+  assert.throws(()=>checkedGlb(glb({extensionsUsed:['KHR_draco_mesh_compression'],extensionsRequired:['KHR_draco_mesh_compression']})),/압축.*Draco/);
+  assert.throws(()=>checkedGlb(glb({extensionsUsed:['KHR_draco_mesh_compression']})),/압축.*Draco/);
+});
+// A meshopt file may keep the uncompressed data in a "fallback" buffer. The bundled loader reads that buffer when it has no decoder.
+const fallbackBuffer=data=>Object.assign({byteLength:36,extensions:{EXT_meshopt_compression:{fallback:true}}},data?{uri:'data:application/octet-stream;base64,'+Buffer.alloc(36).toString('base64')}:{});
+test('optional meshopt data whose fallback buffer is empty is refused as compressed, not as an external file',()=>{
+  const {checkedGlb}=viewer();
+  assert.throws(()=>checkedGlb(glb({extensionsUsed:['EXT_meshopt_compression'],buffers:[{byteLength:36},fallbackBuffer(false)]})),/압축.*meshopt/);
+});
+test('GLB that really carries an uncompressed fallback beside optional meshopt data is still accepted',()=>{
+  const {checkedGlb}=viewer();
+  assert(checkedGlb(glb({extensionsUsed:['EXT_meshopt_compression'],buffers:[{byteLength:36},fallbackBuffer(true)]})));
+  assert(checkedGlb(glb({extensionsUsed:['KHR_materials_unlit','KHR_texture_transform']})));
+});
 test('large model import is rejected before reading the entire file',async()=>{
   const {V}=viewer();let read=false;
   await assert.rejects(V.importModel({name:'large.glb',size:6*1024*1024,arrayBuffer(){read=true;}}),/5MB/);
