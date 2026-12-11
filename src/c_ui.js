@@ -306,7 +306,7 @@ function drawNow(){
 }
 function previewItem(it){
   const part = partFromItem(it); if(!part){ return; }
-  $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개')].filter(Boolean).join(' · '); drawPV(part);
+  $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, priceText(it)].filter(Boolean).join(' · '); drawPV(part);
 }
 /* 왼쪽: 부품 추가 · 배치 목록 · 세부 수정 */
 function renderPal(){
@@ -420,7 +420,7 @@ function card(it){
   const u = itemThumb(it);
   return h('button', {type: 'button', class: 'card', onclick: () => addItem(it), onpointerenter: () => previewItem(it), onfocus: () => previewItem(it), onpointerleave: drawNow, onblur: drawNow},
     u ? h('img', {src: u, alt: ''}) : h('span', {class: 'ph'}),
-    h('span', null, h('b', {text: it.name}), h('span', {text: [it.code, it.spec].filter(Boolean).join(' · ')}), h('em', {text: won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개')})),
+    h('span', null, h('b', {text: it.name}), h('span', {text: [it.code, it.spec].filter(Boolean).join(' · ')}), h('em', {text: priceText(it)})),
     h('span', {class: 'plus', 'aria-hidden': 'true', text: '+'}));
 }
 function doAddBay(){
