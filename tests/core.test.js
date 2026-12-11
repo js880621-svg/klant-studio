@@ -52,3 +52,15 @@ test('new procedural parts explicitly retain null model after catalogue later ch
 
 test('catalogue placements snapshot brand model and source independently of later catalogue edits',()=>{const a=app();a.S.catalog=catalogue();Object.assign(a.S.catalog[0],{brand:'시험 브랜드',modelName:'시험 포스트 모델',source:'시험 카탈로그 p2'});Object.assign(a.S.catalog[1],{brand:'다른 시험 브랜드',line:'시험 선반 라인',source:'시험 카탈로그 p3'});const p={room:{w:3000,d:1800,h:2700},parts:[],acc:[]};assert.equal(a.addBay(p,860,a.S.catalog[0]),true);const shelf=a.autoPlace(p,a.S.catalog[1],0).part;p.parts.push(shelf);assert.equal(p.parts[0].brand,'시험 브랜드');assert.equal(p.parts[0].modelName,'시험 포스트 모델');assert.equal(shelf.brand,'다른 시험 브랜드');assert.equal(shelf.modelName,'시험 선반 라인');assert.equal(shelf.catalogSource,'시험 카탈로그 p3');a.S.catalog[1].brand='나중 브랜드';a.S.catalog[1].line='나중 모델';a.S.catalog[1].source='나중 출처';assert.equal(shelf.brand,'다른 시험 브랜드');assert.equal(shelf.modelName,'시험 선반 라인');assert.equal(shelf.catalogSource,'시험 카탈로그 p3');});
 test('swapping and automatic layouts copy known catalogue identity without guessing missing brands',()=>{const a=app();a.S.catalog=catalogue();Object.assign(a.S.catalog[1],{brand:'시험 브랜드',modelName:'시험 모델',source:'시험 문서'});const p=project();a.swapPart(p,p.parts[2],a.S.catalog[1]);assert.equal(p.parts[2].brand,'시험 브랜드');assert.equal(p.parts[2].modelName,'시험 모델');assert.equal(p.parts[2].catalogSource,'시험 문서');const auto=a.blankProject();a.autoLayout(auto,900);const shelf=auto.parts.find(x=>x.type==='shelf'&&x.mat==='wood');assert.equal(shelf.brand,'시험 브랜드');assert.equal(shelf.modelName,'시험 모델');assert.equal(auto.parts.find(x=>x.type==='post').brand,'');});
+test('length quantities are added in millimetres and converted to metres once',()=>{
+  const a=app();a.S.catalog=[{id:'shelf',key:'shelf-wood',code:'SHELF',unit:'M',price:45000},{id:'led',key:'led',code:'LED',unit:'M',price:20000},{id:'tape',key:'acc',code:'TAPE',unit:'M',price:1000}];
+  const shelf=(i,w)=>({id:'S'+w+'-'+i,type:'shelf',x:220,w,y:400+i*300,d:400,mat:'wood',code:'SHELF',finish:'titanium',led:w===890});
+  // five 890 mm shelves each carry an 830 mm LED run; three 100 mm shelves share one quote line
+  const e=a.estimate({room:{w:3000,d:1800,h:2700},parts:[0,1,2,3,4].map(i=>shelf(i,890)).concat([0,1,2].map(i=>shelf(i,100))),acc:[{ref:'tape',qty:0.1},{ref:'tape',qty:0.2}]});
+  const qty=code=>Array.from(e.lines).filter(l=>l.item.code===code).map(l=>l.qty);   // a plain array in this realm, so deepEqual compares values
+  assert.deepEqual(qty('LED'),[4.15]);
+  assert.deepEqual(qty('SHELF'),[4.45,0.3]);
+  assert.deepEqual(qty('TAPE'),[0.3]);
+  assert.equal(e.lines.find(l=>l.item.code==='LED').amount,83000);
+  assert.equal(e.isComplete,true);
+});

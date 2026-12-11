@@ -557,16 +557,20 @@ function lightingIssue(part){
 function estimate(p){
   const by = new Map(), missing = new Set(), unresolved = []; let ledLen = 0;
   const issue = (key, part, reason) => { missing.add(key); unresolved.push({partId: part && part.id || null, key, code: part && part.code || '', reason}); };
-  const add = (it, qty, part, key) => {
+  /* 길이 품목(M)은 mm로 더한 뒤 한 번만 m로 바꾼다. m로 바꿔서 더하면 0.83m 다섯 번이 4.1499999999999995가 된다. */
+  const lengths = new Map();
+  const add = (it, n, part, key) => {   /* n: 길이 품목은 mm, 개수 품목은 개 */
     const dims = part && part.type ? {w: part.w == null ? null : part.w, h: part.h == null ? null : part.h, d: part.d == null ? null : part.d} : null;
     const finish = part && part.finish || '', token = JSON.stringify([it.id, dims, finish, part && part.ralCode || '']);
     const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && part.type ? finName(part) : '', sample: !!it.sample};
-    if(!registeredNumber(qty) || Number(qty) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
-    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id); by.set(token, L);
+    if(!registeredNumber(n) || Number(n) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
+    if(it.unit === 'M'){ const mm = (lengths.get(token) || 0) + Number(n); lengths.set(token, mm); L.qty = mm / 1000; }
+    else L.qty += Number(n);
+    if(part && part.id) L.partIds.push(part.id); by.set(token, L);
   };
   for(const part of p.parts || []){
     const key = keyOf(part), it = part.catalogId || String(part.code || '').trim() ? catFind(key, part.code, part.catalogId) : null;
-    if(it) add(it, it.unit === 'M' ? lenOf(part) / 1000 : 1, part, key);
+    if(it) add(it, it.unit === 'M' ? lenOf(part) : 1, part, key);
     else issue(key, part, part.catalogId || part.code ? '연결된 품목이 없거나 같은 코드가 중복됩니다.' : '견적 품목을 선택하세요.');
     if(part.type === 'shelf' && part.led){
       const lightingError = lightingIssue(part);
@@ -574,13 +578,13 @@ function estimate(p){
       const length = lightingLength(part); ledLen += length;
       const ref = part.ledCatalogId || p.ledCatalogId, code = part.ledCode || p.ledCode;
       const led = catFind('led', code, ref);
-      if(led) add(led, led.unit === 'M' ? length / 1000 : 1, {id: part.id, code: code || led.code}, 'led');
+      if(led) add(led, led.unit === 'M' ? length : 1, {id: part.id, code: code || led.code}, 'led');
       else issue('led', part, 'LED 견적 품목을 선택하세요. 여러 LED 품목을 임의로 대체하지 않습니다.');
     }
   }
   for(const a of p.acc || []){
     const it = S.catalog.find(i => i.id === a.ref);
-    if(it) add(it, a.qty, {id: a.id || a.ref, code: it.code}, it.key);
+    if(it) add(it, it.unit === 'M' && registeredNumber(a.qty) ? Math.round(Number(a.qty) * 1000) : a.qty, {id: a.id || a.ref, code: it.code}, it.key);   /* 부속 수량은 m로 적으므로 mm로 바꿔 넘긴다 */
     else issue('acc', {id: a.id || a.ref, code: a.code || a.ref}, '등록되지 않은 부속입니다.');
   }
   const lines = Array.from(by.values()).map(L => {
