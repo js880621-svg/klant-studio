@@ -95,7 +95,7 @@ KLANT 드레스룸 시스템(PAAVO·LASDUN)을 부품 단위로 배치하고 견
    ```
 
 2. `src/`를 바꿨으면 `node tools/build.js`로 다시 묶은 `index.html`을 같은 PR에 함께 커밋합니다. PR에서 GitHub Actions가 테스트를 돌리고, 커밋된 `index.html`이 `src/`를 묶은 결과와 같은지 확인합니다. 다르면 실패합니다.
-3. 통과한 PR을 `main`에 합칩니다. `main`은 PR로만 바뀌고, GitHub Actions는 `main`에 커밋하지 않고 Pages 게시만 요청합니다. 진행·실패 여부와 실제 게시 완료는 Actions와 Pages에서 확인합니다.
+3. 통과한 PR을 `main`에 합칩니다. `main`은 PR로만 바뀌고, GitHub Actions는 `main`에 커밋하지 않고 Pages 게시만 요청합니다. GitHub Pages는 `main`이 바뀌면 시험 결과와 관계없이 그 내용을 게시하므로, 시험이 실패한 PR은 합치지 않습니다. 진행·실패 여부와 실제 게시 완료는 Actions와 Pages에서 확인합니다.
 
 `index.html`은 직접 고치지 않습니다. `src/`를 고친 뒤 다시 묶습니다. `.preview/`와 `.openai/`는 로컬 검토용이며 배포 소스에서 제외합니다.
 

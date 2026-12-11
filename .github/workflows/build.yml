@@ -1,20 +1,12 @@
 # src/ is authoritative. index.html은 src/를 바꾼 PR에 함께 올린다.
 # 시험은 커밋된 index.html이 src/를 묶은 결과와 같은지 확인하고, main에서는 게시 요청만 한다.
 # main은 PR로만 바뀌므로(보호 설정) 이 작업은 main에 커밋하지 않는다.
+# 주의: GitHub Pages는 main이 바뀌면 이 시험의 결과와 관계없이 게시한다. 시험이 실패한 PR은 합치지 않는다.
 name: 사이트 검증 및 게시 요청
 
 on:
+  # 모든 PR에서 돈다. 경로 조건을 두면 문서만 바꾼 PR에서 시험이 돌지 않아, 이 시험을 합치기 조건으로 걸었을 때 그 PR을 합칠 수 없게 된다.
   pull_request:
-    paths:
-      - 'src/**'
-      - 'tools/**'
-      - 'tests/**'
-      - 'vendor/**'
-      - 'index.html'
-      - 'firebase-config.json'
-      - 'firestore.rules'
-      - 'package.json'
-      - '.github/workflows/build.yml'
   push:
     branches: [main]
     paths:
@@ -23,6 +15,7 @@ on:
       - 'tests/**'
       - 'vendor/**'
       - 'index.html'
+      - '.nojekyll'
       - 'firebase-config.json'
       - 'firestore.rules'
       - 'package.json'
@@ -50,10 +43,13 @@ jobs:
       - name: index.html이 src/를 묶은 결과와 같은지 확인
         run: |
           node tools/build.js
-          if git diff --quiet -- index.html; then
+          # git status로 본다. git diff는 저장소에서 지워진 index.html(묶으면 추적되지 않는 새 파일이 됨)을 보지 못한다.
+          changed="$(git status --porcelain -- index.html)"
+          if [ -z "$changed" ]; then
             echo "index.html은 src/를 묶은 결과와 같습니다."
           else
-            echo "::error file=index.html::index.html이 src/를 묶은 결과와 다릅니다. 'npm run build'를 돌린 뒤 index.html을 같은 PR에 함께 커밋하세요."
+            echo "::error file=index.html::index.html이 src/를 묶은 결과와 다르거나 저장소에 없습니다. 'npm run build'를 돌린 뒤 index.html을 같은 PR에 함께 커밋하세요."
+            echo "$changed"
             git diff --stat -- index.html
             exit 1
           fi
