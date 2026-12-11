@@ -79,7 +79,8 @@ function show(v){
   $$('[data-nav]').forEach(a => { if(a.dataset.nav === NAV[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if(v === 'hub') renderHub();
   if(v === 'projects') renderProjects();
-  if(work){ applyStage(v === 'design' ? 'elev' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
+  /* 설계 화면은 3D가 기본이다(2026-12-11 2D 숨기기). WebGL을 못 쓰면 2D 입면을 자동으로 보여 준다 */
+  if(work){ applyStage(!V.ok ? 'elev' : v === 'design' ? 'design' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
   if(v === 'products') renderProducts();
   if(v === 'library') renderLibrary();
   if(v === 'accounts') renderAccounts();
@@ -93,7 +94,7 @@ function tidy(p){
   reconcileAssembly(p); return p;
 }
 function setCur(p){
-  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
+  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = typeof V !== 'undefined' && V.ok ? 'design' : 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   historyBegin(); if(V.ok){ V.mode = 'design'; V.load(); }
   if(!S.cur.example && Store.mode!=='pending')LS.set('klant.lastProject.'+Store.ownerKey(),S.cur.id);
 }
@@ -114,7 +115,7 @@ function renderHub(){
   if(p){ const who = p.ownerName || boardMe();   /* 프로젝트 현황과 같은 줄 모양: 이름 · 담당 · 마지막 수정일 */
     r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: p.name || '이름 없는 프로젝트'}),
       h('span', {class: 'who', text: [who ? '담당 ' + who : '', S.dirty ? '저장하지 않은 변경 있음' : ''].filter(Boolean).join(' · ')}), h('span', {class: 'when', text: p.updatedAt && !p.example ? day(p.updatedAt) : '저장 전'}),
-      h('button', {type: 'button', class: 'btn sm', text: '2D Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
+      h('button', {type: 'button', class: 'btn sm', text: '이어서 작업', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
   renderBoard();
 }
 
@@ -208,9 +209,11 @@ function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
   $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
   $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
+  /* 평면·입면 탭은 2D 도면을 연 동안에만 보인다. 3D로 가는 길은 '3D로 돌아가기' 하나(탭의 3D 버튼은 숨김) */
+  $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
   $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
-  $('#btnSwap').textContent = flat ? '3D Render로 보기' : '2D Design으로 돌아가기';
+  $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
   if(bs.length) pill.append('칸 ', h('b', {text: bs.length + '개'}), ' · 전체 폭 ', h('b', {text: fmt(ps[ps.length - 1].x - ps[0].x + POST.w) + 'mm'}), ' · 포스트 높이 ', h('b', {text: fmt(Math.max.apply(null, ps.map(q => q.h)))}), ' · ', h('b', {text: finName(ps[0])}));
   else pill.append(cat === 'kitchen' ? 'Kitchen 설계 부품은 준비 중입니다.' : '아직 칸이 없습니다. 왼쪽에서 칸 추가를 누르세요.');
@@ -222,13 +225,13 @@ function renderStage(){
   const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
   $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
+  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.";
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면(Design), design = 3D 작업, render = 렌더링(둘 다 3D Render) */
+/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링 */
 function applyStage(m){
   const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
   if(!V.ok) return;
@@ -1268,7 +1271,8 @@ function wire(){
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
   $('#plugAdd').addEventListener('click', plugAdd);
-  $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
+  /* 3D와 2D 도면 사이: 같은 화면 안에서 무대만 바꾼다(주소·메뉴는 그대로). 2D에서는 직전 3D 무대(3D 작업/렌더링)로 돌아간다 */
+  $('#btnSwap').addEventListener('click', () => setStage(S.stage === 'elev' || S.stage === 'plan' ? (S.stage3 || 'design') : 'elev'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
