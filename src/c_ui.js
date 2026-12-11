@@ -935,7 +935,7 @@ function renderProducts(){
       items ? null : untag, admin ? missTag(it) : null);
     const nameCell = items ? txt('name', '제품명') : h('td', null, it.name || '');
     if(Array.from(tags.children).some(c => !c.hidden)) nameCell.append(tags);
-    const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
+    const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(currentItem(it))}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(currentItem(it))}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
     /* 추가 부속 요약(읽기 전용). 고치는 곳은 사양 창 하나뿐이다 */
     const accCell = h('td', {class: 'accsum', text: accSummary(it) || '—'});
     const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), nameCell, pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), areaCell, txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), accCell, tail)
@@ -958,6 +958,8 @@ function renderProducts(){
       h('div', {class: 'acts'}, admin ? h('button', {type: 'button', class: 'btn primary', text: '제품 추가', onclick: addCatalogItem}) : null, ' ', h('button', {type: 'button', class: 'btn', text: '전체 보기', onclick: () => { S.prodZone = 'all'; renderProducts(); }}))));
   }
 }
+/* 행 버튼은 그린 시점의 행이 아니라 지금 목록의 행으로 창을 연다(방금 칸에서 고친 값이 창에 빠지지 않게) */
+function currentItem(it){ return S.catalog.find(x => x && x.id === it.id) || it; }
 /* 표의 '빠진 정보 N' 꼬리표. 마우스는 title로, 터치·키보드는 누르면 같은 목록을 알림으로 보여 준다 */
 function missTag(it){
   const m = missCore(it, S.catalog); if(!m.length) return null;
@@ -986,7 +988,7 @@ function productCard(it, admin){
     h('span', {class: 'pcsub', text: (shown.length ? shown.map(a => AREAS[a]).join(' · ') : '파트 미지정') + (acc ? ' · 부속 ' + acc + '개' : '')})];
   if(admin){
     kids.push(h('p', {class: 'pcmiss'}, miss.length ? [h('b', {text: '빠진 정보 ' + miss.length}), ' ' + miss.map(x => x.text).join(' · ')] : h('span', {class: 'pcsub', text: '빠진 정보 없음'})));
-    kids.push(h('div', {class: 'pcacts'}, h('button', {type: 'button', class: 'btn sm', text: '사양·3D', onclick: () => catalogueSpecs(it)}), h('button', {type: 'button', class: 'btn sm', text: '복사 등록', onclick: () => copyDialog(it)}), delBtn(() => Store.deleteItem(it.id), null, usedBy(it))));
+    kids.push(h('div', {class: 'pcacts'}, h('button', {type: 'button', class: 'btn sm', text: '사양·3D', onclick: () => catalogueSpecs(currentItem(it))}), h('button', {type: 'button', class: 'btn sm', text: '복사 등록', onclick: () => copyDialog(currentItem(it))}), delBtn(() => Store.deleteItem(it.id), null, usedBy(it))));
   } else if(!hasPrice(it)) kids.push(h('p', {class: 'pcmiss', text: '단가 확인 필요 · 견적에서 미확정'}));
   return h('article', {class: 'pcard', 'data-id': it.id}, kids);
 }
@@ -1302,18 +1304,26 @@ function onMode(){
   if(S.admin && S.view !== 'plugin' && parseRoute(location.hash).v === 'plugin') show('plugin');   /* 주소가 #plugin 인데 역할을 알기 전에 다른 화면으로 갔던 경우 */
   if(S.view === 'products') renderProducts(); if(S.view === 'library') renderLibrary(); if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub();
 }
+const PROD_PRESS = {on: false, later: false};
+function prodPressWire(doc){
+  doc.addEventListener('pointerdown', e => { PROD_PRESS.on = ['#prodTable', '#prodCards'].some(s => { const n = $(s); return n && n.contains(e.target); }); }, true);
+  const up = () => { if(!PROD_PRESS.on) return; PROD_PRESS.on = false; if(PROD_PRESS.later){ PROD_PRESS.later = false; setTimeout(onCatalog, 0); } };
+  doc.addEventListener('pointerup', up, true); doc.addEventListener('pointercancel', up, true);
+}
 function onCatalog(){
   useCatalog();
   if(inWork() && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); else renderCodeEntry(); renderEst(); renderInspector(); }
   /* 표·카드·찾기 줄에 포커스가 있으면 다시 그리지 않는다('삭제'를 한 번 누른 상태, 입력 중인 칸을 지키기 위해) */
-  if(S.view === 'products' && !['#prodTable', '#prodCards', '#prodFind'].some(s => { const n = $(s); return n && n.contains(document.activeElement); })) renderProducts();
+  /* 표·카드를 누르고 있는 중이면 손을 뗀 뒤(클릭이 처리된 뒤)로 미룬다. 칸에 입력하고 바로 행 버튼을 누르면 blur→저장→다시 그리기로 버튼이 바뀌어 첫 클릭이 사라졌다 */
+  if(S.view === 'products' && PROD_PRESS.on){ PROD_PRESS.later = true; }
+  else if(S.view === 'products' && !['#prodTable', '#prodCards', '#prodFind'].some(s => { const n = $(s); return n && n.contains(document.activeElement); })) renderProducts();
   if(S.view === 'projects') renderProjects();
 }
 function start(data){
   useCatalog(); S.example = makeExample();
   const ok3d = initMain(); initPV();
   V.onPick = select; V.onDrag = part => { syncForm(part); $('#nowCap').textContent = describe(part) + ' · ' + finName(part); }; V.onDrop = () => changed();V.onAssets=()=>{if(S.cur&&inWork()){renderInspector();}};
-  wire();
+  wire(); prodPressWire(document);
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
     projects: () => { if(inWork()&&S.cur&&S.cur.example&&!S.dirty){const id=LS.get('klant.lastProject.'+Store.ownerKey(),null),p=S.projects.find(x=>x.id===id)||S.projects.slice().sort((a,b)=>num(b.updatedAt)-num(a.updatedAt))[0];if(p){setCur(p);renderDesign();}} if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },

@@ -1589,6 +1589,8 @@ async function parseGlb(buffer, meta){
   if(![size.x, size.y, size.z].every(x => Number.isFinite(x) && x > 0)) throw new Error('부품의 폭·높이·깊이를 읽을 수 없습니다.');
   return {scene: holder, bounds, size};
 }
+/* 읽은 크기가 가구 부품으로 보기 어려우면(모든 축 10mm 미만, 또는 한 축이라도 10m 초과) 단위를 잘못 골랐을 가능성이 크다. 저장 값 규칙은 그대로, 저장 전에 확인만 받는다 */
+function glbUnitDoubt(n){ const v = [n && n.w, n && n.h, n && n.d].map(Number); return v.every(x => x < 10) || v.some(x => x > 10000); }
 V.importModel = async function(file, meta){
   meta = meta || {}; if(!file || !/\.glb$/i.test(file.name || '')) throw new Error('GLB 파일을 선택하세요.'); if(file.size > 5 * 1024 * 1024) throw new Error('GLB 파일은 5MB 이하로 등록하세요.');
   const buffer = await file.arrayBuffer(), parsed = await parseGlb(buffer, meta), factor = meta.unit === 'mm' ? 1 : 1000;
@@ -3255,9 +3257,19 @@ function accessoryEditor(d){
   draw();
   return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
 }
+/* GLB 단위 확인: 읽은 크기를 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다 */
+function unitAsk(box,n,unit){
+  return new Promise(done=>{
+    const mm=x=>(Math.round(x*10)/10).toLocaleString('ko-KR'),pick=v=>{box.textContent='';box.hidden=true;done(v);};
+    box.textContent='';box.hidden=false;
+    box.append(h('span',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm입니다('+(unit==='mm'?'밀리미터':'미터')+'로 읽음). 모델 크기 단위가 맞는지 확인하세요. '}),
+      h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),' ',
+      h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)}));
+  });
+}
 function catalogueSpecs(it){
   if(!S.admin) return;
-  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
+  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('p',{class:'err',id:'unitAsk',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
@@ -3279,12 +3291,14 @@ function catalogueSpecs(it){
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
     h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
     h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
-      const file=e.target.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
-      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
-      catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;}
-    }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
+      const pickEl=e.target,file=pickEl.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
+      try{const unit=$('#modelUnit').value,model=await V.importModel(file,{unit,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});
+        if(glbUnitDoubt(model.nominal)&&!(await (err.textContent='',unitAsk(unitBox,model.nominal,unit)))){err.textContent='등록하지 않았습니다. 모델 크기 단위를 고른 뒤 다시 등록하세요.';return;}
+        const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
+      catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;pickEl.value='';}
+    }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),unitBox,err];
   openDlg('제품 사양 수정 · '+[it.code,it.name].filter(Boolean).join(' '),body,[h('button',{class:'btn primary',text:'제품 저장',onclick:async()=>{
-    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
+    if(uploading){err.textContent=unitBox.hidden?'모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.':"위의 모델 크기 단위를 먼저 확인하세요('이대로 등록' 또는 '취소').";return;}
     const accBad=accEd.check();if(accBad){err.textContent=accBad.message;if(accBad.field)accBad.field.focus();return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
@@ -4428,7 +4442,7 @@ function renderProducts(){
       items ? null : untag, admin ? missTag(it) : null);
     const nameCell = items ? txt('name', '제품명') : h('td', null, it.name || '');
     if(Array.from(tags.children).some(c => !c.hidden)) nameCell.append(tags);
-    const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
+    const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(currentItem(it))}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(currentItem(it))}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
     /* 추가 부속 요약(읽기 전용). 고치는 곳은 사양 창 하나뿐이다 */
     const accCell = h('td', {class: 'accsum', text: accSummary(it) || '—'});
     const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), nameCell, pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), areaCell, txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), accCell, tail)
@@ -4451,6 +4465,8 @@ function renderProducts(){
       h('div', {class: 'acts'}, admin ? h('button', {type: 'button', class: 'btn primary', text: '제품 추가', onclick: addCatalogItem}) : null, ' ', h('button', {type: 'button', class: 'btn', text: '전체 보기', onclick: () => { S.prodZone = 'all'; renderProducts(); }}))));
   }
 }
+/* 행 버튼은 그린 시점의 행이 아니라 지금 목록의 행으로 창을 연다(방금 칸에서 고친 값이 창에 빠지지 않게) */
+function currentItem(it){ return S.catalog.find(x => x && x.id === it.id) || it; }
 /* 표의 '빠진 정보 N' 꼬리표. 마우스는 title로, 터치·키보드는 누르면 같은 목록을 알림으로 보여 준다 */
 function missTag(it){
   const m = missCore(it, S.catalog); if(!m.length) return null;
@@ -4479,7 +4495,7 @@ function productCard(it, admin){
     h('span', {class: 'pcsub', text: (shown.length ? shown.map(a => AREAS[a]).join(' · ') : '파트 미지정') + (acc ? ' · 부속 ' + acc + '개' : '')})];
   if(admin){
     kids.push(h('p', {class: 'pcmiss'}, miss.length ? [h('b', {text: '빠진 정보 ' + miss.length}), ' ' + miss.map(x => x.text).join(' · ')] : h('span', {class: 'pcsub', text: '빠진 정보 없음'})));
-    kids.push(h('div', {class: 'pcacts'}, h('button', {type: 'button', class: 'btn sm', text: '사양·3D', onclick: () => catalogueSpecs(it)}), h('button', {type: 'button', class: 'btn sm', text: '복사 등록', onclick: () => copyDialog(it)}), delBtn(() => Store.deleteItem(it.id), null, usedBy(it))));
+    kids.push(h('div', {class: 'pcacts'}, h('button', {type: 'button', class: 'btn sm', text: '사양·3D', onclick: () => catalogueSpecs(currentItem(it))}), h('button', {type: 'button', class: 'btn sm', text: '복사 등록', onclick: () => copyDialog(currentItem(it))}), delBtn(() => Store.deleteItem(it.id), null, usedBy(it))));
   } else if(!hasPrice(it)) kids.push(h('p', {class: 'pcmiss', text: '단가 확인 필요 · 견적에서 미확정'}));
   return h('article', {class: 'pcard', 'data-id': it.id}, kids);
 }
@@ -4795,18 +4811,26 @@ function onMode(){
   if(S.admin && S.view !== 'plugin' && parseRoute(location.hash).v === 'plugin') show('plugin');   /* 주소가 #plugin 인데 역할을 알기 전에 다른 화면으로 갔던 경우 */
   if(S.view === 'products') renderProducts(); if(S.view === 'library') renderLibrary(); if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub();
 }
+const PROD_PRESS = {on: false, later: false};
+function prodPressWire(doc){
+  doc.addEventListener('pointerdown', e => { PROD_PRESS.on = ['#prodTable', '#prodCards'].some(s => { const n = $(s); return n && n.contains(e.target); }); }, true);
+  const up = () => { if(!PROD_PRESS.on) return; PROD_PRESS.on = false; if(PROD_PRESS.later){ PROD_PRESS.later = false; setTimeout(onCatalog, 0); } };
+  doc.addEventListener('pointerup', up, true); doc.addEventListener('pointercancel', up, true);
+}
 function onCatalog(){
   useCatalog();
   if(inWork() && S.cur){ if(!(S.editing && $('#palBody').contains(document.activeElement))) renderPal(); else renderCodeEntry(); renderEst(); renderInspector(); }
   /* 표·카드·찾기 줄에 포커스가 있으면 다시 그리지 않는다('삭제'를 한 번 누른 상태, 입력 중인 칸을 지키기 위해) */
-  if(S.view === 'products' && !['#prodTable', '#prodCards', '#prodFind'].some(s => { const n = $(s); return n && n.contains(document.activeElement); })) renderProducts();
+  /* 표·카드를 누르고 있는 중이면 손을 뗀 뒤(클릭이 처리된 뒤)로 미룬다. 칸에 입력하고 바로 행 버튼을 누르면 blur→저장→다시 그리기로 버튼이 바뀌어 첫 클릭이 사라졌다 */
+  if(S.view === 'products' && PROD_PRESS.on){ PROD_PRESS.later = true; }
+  else if(S.view === 'products' && !['#prodTable', '#prodCards', '#prodFind'].some(s => { const n = $(s); return n && n.contains(document.activeElement); })) renderProducts();
   if(S.view === 'projects') renderProjects();
 }
 function start(data){
   useCatalog(); S.example = makeExample();
   const ok3d = initMain(); initPV();
   V.onPick = select; V.onDrag = part => { syncForm(part); $('#nowCap').textContent = describe(part) + ' · ' + finName(part); }; V.onDrop = () => changed();V.onAssets=()=>{if(S.cur&&inWork()){renderInspector();}};
-  wire();
+  wire(); prodPressWire(document);
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },
     projects: () => { if(inWork()&&S.cur&&S.cur.example&&!S.dirty){const id=LS.get('klant.lastProject.'+Store.ownerKey(),null),p=S.projects.find(x=>x.id===id)||S.projects.slice().sort((a,b)=>num(b.updatedAt)-num(a.updatedAt))[0];if(p){setCur(p);renderDesign();}} if(S.view === 'projects') renderProjects(); if(S.view === 'hub') renderHub(); },

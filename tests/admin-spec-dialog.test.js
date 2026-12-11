@@ -62,14 +62,14 @@ function dom(){
 }
 
 // rows: what is already saved in the local catalogue (undefined = nothing saved yet, only the built-in examples).
-function harness(rows, admin = true){
+function harness(rows, admin = true, extra = {}){
   const document = dom(), memory = new Map();
   if(rows) memory.set('klant.catalog.v1', JSON.stringify([{id: '_meta', kind: 'catalog-meta', initialized: true, schema: 1}].concat(rows)));
   const context = {
     console, Date, Math, JSON, Map, Set, Promise, TextEncoder, encodeURIComponent, unescape, document,
     setTimeout: () => 0, clearTimeout(){},
     localStorage: {getItem: k => memory.get(k) || null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k)},
-    navigator: {}, window: {}, V: {ok: false}, PV: {ok: false}
+    navigator: {}, window: {}, V: {ok: false}, PV: {ok: false}, ...extra
   };
   vm.createContext(context);
   vm.runInContext(core + '\n' + workflow + '\n' + uiSource + `
@@ -235,4 +235,29 @@ test('the dialog warns that saving an example makes its current price real, and 
 
 test('the quote note says how example prices become real', () => {
   assert.match(sourceBetween(ui, 'function renderEst()', 'function openQuote()'), /Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다\./);
+});
+
+// PR #17 검토 지적: 단위 확인을 기다리는 동안 '제품 저장'을 눌러도 확인 버튼이 지워지지 않고, 취소 뒤 제품 저장이 된다.
+test('GLB 단위 확인 대기 중 제품 저장을 눌러도 확인 버튼이 남고, 취소하면 모델은 저장하지 않으며 제품 저장은 된다', async () => {
+  const view = read('src/b_view.js');
+  const doubt = view.slice(view.indexOf('function glbUnitDoubt'), view.indexOf('V.importModel'));
+  const imported = {format: 'glb', name: 'post-m.glb', unit: 'mm', nominal: {w: 0.9, h: 0.3, d: 0.4}};
+  const a = harness([savedExample()], true, {V: {ok: false, importModel: async () => imported}, glbUnitDoubt: new Function(doubt + 'return glbUnitDoubt;')()});
+  let puts = 0; a.Store.putModel = async () => { puts++; return 'model_x'; };
+  a.catalogueSpecs(a.S.catalog[0]);
+  const file = dialog(a).querySelectorAll('input').find(x => x.type === 'file');
+  const pick = file.onchange({target: {files: [{name: 'post-m.glb'}], value: 'post-m.glb'}}); await flush();
+  const box = a.node('unitAsk'), btn = id => box.querySelectorAll('button').find(b => b.id === id);
+  assert.equal(box.hidden, false); assert.ok(btn('unitOk') && btn('unitNo'), '단위 확인 버튼이 보인다');
+  await saveButton(a).onclick(); await flush();
+  assert.equal(a.saves.length, 0, '확인 전에는 제품을 저장하지 않는다');
+  assert.ok(btn('unitOk') && btn('unitNo'), '제품 저장을 눌러도 확인 버튼이 남는다');
+  assert.match(dialog(a).textContent, /모델 크기 단위를 먼저 확인하세요/);
+  btn('unitNo').onclick(); await pick; await flush();
+  assert.equal(puts, 0, '취소하면 모델을 저장하지 않는다');
+  assert.equal(box.hidden, true);
+  assert.match(dialog(a).textContent, /등록하지 않았습니다/);
+  await saveButton(a).onclick(); await flush();
+  assert.equal(a.saves.length, 1, '취소 뒤 제품 저장은 된다');
+  assert.equal(a.saved('c-post').model.ref, 'model_test', '취소한 모델은 제품에 연결되지 않는다');
 });
