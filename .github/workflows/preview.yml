@@ -1,0 +1,143 @@
+# PR 미리보기: 같은 저장소 가지에서 온 PR에 커밋이 올라올 때마다, 그 PR의 화면을
+#   https://<소유자>.github.io/klant-studio-preview/pr-<PR번호>/ 에 게시한다(Pages 게시까지 1–2분).
+# - 미리보기판은 서버(Firebase) 설정을 넣지 않고 묶는다(node tools/build.js --preview). 앱은 이 브라우저 저장(로컬 모드)으로만 열리고 운영 데이터를 읽거나 쓰지 않는다.
+# - 필수 검사(build.yml의 "계산·저장·3D 회귀 검증")와 별개다. 이 작업이 실패해도 합치기는 막지 않는다.
+# - 쓰기 권한: 저장소 비밀값 PREVIEW_TOKEN(미리보기 저장소에만 Contents 쓰기 권한인 fine-grained 토큰). 없으면 안내만 남기고 건너뛴다.
+# - PR이 닫히면(합침·닫음) pr-<PR번호>/ 폴더를 지운다.
+name: PR 미리보기 게시
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PREVIEW_REPO: ${{ github.repository_owner }}/klant-studio-preview
+  PR: ${{ github.event.pull_request.number }}
+  PREVIEW_URL: https://${{ github.repository_owner }}.github.io/klant-studio-preview/pr-${{ github.event.pull_request.number }}/
+  MARK: '<!-- klant-pr-preview -->'
+
+jobs:
+  preview:
+    name: 미리보기 게시·정리
+    # 포크에서 온 PR은 제외한다(비밀값을 쓰지 않는다).
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # PR 댓글 하나를 남기고 이후에는 같은 댓글을 고친다
+    steps:
+      - name: 비밀값 확인
+        id: token
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+        run: |
+          if [ -z "$PREVIEW_TOKEN" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PREVIEW_TOKEN 비밀값이 없어 미리보기 게시를 건너뜁니다."
+            {
+              echo "### PR 미리보기 건너뜀"
+              echo "저장소 Actions 비밀값 \`PREVIEW_TOKEN\`이 없습니다. \`$PREVIEW_REPO\`에만 Contents 읽기·쓰기 권한이 있는 fine-grained 토큰을 등록하면 다음 커밋부터 게시됩니다."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: PR 커밋 받기
+        if: steps.token.outputs.ok == 'true' && github.event.action != 'closed'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: src-repo
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.ok == 'true' && github.event.action != 'closed'
+        with:
+          node-version: 20
+
+      - name: 미리보기판 묶기(서버 설정 없음)
+        if: steps.token.outputs.ok == 'true' && github.event.action != 'closed'
+        working-directory: src-repo
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          out="$RUNNER_TEMP/preview-out"
+          node tools/build.js --preview "미리보기 · PR #$PR · ${HEAD_SHA:0:7} · 운영 사이트 아님" --out "$out/index.html"
+          # index.html이 상대 경로로 읽는 정적 파일(vendor/GLTFLoader 등). Firebase SDK는 미리보기판에서 쓰지 않으므로 뺀다.
+          mkdir -p "$out/vendor"
+          find vendor -maxdepth 1 -type f ! -name 'firebase-*' -exec cp {} "$out/vendor/" \;
+          # 안전 확인: 서버 설정·SDK가 들어가면 게시하지 않는다.
+          if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-' "$out/index.html"; then
+            echo "::error::미리보기판에 서버 설정이 들어 있습니다. 게시하지 않습니다."; exit 1
+          fi
+          ls -la "$out" "$out/vendor"
+
+      - name: 미리보기 저장소에 반영
+        if: steps.token.outputs.ok == 'true'
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/preview-repo"
+          git clone --depth 1 "https://x-access-token:${PREVIEW_TOKEN}@github.com/${PREVIEW_REPO}.git" "$dir"
+          cd "$dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 사장님이 막 만든 빈 저장소면 main 가지를 새로 만든다.
+          git rev-parse --verify -q HEAD >/dev/null || git checkout -q -b main
+          apply() {
+            rm -rf "pr-$PR"
+            if [ "$ACTION" != "closed" ]; then
+              cp -R "$RUNNER_TEMP/preview-out" "pr-$PR"
+              touch .nojekyll
+            fi
+            git add -A .
+            if git diff --cached --quiet; then echo "바뀐 것이 없습니다."; return 1; fi
+            git commit -q -m "PR #$PR 미리보기 ${ACTION}: ${HEAD_SHA}"
+          }
+          apply || exit 0
+          # 다른 PR의 게시와 동시에 밀어 넣으면 거절될 수 있다. 최신 main을 받아 이 PR 폴더만 다시 바꾼 뒤 재시도한다.
+          for i in 1 2 3 4 5; do
+            if git push -q origin HEAD:main; then echo "올렸습니다."; exit 0; fi
+            echo "푸시 거절, 최신 main 위에서 다시 시도합니다 ($i)."
+            sleep $((i * 3))
+            git fetch -q --depth 1 origin main
+            git reset -q --hard FETCH_HEAD
+            apply || exit 0
+          done
+          echo "::error::미리보기 저장소에 올리지 못했습니다."; exit 1
+
+      - name: PR 댓글(하나만 남기고 이후 고침)·요약
+        if: steps.token.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTION" = "closed" ]; then
+            body="$MARK
+          PR이 닫혀 미리보기(\`pr-$PR/\`)를 내렸습니다."
+          else
+            body="$MARK
+          **PR 미리보기** (운영 사이트 아님, 이 브라우저에만 저장): $PREVIEW_URL
+          커밋 \`${HEAD_SHA:0:7}\` · 게시까지 1–2분 걸립니다."
+          fi
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARK\"))) | .id" | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          elif [ "$ACTION" != "closed" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
+          fi
+          echo "$body" | tail -n +2 >> "$GITHUB_STEP_SUMMARY"
