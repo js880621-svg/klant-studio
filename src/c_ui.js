@@ -230,6 +230,7 @@ function renderStage(){
   $('#gl').hidden = elev || !V.ok || studio; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   /* 결과 무대 마운트: 안쪽은 c_studio.js(KS.studio)·c_video.js(KS.video)가 그린다. Render 조각이 아직 없으면 빈 흰 화면 대신 안내만 */
   $('#stageStudio').hidden = !studio || !K.studio; $('#stageVideo').hidden = !video; $('#stageBody').classList.toggle('video', video);
+  const dz = $('#v-design'); if(dz) dz.dataset.stage = st;   /* .design[data-stage="studio"]: 왼쪽·오른쪽 패널을 숨기고 무대가 전체 폭 */
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
   const msg = $('#glMsg'); msg.hidden = elev || (V.ok && !(studio && !K.studio));
   if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다."; else if(studio) msg.textContent = 'Render 화면이 아직 연결되지 않았습니다. 캡처는 보관되어 있습니다.';

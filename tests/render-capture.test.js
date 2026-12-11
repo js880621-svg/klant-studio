@@ -234,6 +234,8 @@ test('head.html: 결과 탭 두 묶음·마운트·캡처 주 버튼·공간 초
   assert.match(head, /<div class="more-actions">[\s\S]*?<button type="button" class="btn quiet" id="roomReset">현재 공간 초기화<\/button><\/div><\/details>/);
   assert.ok(head.indexOf('<script>window.KS = window.KS || {};</script>') < head.indexOf('three@0.147.0/build/three.min.js'), 'KS는 three.js·조각보다 먼저');
   assert.match(head, /\.stage-body\.video #gl\{height:58%\}/); assert.match(head, /\.stage-video\{top:auto;height:42%/);
+  assert.match(head, /\.design\[data-stage="studio"\] \.pal,\.design\[data-stage="studio"\] \.inspector\{display:none\}/, 'Render 무대는 양쪽 패널을 숨기고 전체 폭');
+  assert.match(head, /\.design\[data-stage="studio"\] \.stage,[^{]*\{grid-column:1 \/ -1\}/); assert.match(ui, /dz\.dataset\.stage = st;/);
   const list = /let js = \[([^\]]+)\]/.exec(build)[1].split(',').map(s => s.trim().replace(/'/g, ''));
   assert.deepEqual(list, ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ui.js']);
   list.forEach(f => assert.ok(fs.existsSync(path.join(root, 'src', f)), f));

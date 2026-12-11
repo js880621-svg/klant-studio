@@ -189,6 +189,8 @@ body.locked .top, body.locked #main{display:none}
 .elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .gl-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
 /* 결과 무대: Render(#stageStudio)는 3D 캔버스 자리를 통째로 쓰고, Video(#stageVideo)는 3D 캔버스를 위 58%로 줄인 뒤 아래 42%에 붙는다. 안쪽 내용은 c_studio.js·c_video.js가 그린다 */
+/* Render 결과 무대(studio): 부품 카탈로그(.pal)·속성(.inspector)을 숨기고 무대가 설계 화면 전체 폭을 쓴다. 안쪽 3열(원본 280 | 이미지 | 보정 320, 웹디자인팀 §1)은 c_studio.js가 #stageStudio 안에서 나눈다 */
+.design[data-stage="studio"]{grid-template-columns:minmax(0,1fr)}.design[data-stage="studio"] .pal,.design[data-stage="studio"] .inspector{display:none}.design[data-stage="studio"] .stage,.design[data-stage="studio"] .est,.design[data-stage="studio"] .draw{grid-column:1 / -1}
 .stage-mount{position:absolute;inset:0;z-index:3;background:var(--paper);overflow:auto}.stage-video{top:auto;height:42%;border-top:1px solid var(--ink)}.stage-body.video #gl{height:58%}.rpanel .btn.quiet{background:transparent;color:#fff;border-color:#9a9a9a}
 .ctx{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 250px);background:var(--paper);border:1px solid var(--ink);border-radius:19px;padding:5px 8px 5px 14px;font-size:var(--fs-small)} .ctx b{font-weight:800;white-space:nowrap} .ctx .chips button{height:26px;padding:0 10px} .ctx .sep{width:1px;height:18px;background:var(--line)}
 .ctx.wide{max-width:calc(100% - 24px)} @container (max-width:580px){.elev{padding-top:100px}} /* 입면에는 '현재 작업' 미리보기가 없어 막대를 넓게 쓰고, 좁은 무대에서는 막대가 두 줄이 되어도 도면을 가리지 않게 위를 비운다 */
@@ -3854,6 +3856,7 @@ function renderStage(){
   $('#gl').hidden = elev || !V.ok || studio; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   /* 결과 무대 마운트: 안쪽은 c_studio.js(KS.studio)·c_video.js(KS.video)가 그린다. Render 조각이 아직 없으면 빈 흰 화면 대신 안내만 */
   $('#stageStudio').hidden = !studio || !K.studio; $('#stageVideo').hidden = !video; $('#stageBody').classList.toggle('video', video);
+  const dz = $('#v-design'); if(dz) dz.dataset.stage = st;   /* .design[data-stage="studio"]: 왼쪽·오른쪽 패널을 숨기고 무대가 전체 폭 */
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
   const msg = $('#glMsg'); msg.hidden = elev || (V.ok && !(studio && !K.studio));
   if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다."; else if(studio) msg.textContent = 'Render 화면이 아직 연결되지 않았습니다. 캡처는 보관되어 있습니다.';
