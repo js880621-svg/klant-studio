@@ -151,6 +151,16 @@ function accessoryEditor(d){
   draw();
   return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
 }
+/* GLB 단위 확인: 읽은 크기를 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다 */
+function unitAsk(box,n,unit){
+  return new Promise(done=>{
+    const mm=x=>(Math.round(x*10)/10).toLocaleString('ko-KR');
+    box.textContent='';
+    box.append(h('span',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm입니다('+(unit==='mm'?'밀리미터':'미터')+'로 읽음). 모델 크기 단위가 맞는지 확인하세요. '}),
+      h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>done(true)}),' ',
+      h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>done(false)}));
+  });
+}
 function catalogueSpecs(it){
   if(!S.admin) return;
   const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
@@ -175,9 +185,11 @@ function catalogueSpecs(it){
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
     h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
     h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
-      const file=e.target.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
-      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
-      catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;}
+      const pickEl=e.target,file=pickEl.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
+      try{const unit=$('#modelUnit').value,model=await V.importModel(file,{unit,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});
+        if(glbUnitDoubt(model.nominal)&&!(await unitAsk(err,model.nominal,unit))){err.textContent='등록하지 않았습니다. 모델 크기 단위를 고른 뒤 다시 등록하세요.';return;}
+        const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
+      catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;pickEl.value='';}
     }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
   openDlg('제품 사양 수정 · '+[it.code,it.name].filter(Boolean).join(' '),body,[h('button',{class:'btn primary',text:'제품 저장',onclick:async()=>{
     if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}

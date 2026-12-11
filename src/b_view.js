@@ -110,6 +110,8 @@ async function parseGlb(buffer, meta){
   if(![size.x, size.y, size.z].every(x => Number.isFinite(x) && x > 0)) throw new Error('부품의 폭·높이·깊이를 읽을 수 없습니다.');
   return {scene: holder, bounds, size};
 }
+/* 읽은 크기가 가구 부품으로 보기 어려우면(모든 축 10mm 미만, 또는 한 축이라도 10m 초과) 단위를 잘못 골랐을 가능성이 크다. 저장 값 규칙은 그대로, 저장 전에 확인만 받는다 */
+function glbUnitDoubt(n){ const v = [n && n.w, n && n.h, n && n.d].map(Number); return v.every(x => x < 10) || v.some(x => x > 10000); }
 V.importModel = async function(file, meta){
   meta = meta || {}; if(!file || !/\.glb$/i.test(file.name || '')) throw new Error('GLB 파일을 선택하세요.'); if(file.size > 5 * 1024 * 1024) throw new Error('GLB 파일은 5MB 이하로 등록하세요.');
   const buffer = await file.arrayBuffer(), parsed = await parseGlb(buffer, meta), factor = meta.unit === 'mm' ? 1 : 1000;
