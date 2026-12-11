@@ -1,5 +1,5 @@
 # PR 미리보기: 같은 저장소 가지에서 온 PR에 커밋이 올라올 때마다, 그 PR의 화면을
-#   https://<소유자>.github.io/klant-studio-preview/pr-<PR번호>/ 에 게시한다(Pages 게시까지 1–2분).
+#   https://<소유자>.github.io/studio-preview-part1/pr-<PR번호>/ 에 게시한다(Pages 게시까지 1–2분).
 # - 미리보기판은 서버(Firebase) 설정을 넣지 않고 묶는다(node tools/build.js --preview). 앱은 이 브라우저 저장(로컬 모드)으로만 열리고 운영 데이터를 읽거나 쓰지 않는다.
 # - 필수 검사(build.yml의 "계산·저장·3D 회귀 검증")와 별개다. 이 작업이 실패해도 합치기는 막지 않는다.
 # - 쓰기 권한: 저장소 비밀값 PREVIEW_TOKEN(미리보기 저장소에만 Contents 쓰기 권한인 fine-grained 토큰). 없으면 안내만 남기고 건너뛴다.
@@ -18,9 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PREVIEW_REPO: ${{ github.repository_owner }}/klant-studio-preview
+  PREVIEW_REPO: ${{ github.repository_owner }}/studio-preview-part1
   PR: ${{ github.event.pull_request.number }}
-  PREVIEW_URL: https://${{ github.repository_owner }}.github.io/klant-studio-preview/pr-${{ github.event.pull_request.number }}/
+  PREVIEW_URL: https://${{ github.repository_owner }}.github.io/studio-preview-part1/pr-${{ github.event.pull_request.number }}/
   MARK: '<!-- klant-pr-preview -->'
 
 jobs:
