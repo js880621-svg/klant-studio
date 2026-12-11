@@ -89,8 +89,13 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/preview-repo"
-          git clone --depth 1 "https://x-access-token:${PREVIEW_TOKEN}@github.com/${PREVIEW_REPO}.git" "$dir"
+          # 토큰을 .git/config의 remote URL에 남기지 않는다: 인증 헤더는 이 단계의 환경변수(GIT_CONFIG_*)로만 git clone·fetch·push에 넘기고 디스크에 쓰지 않는다.
+          auth="$(printf 'x-access-token:%s' "$PREVIEW_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git clone --depth 1 "https://github.com/${PREVIEW_REPO}.git" "$dir"
           cd "$dir"
+          if grep -qF -e "$PREVIEW_TOKEN" -e "$auth" .git/config; then echo "::error::토큰이 .git/config에 남았습니다."; exit 1; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # 사장님이 막 만든 빈 저장소면 main 가지를 새로 만든다.
@@ -133,8 +138,10 @@ jobs:
           **PR 미리보기** (운영 사이트 아님, 이 브라우저에만 저장): $PREVIEW_URL
           커밋 \`${HEAD_SHA:0:7}\` · 게시까지 1–2분 걸립니다."
           fi
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARK\"))) | .id" | head -n 1)"
+          # head로 끊으면 gh가 SIGPIPE로 실패할 수 있어(pipefail) 전부 받은 뒤 셸에서 첫 줄만 쓴다.
+          ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARK\"))) | .id")"
+          id="${ids%%$'\n'*}"
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
           elif [ "$ACTION" != "closed" ]; then

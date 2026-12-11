@@ -28,7 +28,34 @@ if (preview !== null) {
   head = head.replace('<body>\n', '<body>\n<div id="previewMark" role="note" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-top:0;border-radius:0 0 4px 4px;padding:0 8px;font:600 var(--fs-small)/20px var(--font);white-space:nowrap">' + esc(preview) + '</div>\n');
 }
 head = head.replace('<!--site:firebase-->', inject).replace(/<meta name="claude:search"[^>]*>\n/, '<meta name="robots" content="noindex,nofollow">\n');
-const js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
+let js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
+// 미리보기판은 운영(같은 origin: <소유자>.github.io)과 localStorage를 함께 쓴다. 미리보기판에서만 모든 키에 PREVIEW_PREFIX를 붙여 운영 키를 읽거나 쓰지 않게 하고,
+// storage 이벤트도 미리보기 키만 접두사를 뗀 이름으로 전달한다(운영 탭의 변경은 무시). 운영 기본 빌드에는 들어가지 않는다.
+const PREVIEW_PREFIX = 'klant.preview.';
+const previewStorage = `/* 미리보기판 저장 분리(시작) */
+const localStorage = (() => {
+  const P = ${JSON.stringify(PREVIEW_PREFIX)}, real = window.localStorage;
+  const own = () => { const ks = []; for(let i = 0; i < real.length; i++){ const k = real.key(i); if(k !== null && k.startsWith(P)) ks.push(k.slice(P.length)); } return ks; };
+  const api = {
+    getItem: k => real.getItem(P + k), setItem: (k, v) => real.setItem(P + k, v), removeItem: k => real.removeItem(P + k),
+    clear: () => own().forEach(k => real.removeItem(P + k)), key: i => { const ks = own(); return i >= 0 && i < ks.length ? ks[i] : null; },
+    get length(){ return own().length; }
+  };
+  const add = window.addEventListener, wrapped = new WeakMap();
+  window.addEventListener = function(type, fn, opt){
+    if(type !== 'storage' || typeof fn !== 'function') return add.call(this, type, fn, opt);
+    const g = e => { if(e.storageArea !== real || typeof e.key !== 'string' || !e.key.startsWith(P)) return;
+      fn.call(this, new StorageEvent('storage', {key: e.key.slice(P.length), oldValue: e.oldValue, newValue: e.newValue, url: e.url})); };
+    wrapped.set(fn, g); return add.call(this, type, g, opt);
+  };
+  const remove = window.removeEventListener;
+  window.removeEventListener = function(type, fn, opt){ return remove.call(this, type, (type === 'storage' && wrapped.get(fn)) || fn, opt); };
+  return Object.freeze(api);
+})();
+/* 미리보기판 저장 분리(끝) */
+`;
+if (preview !== null && /\b(window|self|globalThis|top|parent|opener)\s*(\.\s*|\[\s*['"`])(localStorage|sessionStorage)|\bsessionStorage\b|\bonstorage\b|\bindexedDB\b/.test(js)) { console.error('src/에 미리보기 저장 분리를 거치지 않는 저장소 접근이 있습니다(window.localStorage·sessionStorage·onstorage·indexedDB). tools/build.js 의 미리보기 저장 분리를 함께 고치세요.'); process.exit(1); }
+if (preview !== null) js = previewStorage + js;
 try { new Function(js); } catch (e) { console.error('스크립트 문법 오류: ' + e.message); process.exit(1); }
 if (preview !== null && /KLANT_FIREBASE\s*=|firebase-(app|auth|firestore)-compat/.test(head)) { console.error('미리보기판에 서버 설정이 남아 있습니다.'); process.exit(1); }
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
