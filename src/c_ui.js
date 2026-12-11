@@ -862,6 +862,18 @@ async function saveCurrent(){
 }
 
 /* ───────── 제품 관리 ───────── */
+const ZONE_NAMES = Object.assign({all: '전체'}, AREAS);
+/* 탭 줄: [전체 | Kitchen | Walk-In | Wardrobe]와 제품 수, 오른쪽에 '파트 미지정 N개 보기'. 표를 다시 그리지 않고도 숫자만 새로 그릴 수 있게 따로 둔다 */
+function renderProdZones(){
+  const bar = $('#prodZones'); if(!bar) return;
+  const count = z => S.catalog.filter(it => inArea(it, z)).length, none = count('none');
+  if(S.prodZone === 'none' && !none) S.prodZone = 'all';
+  bar.textContent = '';
+  bar.append(h('div', {class: 'tabs', role: 'group', 'aria-label': '파트'}, Object.keys(ZONE_NAMES).map(z => h('button', {type: 'button', 'data-zone': z, 'aria-pressed': S.prodZone === z ? 'true' : 'false',
+      'aria-label': ZONE_NAMES[z] + ' 제품 ' + count(z) + '개', onclick: () => { S.prodZone = z; renderProducts(); }}, ZONE_NAMES[z], h('span', {class: 'n', text: fmt(count(z))})))),
+    none ? h('button', {type: 'button', class: 'linkbtn', 'data-zone': 'none', 'aria-pressed': S.prodZone === 'none' ? 'true' : 'false', text: S.prodZone === 'none' ? '파트 미지정 ' + none + '개 보는 중' : '파트 미지정 ' + none + '개 보기',
+      onclick: () => { S.prodZone = S.prodZone === 'none' ? 'all' : 'none'; renderProducts(); }}) : null);
+}
 function renderProducts(){
   $$('#prodSeg button').forEach(b => press(b, b.dataset.prod === S.prod));
   const admin = S.admin, items = S.prod === 'items'; $('#btnAddItem').hidden = !admin;
@@ -871,24 +883,51 @@ function renderProducts(){
     : examplesOnly ? "지금 보이는 제품과 단가는 예시입니다. '제품 추가'로 실제 제품을 넣어 주세요. 제품을 하나라도 저장하면(표의 칸 하나를 고쳐도 저장됩니다) 그때부터 저장한 제품만 보입니다."
     : '예시 값이 남은 제품이 ' + left + "개 있습니다. '예시' 표시는 '사양·3D'에서 제품을 저장하면 없어집니다.";
   $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 제품과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + sampleNote;
+  renderProdZones();
+  const zone = S.prodZone, rows = S.catalog.filter(it => inArea(it, zone));
   const t = $('#prodTable'); t.textContent = '';
-  const head = items ? ['코드', '제품명', '종류', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '제품명', '단위', '단가(원)', ''];
-  t.append(h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: !items && i === 3 ? 'num' : null, text: x})))));
+  const head = items ? ['코드', '제품명', '종류', '쓰는 파트', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '제품명', '쓰는 파트', '단위', '단가(원)', ''];
+  t.append(h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: !items && i === 4 ? 'num' : null, text: x})))));
   const tb = h('tbody');
-  S.catalog.forEach(it => {
-    const save = (k, v) => { const b = Object.assign({}, it); b[k] = v; Store.saveItem(b).catch(e => toast(saveError(e))); };
-    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, value: v, onchange: e => save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim())}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
-    const pick = (k, label, opts) => h('td', null, admin ? h('select', {'aria-label': label, value: String(it[k] || opts[0][0]), onchange: e => save(k, e.target.value)}, opts.map(o => h('option', {value: o[0], text: o[1]}))) : ((opts.find(o => o[0] === it[k]) || [0, it[k] || ''])[1]));
-    const tail = h('td', null, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null, ' ', admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id)) : null);
-    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), txt('name', '제품명'), pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), tail)
-      : h('tr', {'data-id': it.id}, h('td', {text: it.code || ''}), h('td', {text: it.name || ''}), pick('unit', '단위', [['M', 'm당'], ['EA', '개당']]), txt('price', '단가', {num: true, step: 100, cls: 'price'}), tail);
+  rows.forEach(it => {
+    /* 칸 저장은 마지막으로 저장된 행에서 시작한다. 표를 다시 그리기 전에 같은 줄의 칸을 이어서 고쳐도 앞에서 고친 값이 되돌아가지 않는다 */
+    const latest = () => (S.catalogDb || []).find(x => x && x.id === it.id) || it;
+    const save = (k, v) => { const b = Object.assign({}, latest()); b[k] = v; return Store.saveItem(b).catch(e => { toast(saveError(e)); throw e; }); };
+    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, value: v, onchange: e => save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim()).catch(() => {})}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
+    const pick = (k, label, opts) => h('td', null, admin ? h('select', {'aria-label': label, value: String(it[k] || opts[0][0]), onchange: e => save(k, e.target.value).catch(() => {})}, opts.map(o => h('option', {value: o[0], text: o[1]}))) : ((opts.find(o => o[0] === it[k]) || [0, it[k] || ''])[1]));
+    /* 쓰는 파트: 토글 세 개, 누르면 바로 저장. 보고 있는 탭의 파트를 끄면 다음에 다시 그릴 때 이 줄이 탭에서 빠지므로 되돌리기를 띄운다 */
+    let now = Array.isArray(it.areas) ? it.areas.slice() : [];
+    const shown = areasOf(it);
+    const untag = h('span', {class: 'tag', text: '파트 미지정', title: '쓰는 파트가 없어 모든 파트의 설계 화면에 보입니다.', hidden: !!shown.length});
+    const setAreas = (next, after) => { now = next; $$('button', tog).forEach(b => press(b, now.includes(b.dataset.area))); untag.hidden = !!areasOf({areas: now}).length; return save('areas', now).then(() => { renderProdZones(); if(after) after(); }).catch(() => {}); };
+    const tog = h('div', {class: 'areatog', role: 'group', 'aria-label': (it.name || it.code || '제품') + ' 쓰는 파트'}, Object.keys(AREAS).map(a => h('button', {type: 'button', 'data-area': a, 'aria-pressed': now.includes(a) ? 'true' : 'false', text: AREAS[a], onclick: () => {
+      const before = now.slice(), off = now.includes(a);
+      setAreas(withArea(now, a, !off), off && zone === a ? () => toast(AREAS[a] + '에서 뺐습니다', '되돌리기', () => { setAreas(before, renderProducts); }) : null);
+    }})));
+    const areaCell = admin && items ? h('td', null, tog) : h('td', {class: 'note', text: shown.length ? shown.map(a => AREAS[a]).join(' · ') : '파트 미지정'});
+    const tail = h('td', null, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null, ' ',
+      untag, ' ',
+      admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id)) : null);
+    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), txt('name', '제품명'), pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), areaCell, txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), tail)
+      : h('tr', {'data-id': it.id}, h('td', {text: it.code || ''}), h('td', {text: it.name || ''}), areaCell, pick('unit', '단위', [['M', 'm당'], ['EA', '개당']]), txt('price', '단가', {num: true, step: 100, cls: 'price'}), tail);
     tb.append(tr);
   });
   t.append(tb);
   if(!S.catalog.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: head.length, class: 'note', text: "등록된 제품이 없습니다. '제품 추가'를 눌러 넣으세요."}))));
+  /* 빈 파트 탭: 표 밖에 안내를 둔다(좁은 화면에서 가로로 밀리는 표 안에 두면 문장이 잘린다) */
+  const empty = $('#prodEmpty'); if(empty){ empty.textContent = ''; empty.hidden = true; }
+  if(empty && S.catalog.length && !rows.length && AREAS[zone]){
+    const name = AREAS[zone];   /* 영문 파트 이름 뒤에는 조사를 바로 붙이지 않고 '칸이/칸을'로 쓴다 */
+    t.textContent = ''; empty.hidden = false;
+    empty.append(h('div', {class: 'zone-empty'},
+      h('b', {text: name + '에 쓰는 제품이 아직 없습니다'}),
+      h('p', {class: 'note', text: admin ? "새 제품은 '제품 추가'로 만들면 쓰는 파트의 " + name + ' 칸이 켜진 채로 시작합니다. 이미 등록한 제품을 ' + name + '에도 쓰려면 전체 탭에서 그 제품의 쓰는 파트에서 ' + name + ' 칸을 켜세요. 복사할 필요는 없습니다.' : '관리자가 제품의 쓰는 파트에서 ' + name + ' 칸을 켜면 여기에 보입니다.'}),
+      h('div', {class: 'acts'}, admin ? h('button', {type: 'button', class: 'btn primary', text: '제품 추가', onclick: addCatalogItem}) : null, ' ', h('button', {type: 'button', class: 'btn', text: '전체 보기', onclick: () => { S.prodZone = 'all'; renderProducts(); }}))));
+  }
 }
+/* 새 제품은 보고 있는 파트 탭의 파트가 켜진 채로 만든다(전체·파트 미지정 탭에서는 빈 값) */
 function addCatalogItem(){
-  const it = {id: rid('c'), code: 'KH-', name: '새 제품', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통',source:'',constraints:{}};
+  const it = {id: rid('c'), code: 'KH-', name: '새 제품', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통', areas: AREAS[S.prodZone] ? [S.prodZone] : [], source:'',constraints:{}};
   S.prod = 'items';
   Store.saveItem(it).then(() => { setTimeout(() => { const tr = $('#prodTable tr[data-id="' + it.id + '"]'); const f = tr && tr.querySelector('input'); if(f){ f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
 }

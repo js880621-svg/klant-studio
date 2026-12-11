@@ -182,7 +182,7 @@ test('a new product row starts with the same defaults and no sample mark', async
   assert.equal(a.saves.length, 1);
   const body = a.saves[0];
   assert.match(body.id, /^c/);
-  assert.deepEqual(without(body, 'id'), {code: 'KH-', name: '새 제품', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통', source: '', constraints: {}});
+  assert.deepEqual(without(body, 'id'), {code: 'KH-', name: '새 제품', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통', areas: [], source: '', constraints: {}}, 'from the 전체 tab a new product has no part yet');
   assert.equal('sample' in body, false);
   assert.equal(a.S.prod, 'items');
 });

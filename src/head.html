@@ -331,6 +331,12 @@ body.locked .top, body.locked #main{display:none}
 <style>
 .page{padding:32px;max-width:1200px} .page-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px} .page-head h1{margin-right:auto}
 .page-note{color:var(--mute);font-size:var(--fs-small);margin-bottom:18px;max-width:70ch} #prodNote{word-break:keep-all;overflow-wrap:anywhere}
+.zonebar{display:flex;align-items:flex-end;justify-content:space-between;gap:4px 16px;flex-wrap:wrap} .zonebar .tabs{padding:0;border-bottom:0;flex-wrap:wrap} .zonebar .tabs button{padding:10px 10px} .zonebar .tabs .n{margin-left:6px;font-weight:400;color:var(--mute)}
+.linkbtn{border:0;background:none;padding:10px 0;color:var(--soft);font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer} .linkbtn[aria-pressed="true"]{color:var(--ink)}
+.areatog{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--paper);vertical-align:middle} .areatog button{border:0;background:none;height:32px;padding:0 10px;font-weight:600;color:var(--mute);cursor:pointer;white-space:nowrap} .areatog button+button{border-left:1px solid var(--line)} .areatog button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.zone-empty{padding:24px 8px;border-bottom:1px solid var(--line)} .zone-empty>b{font-size:var(--fs-big);font-weight:600} .zone-empty .note{margin:6px 0 14px;max-width:70ch;word-break:keep-all} .zone-empty .acts{display:flex;gap:8px;flex-wrap:wrap}
+.specsec .areatog{display:flex;width:max-content;margin:8px 0 6px} .specsec .note{word-break:keep-all}
+@media (pointer:coarse){.areatog button,.linkbtn{min-height:44px}}
 .tablewrap{overflow-x:auto;border-top:1px solid var(--ink)} table{border-collapse:collapse;width:100%;min-width:720px} th{font-size:var(--fs-small);font-weight:600;color:var(--mute);text-align:left;padding:8px 8px;background:var(--mist);white-space:nowrap} td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle} td.num,th.num{text-align:right}
 td input,td select{border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;width:100%;min-width:72px} td input:hover,td select:hover{border-color:var(--line)} td input:focus,td select:focus{border-color:var(--ink);outline:0;background:#fff} td input.price{text-align:right;font-weight:800} td select{min-width:112px} td:last-child{white-space:nowrap;width:1%}
 .libbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .libsec{margin-top:28px}
@@ -358,7 +364,9 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
     <button type="button" class="btn primary" id="btnAddItem">제품 추가</button>
   </div>
   <p class="page-note" id="prodNote"></p>
+  <div class="zonebar" id="prodZones"></div>
   <div class="tablewrap"><table id="prodTable"></table></div>
+  <div id="prodEmpty" hidden></div>
 </section>
 
 <section id="v-accounts" class="view page" hidden>
