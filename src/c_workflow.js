@@ -89,20 +89,83 @@ function renderValidationBadge(){
   v.errors.slice(0,6).forEach(x=>box.append(h('button',{type:'button',class:'btn sm quiet',text:x.message,onclick:()=>select(x.partId)})));
   if(v.warnings.length) box.append(h('span',{class:'note',text:'제작 확인 '+v.warnings.length+'건 · 등록되지 않은 사양을 확인하세요.'}));
 }
+/* 사양 창 '추가 부속' 칸: [부속 제품 | 제품 1개당 수량 | 단위 | 마감 따라감 | ×], + 부속 연결(부속 종류 제품 고르기), 견적 미리보기.
+   손대기 전에는 d.accessories를 만들지 않는다(부속을 정하지 않은 옛 제품에 빈 칸을 더하지 않음). check()는 저장 전에 처음 틀린 칸을 돌려준다 */
+function accessoryEditor(d){
+  const wrap=h('div',{class:'specsec accsec',id:'specAcc'}), links=accLinks(d).map(x=>Object.assign({},x)), name=d.name||d.code||'이 제품';
+  let picking=false,query='',cursor=0;const fields=new Map();
+  const commit=()=>{d.accessories=links;};
+  const find=ref=>S.catalog.find(i=>i.id===ref)||null;
+  const perOf=l=>l.per==null||l.per===''?'piece':l.per;
+  const whole=(l,acc)=>perOf(l)==='piece'&&acc&&acc.unit==='EA';
+  const qtyIssue=(l,acc)=>{const q=Number(l.qtyPer);if(!registeredNumber(l.qtyPer)||q<=0)return '수량은 0보다 커야 합니다. 이 부속을 쓰지 않으면 ×로 빼세요.';if(whole(l,acc)&&!Number.isInteger(q))return '개 단위 부속은 정수로 넣으세요.';if(Math.abs(q*100-Math.round(q*100))>1e-6)return '수량은 0.01 단위까지 넣을 수 있습니다.';return '';};
+  const priceNote=acc=>acc.pricing&&acc.pricing.finishPrices&&Object.keys(acc.pricing.finishPrices).length?'마감별 단가':registeredNumber(acc.price)?(acc.unit==='M'?'m당 ':'개당 ')+won(acc.price):'단가 미등록';
+  const candidates=()=>S.catalog.filter(i=>i.key==='acc'&&i.id!==d.id&&(!query||(String(i.code||'')+' '+String(i.name||'')).toLowerCase().includes(query.toLowerCase())));
+  const link=it=>{if(links.some(l=>l.ref===it.id))return;links.push({ref:it.id,qtyPer:1,inheritFinish:true});commit();picking=false;query='';draw();const f=fields.get(it.id);if(f){f.focus();f.select();}};
+  function draw(){
+    wrap.textContent='';fields.clear();
+    wrap.append(h('div',{class:'sechead'},h('b',{text:'추가 부속'}),h('span',{class:'note',text:name+' 1개를 놓을 때 함께 견적에 들어갈 제품'})));
+    const box=h('div',{class:'acclist'});
+    if(!links.length)box.append(h('p',{class:'note',text:'연결한 부속이 없습니다. '+name+' 1개에 엔드캡·브래킷이 늘 따라붙으면 여기에 연결하세요.'}));
+    else box.append(h('div',{class:'accrow head','aria-hidden':'true'},h('span',{text:'부속 제품'}),h('span',{text:'제품 1개당 수량'}),h('span'),h('span')));
+    links.forEach((l,i)=>{
+      const acc=find(l.ref),why=acc?accessoryLinkIssue(d,l):'',qi=acc?qtyIssue(l,acc):'',msgId='accMsg_'+i;
+      const qty=h('input',{type:'number',min:0,step:whole(l,acc)?1:0.01,inputmode:'decimal','aria-label':(acc?acc.name:'삭제된 제품')+' 제품 1개당 수량',value:l.qtyPer==null?'':String(l.qtyPer),disabled:!acc,'aria-invalid':qi?'true':'false','aria-describedby':qi||why?msgId:null,
+        onchange:e=>{const v=e.target.value.trim();l.qtyPer=v===''?null:Number(v);commit();draw();const f=fields.get(l.ref);if(f)f.focus();}});
+      if(acc)fields.set(l.ref,qty);
+      const per=d.unit==='M'&&acc?h('select',{'aria-label':(acc.name||acc.code)+' 수량 기준',value:perOf(l),onchange:e=>{if(e.target.value==='m')l.per='m';else delete l.per;commit();draw();}},h('option',{value:'piece',text:unitWord(acc)+' / 제품 1개당'}),h('option',{value:'m',text:unitWord(acc)+' / 제품 1m당'})):h('span',{class:'unit',text:acc?unitWord(acc):''});
+      const fin=acc?h('label',{class:'check',title:'놓은 제품의 마감(티타늄그레이·로즈골드·RAL)으로 부속 줄을 나누고, 부속의 마감별 단가를 씁니다.'},h('input',{type:'checkbox',checked:!!l.inheritFinish,onchange:e=>{l.inheritFinish=e.target.checked;commit();}}),'마감 따라감'):h('span');
+      box.append(h('div',{class:'accrow'+(acc?'':' gone')+(qi?' bad':'')},
+        h('div',{class:'accwho'},acc?h('b',{text:acc.name||acc.code}):h('b',{text:'삭제된 제품'}),h('span',{class:'note',text:acc?(acc.code||'')+' · '+priceNote(acc):l.ref+' · Products에서 지워졌습니다'})),
+        h('div',{class:'q'},h('span',{class:'inp'},qty),per,fin),
+        h('button',{type:'button',class:'btn sm quiet x','aria-label':(acc?acc.name:'삭제된 제품')+' 부속 빼기',text:'×',onclick:()=>{links.splice(i,1);commit();draw();}}),
+        qi||why||!acc?h('p',{class:'err',id:msgId,text:qi||why||'연결한 부속이 삭제되었습니다. 견적에는 미확정으로 남습니다. ×로 빼세요.'}):null));
+    });
+    const tools=h('div',{class:'accadd'},h('button',{type:'button',class:'btn sm','aria-expanded':picking?'true':'false',text:'+ 부속 연결',onclick:()=>{picking=!picking;query='';cursor=0;draw();const s=wrap.querySelector('#accSearch');if(s)s.focus();}}),h('span',{class:'note',text:"부속은 Products에 먼저 종류 '부속'인 제품으로 등록되어 있어야 합니다."}));
+    box.append(tools);
+    if(picking){
+      const list=candidates(),free=list.filter(i=>!links.some(l=>l.ref===i.id));cursor=Math.max(0,Math.min(cursor,free.length-1));
+      const lb=h('ul',{class:'accpick',role:'listbox',id:'accPick','aria-label':'부속 제품'});
+      list.forEach(i=>{const used=links.some(l=>l.ref===i.id),on=!used&&free[cursor]===i;lb.append(h('li',{role:'option','aria-selected':on?'true':'false','aria-disabled':used?'true':null,id:'accOpt_'+i.id,class:used?'used':null,onclick:()=>{if(!used)link(i);}},h('span',{text:i.code||''}),h('span',{text:i.name||''}),h('span',{class:'note',text:used?'이미 연결됨':priceNote(i)})));});
+      if(!list.length)lb.append(h('li',{class:'note',text:query?'찾는 부속이 없습니다.':"종류가 '부속'인 제품이 없습니다. 표에서 제품의 종류를 '부속'으로 정하면 여기에 나옵니다."}));
+      const search=h('input',{type:'search',id:'accSearch',placeholder:'코드·이름 검색','aria-label':'부속 제품 검색','aria-controls':'accPick',role:'combobox','aria-expanded':'true','aria-activedescendant':free[cursor]?'accOpt_'+free[cursor].id:null,value:query,
+        oninput:e=>{query=e.target.value;cursor=0;draw();const s=wrap.querySelector('#accSearch');if(s){s.focus();}},
+        onkeydown:e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();cursor+=e.key==='ArrowDown'?1:-1;draw();const s=wrap.querySelector('#accSearch');if(s)s.focus();}else if(e.key==='Enter'){e.preventDefault();if(free[cursor])link(free[cursor]);}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();picking=false;draw();}}});
+      box.append(h('div',{class:'accpicker'},h('span',{class:'inp'},search),lb,h('p',{class:'note',text:"종류가 '부속'인 제품만 나옵니다. 자기 자신("+(d.code||name)+')은 나오지 않습니다. ↑↓로 고르고 Enter로 넣습니다.'})));
+    }
+    wrap.append(box);
+    /* 견적 미리보기: 이 제품 3개를 놓았을 때 */
+    const live=links.map(l=>({l,acc:find(l.ref)})).filter(x=>x.acc);
+    if(live.length){
+      const n=3,len=registeredNumber(d.dim)&&Number(d.dim)>0?Number(d.dim):null,probe=d.key==='post'?{type:'post',h:len}:{w:len};
+      const t=h('table',{class:'accprev'},h('thead',null,h('tr',null,h('th',{text:'제품'}),h('th',{class:'num',text:'수량'}),h('th',{text:'구분'}))));
+      const tb=h('tbody');tb.append(h('tr',null,h('td',{text:[d.code,d.name].filter(Boolean).join(' ')}),h('td',{class:'num',text:n+'개'+(d.unit==='M'?' (길이 합계로 m 계산)':'')}),h('td',{text:'배치'})));
+      live.forEach(({l,acc})=>{const bad=accessoryLinkIssue(d,l)||qtyIssue(l,acc),q=bad?null:perOf(l)==='piece'?n*Number(l.qtyPer):len?n*accessoryQty(l,probe,acc):null;
+        tb.append(h('tr',null,h('td',{text:[acc.code,acc.name].filter(Boolean).join(' ')}),h('td',{class:'num',text:q==null?(bad?'확인 필요':'길이에 따라'):qtyFmt(q)+(acc.unit==='M'?'m':'개')}),h('td',{text:'추가 부속'+(registeredNumber(acc.price)||acc.pricing&&acc.pricing.finishPrices?'':' · 단가 확인 필요')})));});
+      t.append(tb);
+      wrap.append(h('p',{class:'note',text:'견적에 이렇게 들어갑니다 · '+name+' '+n+'개를 놓았을 때'}),t,
+        h('p',{class:'note',text:live.some(x=>perOf(x.l)==='m')?'개당 부속은 '+name+' 길이와 상관없이 놓은 개수 × 제품 1개당 수량입니다. m당 부속은 제품 길이 1m마다 셉니다'+(len?'(기본 치수 '+fmt(len)+'mm로 계산한 예).':'.'):'수량은 '+name+' 길이와 상관없이 놓은 개수 × 제품 1개당 수량입니다.'}),
+        h('p',{class:'note',text:'추가 부속은 저장된 프로젝트 견적에 바로 반영됩니다(발행한 제안은 그대로).'}));
+    }
+  }
+  draw();
+  return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
+}
 function catalogueSpecs(it){
   if(!S.admin) return;
   const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
-  const wasSample=!!it.sample, priced=registeredNumber(it.price);
+  const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
   const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
     /* 쓰는 파트: 여러 개. 누르기 전에는 d.areas를 만들지 않는다(파트를 정하지 않은 옛 제품에 빈 칸을 더하지 않음) */
     h('div',{class:'specsec'},h('b',{text:'쓰는 파트'}),h('span',{class:'note',text:' 여러 개 고를 수 있습니다'}),
       h('div',{class:'areatog',role:'group','aria-label':'쓰는 파트',id:'specAreas'},Object.keys(AREAS).map(a=>{const b=h('button',{type:'button','data-area':a,'aria-pressed':areasOf(d).includes(a)?'true':'false',text:AREAS[a],onclick:()=>{d.areas=withArea(d.areas,a,!areasOf(d).includes(a));press(b,areasOf(d).includes(a));}});return b;})),
       h('p',{class:'note',text:'포스트처럼 여러 파트에 쓰는 제품은 복사하지 말고 해당 파트를 모두 켜세요. 하나도 켜지 않으면 모든 파트의 설계 화면에 보입니다.'})),
+    accEd.el,
     h('label',{class:'fld'},h('span',{text:'제작 조건 JSON'}),h('textarea',{class:'area',style:'min-height:200px',value:JSON.stringify(rules,null,2),id:'catalogRules'})),
-    h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], hardware[], incompatibleKeys[], mountPitch. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
+    h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], incompatibleKeys[], mountPitch. 함께 들어가는 부속은 아래 추가 부속 칸에서 연결합니다. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
     h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
     h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
@@ -112,6 +175,7 @@ function catalogueSpecs(it){
     }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
   openDlg('제품 사양 수정 · '+[it.code,it.name].filter(Boolean).join(' '),body,[h('button',{class:'btn primary',text:'제품 저장',onclick:async()=>{
     if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
+    const accBad=accEd.check();if(accBad){err.textContent=accBad.message;if(accBad.field)accBad.field.focus();return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
       d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);d.sample=false;/* 사양 창에서 저장하면 실제 제품이 된다. 표에서 칸 하나를 고칠 때는 sample을 그대로 둔다 */await Store.saveItem(d);closeDlg();toast(wasSample?"제품을 저장했습니다. '예시' 표시를 없앴습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.":'제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
