@@ -41,12 +41,14 @@ function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bi
 
 /* ───────── 화면 전환 ─────────
    hub = Design 첫 화면(제품군 고르기), projects = 고른 제품군·구분의 프로젝트 목록,
-   design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
-   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안 */
-const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts', 'plugin'];
-const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
-const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
-const inWork = () => S.view === 'design' || S.view === 'render';
+   design = 작업 화면. 보기는 네 가지: 평면(plan) · 입면(elev) · 3D(design) · 렌더링(render).
+   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #library/<폴더> → 자료실의 폴더 안.
+   예전 3D Render 메뉴의 주소(#render)와 화면 이름(render)은 작업 화면의 3D 보기로 넘긴다. */
+const VIEWS = ['hub', 'projects', 'design', 'products', 'library', 'accounts', 'plugin'];
+const PANE = {hub: 'hub', projects: 'projects', design: 'design', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
+const NAV = {hub: 'design', projects: 'design', design: 'design', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
+const STAGES = ['plan', 'elev', 'design', 'render'];
+const inWork = () => S.view === 'design';
 function parseRoute(s){
   const a = String(s || '').replace(/^#/, '').split('/');
   if(a[0] === 'design'){
@@ -54,36 +56,51 @@ function parseRoute(s){
     if(CATS[a[1]]) return {v: 'projects', cat: a[1], seg: String(a[2] || '').toUpperCase() === 'B2B' ? 'B2B' : 'B2C'};
     return {v: 'hub'};
   }
+  if(a[0] === 'render') return {v: 'design', stage: 'design', moved: true};
   if(a[0] === 'library') return {v: 'library', folder: a[1] || null};
   return {v: a[0] !== 'hub' && a[0] !== 'projects' && VIEWS.indexOf(a[0]) >= 0 ? a[0] : 'hub'};
 }
 const listHash = (cat, seg) => 'design/' + cat + '/' + String(seg).toLowerCase();
 const hashOf = v => v === 'hub' ? 'design' : (v === 'projects' ? listHash(S.pcat, S.seg) : (v === 'design' ? 'design/work' : (v === 'library' && S.libFolder ? 'library/' + S.libFolder : v)));
-function go(v){ const hs = hashOf(v); if((location.hash || '').slice(1) !== hs){ try{ location.hash = hs; }catch(e){} } show(v); }
+/* 작업 화면에 들어갈 때 열 보기: 따로 청한 보기 → (이미 작업 화면이면) 지금 보기 → 입면 */
+function workStage(prev, cur, want){
+  if(STAGES.indexOf(want) >= 0) return want;
+  return prev === 'design' && STAGES.indexOf(cur) >= 0 ? cur : 'elev';
+}
+function go(v, stage){ const hs = hashOf(v); if((location.hash || '').slice(1) !== hs){ try{ location.hash = hs; }catch(e){} } show(v, stage); }
 function showHash(){
   const r = parseRoute((location.hash || '').slice(1));
   if(r.v === 'projects'){ if(r.cat !== S.pcat || r.seg !== S.seg) S.pSel = null; S.pcat = r.cat; S.seg = r.seg; }
   if(r.v === 'library') setLibFolder(r.folder);
-  show(r.v);
+  show(r.v, r.stage);
+  if(r.moved && S.view === r.v){ const hs = '#' + hashOf(r.v); try{ history.replaceState(null, '', hs); }catch(e){ try{ location.replace(hs); }catch(_){} } }   /* 예전 주소는 새 주소로 바꿔 둔다 */
 }
 function openList(cat, seg){ if(cat !== S.pcat || seg !== S.seg) S.pSel = null; S.pcat = cat; S.seg = seg; go('projects'); }
-function show(v){
+/* 3D Render 메뉴를 Design 안으로 옮긴 것을 브라우저마다 한 번만 알린다 */
+function noteMoved(){
+  if(LS.get('klant.note.renderMoved', 0)) return;
+  LS.set('klant.note.renderMoved', 1);
+  toast("3D Render는 Design 안 '렌더링'으로 옮겼습니다.", '확인', () => {});
+}
+function show(v, stage){
+  if(v === 'render'){ v = 'design'; stage = stage || 'design'; }   /* 예전 화면 이름 */
   if(VIEWS.indexOf(v) < 0) v = 'hub';
   if(Site.on && !Site.me) return;                          /* 로그인 전에는 아무 화면도 그리지 않는다 */
   if(v === 'accounts' && !(Site.on && S.admin)) v = 'hub';  /* 계정 관리는 외부 사이트의 관리자만 */
   if(v === 'plugin' && !S.admin) v = 'hub';                  /* Plug-in 목록은 관리자만 */
-  const work = v === 'design' || v === 'render';
+  const work = v === 'design', prev = S.view;
   if(work && !S.cur) setCur(latestProject() || S.example);
   S.view = v;
   $$('#main > .view').forEach(el => { el.hidden = el.id !== 'v-' + PANE[v]; });
   $$('[data-nav]').forEach(a => { if(a.dataset.nav === NAV[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if(v === 'hub') renderHub();
   if(v === 'projects') renderProjects();
-  if(work){ applyStage(v === 'design' ? 'elev' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
+  if(work){ applyStage(workStage(prev, S.stage, stage)); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
   if(v === 'products') renderProducts();
   if(v === 'library') renderLibrary();
   if(v === 'accounts') renderAccounts();
   if(v === 'plugin') renderPlug();
+  noteMoved();
 }
 function tidy(p){
   p.parts = p.parts || []; p.acc = p.acc || []; p.photos = p.photos || []; p.wall = p.wall || 'white';
@@ -93,7 +110,7 @@ function tidy(p){
   reconcileAssembly(p); return p;
 }
 function setCur(p){
-  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
+  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   historyBegin(); if(V.ok){ V.mode = 'design'; V.load(); }
   if(!S.cur.example && Store.mode!=='pending')LS.set('klant.lastProject.'+Store.ownerKey(),S.cur.id);
 }
@@ -114,7 +131,7 @@ function renderHub(){
   if(p){ const who = p.ownerName || boardMe();   /* 프로젝트 현황과 같은 줄 모양: 이름 · 담당 · 마지막 수정일 */
     r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: p.name || '이름 없는 프로젝트'}),
       h('span', {class: 'who', text: [who ? '담당 ' + who : '', S.dirty ? '저장하지 않은 변경 있음' : ''].filter(Boolean).join(' · ')}), h('span', {class: 'when', text: p.updatedAt && !p.example ? day(p.updatedAt) : '저장 전'}),
-      h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
+      h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D로 열기', onclick: () => go('design', 'design')})); }
   renderBoard();
 }
 
@@ -207,10 +224,8 @@ function select(id, bay){
 function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
   $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
-  $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
-  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
-  $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
-  $('#btnSwap').textContent = flat ? '3D Render로 보기' : '2D Design으로 돌아가기';
+  $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage)); historyButtons();
+  $('#stageName').hidden = !flat;
   const pill = $('#pill'); pill.textContent = '';
   if(bs.length) pill.append('칸 ', h('b', {text: bs.length + '개'}), ' · 전체 폭 ', h('b', {text: fmt(ps[ps.length - 1].x - ps[0].x + POST.w) + 'mm'}), ' · 포스트 높이 ', h('b', {text: fmt(Math.max.apply(null, ps.map(q => q.h)))}), ' · ', h('b', {text: finName(ps[0])}));
   else pill.append(cat === 'kitchen' ? 'Kitchen 설계 부품은 준비 중입니다.' : '아직 칸이 없습니다. 왼쪽에서 칸 추가를 누르세요.');
@@ -222,15 +237,15 @@ function renderStage(){
   const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
   $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
+  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 평면과 입면에서 부품 추가, 견적은 그대로 쓸 수 있습니다.';
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면(Design), design = 3D 작업, render = 렌더링(둘 다 3D Render) */
+/* 무대 종류(작업 화면의 보기): plan = 평면, elev = 입면, design = 3D, render = 렌더링 */
 function applyStage(m){
-  const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
+  const was = S.stage; S.stage = m;
   if(!V.ok) return;
   if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
   if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
@@ -1109,9 +1124,7 @@ function wire(){
     try{ await Store.deleteProject(p); if(S.cur && S.cur.id === p.id){ S.cur = null; S.dirty = false; } S.pSel = null; toast('프로젝트를 휴지통으로 옮겼습니다.'); renderProjects(); }catch(e){ toast(saveError(e)); }
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
-  $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
   $('#plugAdd').addEventListener('click', plugAdd);
-  $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
