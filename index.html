@@ -540,6 +540,8 @@ function catFind(key, code, catalogId){
   return matches.length === 1 ? matches[0] : null;
 }
 const registeredNumber = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
+/* 품목 단가 표시. 등록된 0원과 단가 미등록을 구분한다(비어 있는 단가를 0원으로 보이지 않게) */
+const priceText = it => registeredNumber(it && it.price) ? won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개') : '단가 미등록';
 function lightingLength(part){
   if(registeredNumber(part.ledLength)) return Number(part.ledLength);
   /* 기존 프로젝트의 30mm 양끝 여유는 시각 배치 샘플 값이다. 실제 길이를 입력하면 이를 우선한다. */
@@ -3552,7 +3554,7 @@ function drawNow(){
 }
 function previewItem(it){
   const part = partFromItem(it); if(!part){ return; }
-  $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개')].filter(Boolean).join(' · '); drawPV(part);
+  $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, priceText(it)].filter(Boolean).join(' · '); drawPV(part);
 }
 /* 왼쪽: 부품 추가 · 배치 목록 · 세부 수정 */
 function renderPal(){
@@ -3666,7 +3668,7 @@ function card(it){
   const u = itemThumb(it);
   return h('button', {type: 'button', class: 'card', onclick: () => addItem(it), onpointerenter: () => previewItem(it), onfocus: () => previewItem(it), onpointerleave: drawNow, onblur: drawNow},
     u ? h('img', {src: u, alt: ''}) : h('span', {class: 'ph'}),
-    h('span', null, h('b', {text: it.name}), h('span', {text: [it.code, it.spec].filter(Boolean).join(' · ')}), h('em', {text: won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개')})),
+    h('span', null, h('b', {text: it.name}), h('span', {text: [it.code, it.spec].filter(Boolean).join(' · ')}), h('em', {text: priceText(it)})),
     h('span', {class: 'plus', 'aria-hidden': 'true', text: '+'}));
 }
 function doAddBay(){
