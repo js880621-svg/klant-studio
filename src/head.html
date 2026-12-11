@@ -262,9 +262,10 @@ body.locked .top, body.locked #main{display:none}
     <div class="stage-top">
       <b class="stage-name" id="stageName">정면 입면 · 2D</b>
       <div class="seg stage-tabs" id="stageTabs" aria-label="2D 도면 보기" hidden><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
-      <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
       <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
+      <!-- 결과 묶음(웹디자인팀 §1): 설계 묶음(2D: #stageTabs 평면·입면 / 3D: #modeSeg 3D 작업·렌더링) 오른쪽. Render는 캡처가 있어야 열린다(c_ui.js renderTop) -->
+      <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>

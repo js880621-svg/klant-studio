@@ -96,7 +96,7 @@ test('imported walls take precedence without adding manual walls or the legacy s
   class Geometry{constructor(...dims){this.dims=dims;this.attributes={uv:{count:0}};}dispose(){}}
   class Material{constructor(o){Object.assign(this,o);this.userData={};}}
   class Light extends Group{constructor(){super();this.target={position:position()};this.shadow={mapSize:{set(){}},camera:{}};}}
-  Object.assign(context.THREE,{Group,Mesh,MeshStandardMaterial:Material,MeshBasicMaterial:Material,PlaneGeometry:Geometry,BoxGeometry:Geometry,CircleGeometry:Geometry,SpotLight:Light,PointLight:Light});
+  Object.assign(context.THREE,{Group,Mesh,LineSegments:Mesh,MeshStandardMaterial:Material,MeshBasicMaterial:Material,LineBasicMaterial:Material,PlaneGeometry:Geometry,BoxGeometry:Geometry,CircleGeometry:Geometry,EdgesGeometry:Geometry,SpotLight:Light,PointLight:Light});
   context.WALLS={white:['White','#fff']};context.col=x=>x;context.floorTex=()=>({repeat:{set(){}}});
   let calls=0;context.wallBoxes=()=>{calls++;return [{x0:-100,x1:4100,y0:0,y1:2700,z0:-120,z1:0,far:true}]};
   context.S.cur={wall:'white',room:{w:4000,d:3000,h:2700,walls:[{id:'manual',x1:0,z1:0,x2:4000,z2:0,thickness:120,height:2700}]},walls:{on:true}};
