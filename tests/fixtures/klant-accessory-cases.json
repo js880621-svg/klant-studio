@@ -1,0 +1,2560 @@
+{
+ "schema": "klant-accessory-cases/1",
+ "date": "2026-12-11",
+ "basedOn": "js880621-svg/klant-studio main 4efac99 src/a_core.js estimate()",
+ "note": "단가는 모두 시험용 값(실제 KLANT 단가 아님). estimateCases: S.catalog=catalog; e=estimate(project) 후 expected와 대조. lines는 ref(품목 id)+finish/dimensions(있으면)로 찾는다. qty·amount·status·autoQty·manualQty는 적힌 것만 비교. autoQty/manualQty는 자동 부속이 들어간 줄에만 생긴다. overlapCount = accessoryOverlap 길이(없으면 0). sameAsCurrentEstimate = 지금 estimate() 결과와 깊은 비교(새 키 accessoryOverlap 제외). 참조 구현·대조: work/web-data/tools/klant_accessory_ref.cjs",
+ "estimateCases": [
+  {
+   "id": "KA01",
+   "name": "포스트 3개 → 엔드캡 6개 자동",
+   "why": "개당(per 생략=piece) 규칙. 포스트 2.4m×3×100=720, 엔드캡 6×2,000=12,000",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 12720,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720,
+      "status": "confirmed"
+     },
+     {
+      "ref": "cap",
+      "qty": 6,
+      "autoQty": 6,
+      "manualQty": 0,
+      "amount": 12000,
+      "status": "confirmed"
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA02",
+   "name": "부속 단가 미등록 → 그 줄만 미확정, 합계에서 제외",
+   "why": "0원과 미등록은 다르다(결정 2-2). 부모 포스트 줄은 확정 유지",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": null,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 720,
+    "isComplete": false,
+    "unresolvedCount": 1,
+    "unresolvedReasons": [
+     "단가 확인 필요"
+    ],
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720,
+      "status": "confirmed"
+     },
+     {
+      "ref": "cap",
+      "qty": 6,
+      "autoQty": 6,
+      "amount": null,
+      "status": "unresolved"
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA03",
+   "name": "수동으로 넣은 같은 부속과 합산 + 중복 알림",
+   "why": "수동 = 여분(더하기). 한 줄로 합치고 자동 6 + 직접 2를 따로 보관, accessoryOverlap 알림 1건(완료 여부에는 영향 없음)",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": [
+     {
+      "ref": "cap",
+      "qty": 2
+     }
+    ]
+   },
+   "expected": {
+    "total": 16720,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "overlapCount": 1,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "cap",
+      "qty": 8,
+      "autoQty": 6,
+      "manualQty": 2,
+      "amount": 16000,
+      "status": "confirmed"
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA04",
+   "name": "선반(M 단위): 브래킷 개당 2 + 클립 m당 3(선반마다 올림)",
+   "why": "클립: 0.86×3=2.58→3, 0.76×3=2.28→3, 합 6 (합계 4.86을 한 번에 올리면 5가 되어 현장 부족)",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "brk",
+       "qtyPer": 2
+      },
+      {
+       "ref": "clip",
+       "qtyPer": 3,
+       "per": "m"
+      }
+     ]
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "S1",
+      "type": "shelf",
+      "x": 220,
+      "w": 860,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium"
+     },
+     {
+      "id": "S2",
+      "type": "shelf",
+      "x": 1120,
+      "w": 760,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 10140,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "shelf",
+      "dimensions": {
+       "w": 860,
+       "h": null,
+       "d": 400
+      },
+      "amount": 860
+     },
+     {
+      "ref": "shelf",
+      "dimensions": {
+       "w": 760,
+       "h": null,
+       "d": 400
+      },
+      "amount": 760
+     },
+     {
+      "ref": "brk",
+      "qty": 4,
+      "autoQty": 4,
+      "amount": 6000
+     },
+     {
+      "ref": "clip",
+      "qty": 6,
+      "autoQty": 6,
+      "amount": 1800
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA05",
+   "name": "연결된 부속이 카탈로그에 없음(삭제) → 부품마다 미확정",
+   "why": "조용히 빼지 않는다. 포스트 3개 각각 미확정 1건",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap-deleted",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 720,
+    "isComplete": false,
+    "unresolvedCount": 3,
+    "unresolvedReasons": [
+     "연결된 부속 품목이 없습니다."
+    ],
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA06",
+   "name": "다른 제품(선반·행거바)의 같은 부속은 한 줄로 합침",
+   "why": "부속 줄 묶기 키 = [부속 id, 치수 없음, 마감 없음]",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "brk",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "brk",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "S1",
+      "type": "shelf",
+      "x": 220,
+      "w": 860,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium"
+     },
+     {
+      "id": "H",
+      "type": "hanger",
+      "x": 1120,
+      "w": 760,
+      "y": 1900,
+      "z": 280,
+      "code": "HANGER",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 7960,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "shelf",
+      "amount": 860
+     },
+     {
+      "ref": "hanger",
+      "amount": 380
+     },
+     {
+      "ref": "brk",
+      "qty": 4,
+      "autoQty": 4,
+      "manualQty": 0,
+      "amount": 6000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA07",
+   "name": "높이가 다른 포스트: 포스트 줄은 나뉘고 엔드캡은 한 줄",
+   "why": "부속은 부모 치수를 물려받지 않는다",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2100,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 12690,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "dimensions": {
+       "w": null,
+       "h": 2400,
+       "d": null
+      },
+      "amount": 480
+     },
+     {
+      "ref": "post",
+      "dimensions": {
+       "w": null,
+       "h": 2100,
+       "d": null
+      },
+      "amount": 210
+     },
+     {
+      "ref": "cap",
+      "qty": 6,
+      "autoQty": 6,
+      "amount": 12000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA08",
+   "name": "호환: 새 칸 없는 지금 제품 → 지금 estimate()와 결과가 완전히 같음",
+   "why": "accessories·areas 없음. 수동 부속 줄에도 autoQty/manualQty가 생기지 않는다(줄 모양 그대로)",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "S1",
+      "type": "shelf",
+      "x": 220,
+      "w": 860,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium",
+      "led": true,
+      "ledCatalogId": "led",
+      "ledOff": 30
+     }
+    ],
+    "acc": [
+     {
+      "ref": "conv",
+      "qty": 1
+     }
+    ]
+   },
+   "expected": {
+    "total": 4980,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "sameAsCurrentEstimate": true,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "shelf",
+      "amount": 860
+     },
+     {
+      "ref": "led",
+      "amount": 400
+     },
+     {
+      "ref": "conv",
+      "qty": 1,
+      "amount": 3000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA09",
+   "name": "호환: areas 값과 빈 accessories []가 있어도 견적 동일",
+   "why": "파트 구분은 견적에 영향 없음",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [],
+     "areas": [
+      "walkin",
+      "wardrobe"
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true,
+     "areas": [
+      "kitchen"
+     ]
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "S1",
+      "type": "shelf",
+      "x": 220,
+      "w": 860,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 1580,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "sameAsCurrentEstimate": true,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "shelf",
+      "amount": 860
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA10",
+   "name": "부모 마감 따라가기(inheritFinish) + 마감별 단가",
+   "why": "기본은 마감 없음(한 줄). inheritFinish: true일 때만 부모 마감별로 줄이 나뉘고 finishPrices 적용",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2,
+       "inheritFinish": true
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true,
+     "pricing": {
+      "finishPrices": {
+       "titanium": 2000,
+       "rosegold": 2500
+      }
+     }
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "rosegold"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 13720,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "finish": "titanium",
+      "amount": 480
+     },
+     {
+      "ref": "post",
+      "finish": "rosegold",
+      "amount": 240
+     },
+     {
+      "ref": "cap",
+      "finish": "titanium",
+      "qty": 4,
+      "autoQty": 4,
+      "amount": 8000
+     },
+     {
+      "ref": "cap",
+      "finish": "rosegold",
+      "qty": 2,
+      "autoQty": 2,
+      "amount": 5000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA11",
+   "name": "부모 부품이 미확정이면 그 부품의 부속은 만들지 않음",
+   "why": "어떤 제품인지 모르면 부속도 모름. 기존 미확정 1건만",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "MISSING",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 8480,
+    "isComplete": false,
+    "unresolvedCount": 1,
+    "unresolvedReasons": [
+     "연결된 품목이 없거나 같은 코드가 중복됩니다."
+    ],
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 480
+     },
+     {
+      "ref": "cap",
+      "qty": 4,
+      "autoQty": 4,
+      "amount": 8000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA12",
+   "name": "잘못된 부속 연결 6종 → 각각 미확정, 부모는 확정",
+   "why": "저장 단계에서도 같은 검사를 하되, 이미 저장된 잘못된 값은 견적에서 미확정으로 드러낸다",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "clip",
+       "qtyPer": 2,
+       "per": "m"
+      },
+      {
+       "ref": "brk",
+       "qtyPer": 0
+      },
+      {
+       "ref": "drawer",
+       "qtyPer": 1
+      },
+      {
+       "ref": "shelf",
+       "qtyPer": 1
+      },
+      {
+       "ref": "brk",
+       "qtyPer": 1.5
+      },
+      {
+       "ref": "brk",
+       "qtyPer": 1,
+       "per": "cm"
+      }
+     ]
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "D",
+      "type": "drawer",
+      "x": 220,
+      "w": 860,
+      "y": 150,
+      "h": 560,
+      "d": 450,
+      "rows": 3,
+      "mat": "wood",
+      "code": "DRAWER",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 10000,
+    "isComplete": false,
+    "unresolvedCount": 6,
+    "unresolvedReasons": [
+     "m당 부속은 길이(M) 단위 제품에만 연결할 수 있습니다.",
+     "추가 부속 수량을 확인하세요.",
+     "자기 자신을 부속으로 연결할 수 없습니다.",
+     "추가 부속은 부속(acc) 품목만 연결할 수 있습니다.",
+     "개 단위 부속의 개당 수량은 정수여야 합니다.",
+     "추가 부속 기준(개당/m당)을 확인하세요."
+    ],
+    "lines": [
+     {
+      "ref": "drawer",
+      "amount": 10000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA13",
+   "name": "m 단위 부속(M) m당 1 → 길이 합, 올림 없음",
+   "why": "부속 단위가 M이면 올림하지 않고 6자리에서 반올림(7.199999… 방지)",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "seal",
+       "qtyPer": 1,
+       "per": "m"
+      }
+     ]
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "L",
+      "type": "post",
+      "x": 200,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "M",
+      "type": "post",
+      "x": 1100,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     },
+     {
+      "id": "R",
+      "type": "post",
+      "x": 1900,
+      "h": 2400,
+      "code": "POST",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 7920,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "post",
+      "amount": 720
+     },
+     {
+      "ref": "seal",
+      "qty": 7.2,
+      "autoQty": 7.2,
+      "amount": 7200
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA14",
+   "name": "부속의 부속은 펼치지 않음(1단계)",
+   "why": "직접 넣은 부속(p.acc)과 부속 자체의 accessories는 펼치지 않음 → 순환 연결 위험 없음",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "cap",
+       "qtyPer": 2
+      }
+     ]
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [],
+    "acc": [
+     {
+      "ref": "conv",
+      "qty": 1
+     }
+    ]
+   },
+   "expected": {
+    "total": 3000,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "conv",
+      "qty": 1,
+      "amount": 3000
+     }
+    ]
+   }
+  },
+  {
+   "id": "KA15",
+   "name": "부동소수 올림 방지: 1.12m × 6.25/m = 7(8 아님)",
+   "why": "JS에서 (1120/1000)*6.25 = 7.000000000000001 → 그대로 올리면 8. 6자리 반올림 후 올림",
+   "catalog": [
+    {
+     "id": "post",
+     "key": "post",
+     "code": "POST",
+     "name": "시험 포스트",
+     "unit": "M",
+     "price": 100,
+     "sample": true
+    },
+    {
+     "id": "shelf",
+     "key": "shelf-wood",
+     "code": "SHELF",
+     "name": "시험 목재 선반",
+     "unit": "M",
+     "price": 1000,
+     "sample": true,
+     "accessories": [
+      {
+       "ref": "clip",
+       "qtyPer": 6.25,
+       "per": "m"
+      }
+     ]
+    },
+    {
+     "id": "hanger",
+     "key": "hanger",
+     "code": "HANGER",
+     "name": "시험 행거바",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "drawer",
+     "key": "drawer",
+     "code": "DRAWER",
+     "name": "시험 서랍",
+     "unit": "EA",
+     "price": 10000,
+     "sample": true
+    },
+    {
+     "id": "led",
+     "key": "led",
+     "code": "LED",
+     "name": "시험 LED",
+     "unit": "M",
+     "price": 500,
+     "sample": true
+    },
+    {
+     "id": "cap",
+     "key": "acc",
+     "code": "CAP",
+     "name": "시험 포스트 엔드캡",
+     "unit": "EA",
+     "price": 2000,
+     "sample": true
+    },
+    {
+     "id": "brk",
+     "key": "acc",
+     "code": "BRK",
+     "name": "시험 브래킷",
+     "unit": "EA",
+     "price": 1500,
+     "sample": true
+    },
+    {
+     "id": "clip",
+     "key": "acc",
+     "code": "CLIP",
+     "name": "시험 클립",
+     "unit": "EA",
+     "price": 300,
+     "sample": true
+    },
+    {
+     "id": "seal",
+     "key": "acc",
+     "code": "SEAL",
+     "name": "시험 몰딩(m)",
+     "unit": "M",
+     "price": 1000,
+     "sample": true
+    },
+    {
+     "id": "conv",
+     "key": "acc",
+     "code": "CONV",
+     "name": "시험 컨버터",
+     "unit": "EA",
+     "price": 3000,
+     "sample": true
+    }
+   ],
+   "project": {
+    "room": {
+     "w": 3000,
+     "d": 1800,
+     "h": 2700
+    },
+    "parts": [
+     {
+      "id": "S1",
+      "type": "shelf",
+      "x": 220,
+      "w": 1120,
+      "y": 1800,
+      "d": 400,
+      "mat": "wood",
+      "code": "SHELF",
+      "finish": "titanium"
+     }
+    ],
+    "acc": []
+   },
+   "expected": {
+    "total": 3220,
+    "isComplete": true,
+    "unresolvedCount": 0,
+    "lines": [
+     {
+      "ref": "shelf",
+      "amount": 1120
+     },
+     {
+      "ref": "clip",
+      "qty": 7,
+      "autoQty": 7,
+      "amount": 2100
+     }
+    ]
+   }
+  }
+ ],
+ "areaCases": [
+  {
+   "id": "KP01",
+   "fn": "inArea",
+   "item": {
+    "areas": [
+     "kitchen",
+     "walkin"
+    ]
+   },
+   "area": "walkin",
+   "expected": true,
+   "why": "여러 파트 표시"
+  },
+  {
+   "id": "KP02",
+   "fn": "inArea",
+   "item": {},
+   "area": "kitchen",
+   "expected": false,
+   "why": "파트 미지정 제품은 파트 탭에 안 나옴(전체 탭 + '파트 미지정' 표시)"
+  },
+  {
+   "id": "KP03",
+   "fn": "inArea",
+   "item": {},
+   "area": "all",
+   "expected": true,
+   "why": "전체 탭은 모두"
+  },
+  {
+   "id": "KP04",
+   "fn": "inArea",
+   "item": {
+    "areas": [
+     "bogus",
+     "wardrobe"
+    ]
+   },
+   "area": "wardrobe",
+   "expected": true,
+   "why": "모르는 값은 무시"
+  },
+  {
+   "id": "KP05",
+   "fn": "visibleForProject",
+   "item": {
+    "areas": [
+     "kitchen"
+    ]
+   },
+   "project": {
+    "cat": "wardrobe"
+   },
+   "expected": false,
+   "why": "키친 전용은 워크인·워드로브 프로젝트 목록에서 숨김(나중 단계)"
+  },
+  {
+   "id": "KP06",
+   "fn": "visibleForProject",
+   "item": {
+    "areas": [
+     "walkin"
+    ]
+   },
+   "project": {
+    "cat": "wardrobe"
+   },
+   "expected": true,
+   "why": "프로젝트 wardrobe = 워크인+워드로브"
+  },
+  {
+   "id": "KP07",
+   "fn": "visibleForProject",
+   "item": {},
+   "project": {
+    "cat": "kitchen"
+   },
+   "expected": true,
+   "why": "파트 미지정은 숨기지 않음(추가형)"
+  },
+  {
+   "id": "KP08",
+   "fn": "visibleForProject",
+   "item": {
+    "areas": [
+     "wardrobe"
+    ]
+   },
+   "project": {},
+   "expected": true,
+   "why": "cat 없는 옛 프로젝트는 wardrobe로 봄(catOf)"
+  }
+ ]
+}

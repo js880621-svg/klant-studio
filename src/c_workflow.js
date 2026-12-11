@@ -97,6 +97,10 @@ function catalogueSpecs(it){
   const wasSample=!!it.sample, priced=registeredNumber(it.price);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
   const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
+    /* 쓰는 파트: 여러 개. 누르기 전에는 d.areas를 만들지 않는다(파트를 정하지 않은 옛 제품에 빈 칸을 더하지 않음) */
+    h('div',{class:'specsec'},h('b',{text:'쓰는 파트'}),h('span',{class:'note',text:' 여러 개 고를 수 있습니다'}),
+      h('div',{class:'areatog',role:'group','aria-label':'쓰는 파트',id:'specAreas'},Object.keys(AREAS).map(a=>{const b=h('button',{type:'button','data-area':a,'aria-pressed':areasOf(d).includes(a)?'true':'false',text:AREAS[a],onclick:()=>{d.areas=withArea(d.areas,a,!areasOf(d).includes(a));press(b,areasOf(d).includes(a));}});return b;})),
+      h('p',{class:'note',text:'포스트처럼 여러 파트에 쓰는 제품은 복사하지 말고 해당 파트를 모두 켜세요. 하나도 켜지 않으면 모든 파트의 설계 화면에 보입니다.'})),
     h('label',{class:'fld'},h('span',{text:'제작 조건 JSON'}),h('textarea',{class:'area',style:'min-height:200px',value:JSON.stringify(rules,null,2),id:'catalogRules'})),
     h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], hardware[], incompatibleKeys[], mountPitch. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),

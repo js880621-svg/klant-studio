@@ -20,8 +20,8 @@ test('the product-management header offers 제품 / 단가표 and a 제품 추�
 });
 
 test('the product table names its columns 제품명 and 종류, and marks example rows 예시', () => {
-  assert.match(screen, /'코드', '제품명', '종류', '규격'/);
-  assert.match(screen, /'코드', '제품명', '단위', '단가\(원\)'/);
+  assert.match(screen, /'코드', '제품명', '종류', '쓰는 파트', '규격'/);
+  assert.match(screen, /'코드', '제품명', '쓰는 파트', '단위', '단가\(원\)'/);
   assert.match(screen, /class: 'tag', text: '예시'/);
   assert.doesNotMatch(screen, /품목명|연결 부품|text: '샘플'/);
 });

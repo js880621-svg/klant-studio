@@ -54,12 +54,23 @@ const GLASS = {
 const MAT = {metal: '금속', wood: '목재', glass: '유리'};
 const TYPE = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
 const KEYS = {post: '포스트', 'shelf-metal': '금속 선반', 'shelf-wood': '목재 선반', 'shelf-glass': '유리 선반', hanger: '행거바', drawer: '서랍', led: 'LED 조명', acc: '부속'};
+/* 제품을 쓰는 파트(공간). 제품의 areas 배열에 여러 개 넣는다. 비어 있으면 '파트 미지정'이고 모든 파트에 보인다.
+   프로젝트 분류(CATS, cat)는 지금 두 개 그대로다. 워크인은 제품 파트에만 있다 */
+const AREAS = {kitchen: '키친', walkin: '워크인', wardrobe: '워드로브'};
+const areasOf = it => Array.isArray(it && it.areas) ? Object.keys(AREAS).filter(a => it.areas.includes(a)) : [];
+/* 제품 관리 탭: all = 전체, none = 파트 미지정, 그 밖에는 그 파트가 켜진 제품 */
+const inArea = (it, area) => area === 'all' || (area === 'none' ? !areasOf(it).length : areasOf(it).includes(area));
+/* 파트 하나를 켜거나 끈 새 배열. 아는 파트는 키친·워크인·워드로브 순서로, 이 화면이 모르는 값은 지우지 않고 뒤에 둔다 */
+const withArea = (list, area, on) => { const raw = Array.isArray(list) ? list : []; return Object.keys(AREAS).filter(x => x === area ? on : raw.includes(x)).concat(raw.filter(x => !Object.prototype.hasOwnProperty.call(AREAS, x))); };
 const GROUPS = [['base', '기본 구성', ['post']], ['mod', '모듈', ['shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer']], ['led', '조명', ['led']], ['acc', '부속', ['acc']]];
 const WALLS = {white: ['화이트', '#efede9'], warm: ['웜그레이', '#d6d0c5'], charcoal: ['차콜', '#3b3a38']};
 const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
 /* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
+/* 설계 화면에서 거를 때 쓸 규칙(다음 단계): kitchen 프로젝트 = 키친 제품, wardrobe 프로젝트 = 워크인·워드로브 제품. 파트 미지정 제품은 늘 보인다 */
+const AREA_OF_CAT = {kitchen: ['kitchen'], wardrobe: ['walkin', 'wardrobe']};
+const visibleForProject = (it, p) => { const a = areasOf(it); return !a.length || a.some(x => AREA_OF_CAT[catOf(p)].includes(x)); };
 /* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
 const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지', folders: []}, {id: 'ref', name: '클란트 디테일 이미지', folders: []}, {id: 'doc', name: '설치시방서 자료', folders: []}];
 const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
@@ -82,7 +93,7 @@ const S = {
   catalog: SAMPLE_CATALOG, catalogDb: [], catalogInitialized: false, catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
-  admin: false, role: null, prod: 'items', lastGone: null, codeText: '', codeMsg: null
+  admin: false, role: null, prod: 'items', prodZone: 'all', lastGone: null, codeText: '', codeMsg: null
 };
 
 /* ───────── 설계 계산 ───────── */
