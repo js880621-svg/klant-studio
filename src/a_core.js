@@ -781,7 +781,7 @@ const Store = {
   },
   /* 실제로 저장한 품목만 등록한다. 화면용 예시를 전체 복제하거나 자동으로 되살리지 않는다. */
   async saveItem(item){
-    const body = clone(item); /* 출처가 확인되어 명시적으로 전환하기 전까지 sample 값을 유지한다. */
+    const body = clone(item); /* sample 값은 받은 그대로 저장한다. 예시를 실제 제품으로 바꾸는 명시적 전환은 사양 창의 '제품 저장'(catalogueSpecs)뿐이다. */
     return this.writeCatalogItem(body);
   },
   async deleteItem(id){ return this.writeCatalogItem(null, id); },

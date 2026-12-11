@@ -38,3 +38,9 @@ test('the specification dialog is titled and saved as a product', () => {
   assert.match(specDialog, /제품을 저장했습니다\. 이미 놓인 제품의 형상은 바꾸지 않습니다\./);
   assert.doesNotMatch(specDialog, /사양 저장|품목에 연결/);
 });
+
+test('the specification dialog asks to save the product while a model is uploading, and has no sample checkbox', () => {
+  assert.match(specDialog, /모델을 저장하는 중입니다\. 완료 후 제품을 저장하세요\./);
+  assert.match(specDialog, /모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요\./);
+  assert.doesNotMatch(specDialog, /사양을 저장하세요|샘플 사양|예시 사양/);
+});
