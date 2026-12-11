@@ -580,7 +580,7 @@ function renderEst(){
   body.append(box);
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
-  if(S.catSample) body.append(h('p', {class: 'note', text: '지금 단가는 예시 값입니다. Products에서 실제 단가로 바꾸면 견적이 따라 바뀝니다.'}));
+  if(S.catSample) body.append(h('p', {class: 'note', text: "지금 단가는 예시 값입니다. Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다."}));
 }
 function openQuote(){
   const details = $('#quoteDetails'), summary = $('#quoteSummary');
@@ -868,7 +868,7 @@ function renderProducts(){
   /* 저장한 제품이 없으면 화면용 예시(SAMPLE_CATALOG)를 보여 주고, 하나라도 저장하면 저장한 제품만 보인다(useCatalog). 예시 표시는 사양 창 저장 때만 풀린다(catalogueSpecs). */
   const examplesOnly = S.catalog === SAMPLE_CATALOG, left = S.catalog.filter(x => x.sample).length;
   const sampleNote = !S.catSample ? '' : !admin ? '지금 보이는 제품과 단가에는 예시 값이 들어 있습니다.'
-    : examplesOnly ? "지금 보이는 제품과 단가는 예시입니다. '제품 추가'로 실제 제품을 넣어 주세요. 처음 한 개를 저장하면 그때부터 저장한 제품만 보입니다."
+    : examplesOnly ? "지금 보이는 제품과 단가는 예시입니다. '제품 추가'로 실제 제품을 넣어 주세요. 제품을 하나라도 저장하면(표의 칸 하나를 고쳐도 저장됩니다) 그때부터 저장한 제품만 보입니다."
     : '예시 값이 남은 제품이 ' + left + "개 있습니다. '예시' 표시는 '사양·3D'에서 제품을 저장하면 없어집니다.";
   $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 제품과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + sampleNote;
   const t = $('#prodTable'); t.textContent = '';

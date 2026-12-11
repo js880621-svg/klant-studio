@@ -330,7 +330,7 @@ body.locked .top, body.locked #main{display:none}
 
 <style>
 .page{padding:32px;max-width:1200px} .page-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px} .page-head h1{margin-right:auto}
-.page-note{color:var(--mute);font-size:var(--fs-small);margin-bottom:18px;max-width:70ch}
+.page-note{color:var(--mute);font-size:var(--fs-small);margin-bottom:18px;max-width:70ch} #prodNote{word-break:keep-all;overflow-wrap:anywhere}
 .tablewrap{overflow-x:auto;border-top:1px solid var(--ink)} table{border-collapse:collapse;width:100%;min-width:720px} th{font-size:var(--fs-small);font-weight:600;color:var(--mute);text-align:left;padding:8px 8px;background:var(--mist);white-space:nowrap} td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle} td.num,th.num{text-align:right}
 td input,td select{border:1px solid transparent;border-radius:5px;background:none;height:32px;padding:0 8px;width:100%;min-width:72px} td input:hover,td select:hover{border-color:var(--line)} td input:focus,td select:focus{border-color:var(--ink);outline:0;background:#fff} td input.price{text-align:right;font-weight:800} td select{min-width:112px} td:last-child{white-space:nowrap;width:1%}
 .libbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .libsec{margin-top:28px}
@@ -3026,7 +3026,10 @@ function catalogueSpecs(it){
   if(!S.admin) return;
   const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
-  const body=[h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
+  /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
+  const wasSample=!!it.sample, priced=registeredNumber(it.price);
+  const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
+  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
     h('label',{class:'fld'},h('span',{text:'제작 조건 JSON'}),h('textarea',{class:'area',style:'min-height:200px',value:JSON.stringify(rules,null,2),id:'catalogRules'})),
     h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], hardware[], incompatibleKeys[], mountPitch. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
@@ -3040,7 +3043,7 @@ function catalogueSpecs(it){
     if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
-      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);d.sample=false;/* 사양 창에서 저장하면 실제 제품이 된다. 표에서 칸 하나를 고칠 때는 sample을 그대로 둔다 */await Store.saveItem(d);closeDlg();toast('제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
+      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);d.sample=false;/* 사양 창에서 저장하면 실제 제품이 된다. 표에서 칸 하나를 고칠 때는 sample을 그대로 둔다 */await Store.saveItem(d);closeDlg();toast(wasSample?"제품을 저장했습니다. '예시' 표시를 없앴습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.":'제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
     }catch(e){err.textContent=e.message||saveError(e);}
   }})]);
 }
@@ -3825,7 +3828,7 @@ function renderEst(){
   body.append(box);
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
-  if(S.catSample) body.append(h('p', {class: 'note', text: '지금 단가는 예시 값입니다. Products에서 실제 단가로 바꾸면 견적이 따라 바뀝니다.'}));
+  if(S.catSample) body.append(h('p', {class: 'note', text: "지금 단가는 예시 값입니다. Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다."}));
 }
 function openQuote(){
   const details = $('#quoteDetails'), summary = $('#quoteSummary');
@@ -4113,7 +4116,7 @@ function renderProducts(){
   /* 저장한 제품이 없으면 화면용 예시(SAMPLE_CATALOG)를 보여 주고, 하나라도 저장하면 저장한 제품만 보인다(useCatalog). 예시 표시는 사양 창 저장 때만 풀린다(catalogueSpecs). */
   const examplesOnly = S.catalog === SAMPLE_CATALOG, left = S.catalog.filter(x => x.sample).length;
   const sampleNote = !S.catSample ? '' : !admin ? '지금 보이는 제품과 단가에는 예시 값이 들어 있습니다.'
-    : examplesOnly ? "지금 보이는 제품과 단가는 예시입니다. '제품 추가'로 실제 제품을 넣어 주세요. 처음 한 개를 저장하면 그때부터 저장한 제품만 보입니다."
+    : examplesOnly ? "지금 보이는 제품과 단가는 예시입니다. '제품 추가'로 실제 제품을 넣어 주세요. 제품을 하나라도 저장하면(표의 칸 하나를 고쳐도 저장됩니다) 그때부터 저장한 제품만 보입니다."
     : '예시 값이 남은 제품이 ' + left + "개 있습니다. '예시' 표시는 '사양·3D'에서 제품을 저장하면 없어집니다.";
   $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 제품과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + sampleNote;
   const t = $('#prodTable'); t.textContent = '';

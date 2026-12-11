@@ -93,7 +93,10 @@ function catalogueSpecs(it){
   if(!S.admin) return;
   const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'});let uploading=false;
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
-  const body=[h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
+  /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
+  const wasSample=!!it.sample, priced=registeredNumber(it.price);
+  const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
+  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),field('brand','브랜드'),field('modelName','모델'),field('source','사양 출처 / 문서 페이지'),field('priceSource','단가 출처 / 적용일'),
     h('label',{class:'fld'},h('span',{text:'제작 조건 JSON'}),h('textarea',{class:'area',style:'min-height:200px',value:JSON.stringify(rules,null,2),id:'catalogRules'})),
     h('p',{class:'note',text:'지원: w/h/d별 {min,max,step,base}, fixed:{w,h,d}, finishes[], materials[], hardware[], incompatibleKeys[], mountPitch. 제조사 확인 전에는 빈 객체 {}를 유지합니다.'}),
     h('label',{class:'fld'},h('span',{text:'모델 크기 단위'}),h('select',{id:'modelUnit'},h('option',{value:'m',text:'미터'}),h('option',{value:'mm',text:'밀리미터'}))),
@@ -107,7 +110,7 @@ function catalogueSpecs(it){
     if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
-      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);d.sample=false;/* 사양 창에서 저장하면 실제 제품이 된다. 표에서 칸 하나를 고칠 때는 sample을 그대로 둔다 */await Store.saveItem(d);closeDlg();toast('제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
+      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);d.sample=false;/* 사양 창에서 저장하면 실제 제품이 된다. 표에서 칸 하나를 고칠 때는 sample을 그대로 둔다 */await Store.saveItem(d);closeDlg();toast(wasSample?"제품을 저장했습니다. '예시' 표시를 없앴습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.":'제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
     }catch(e){err.textContent=e.message||saveError(e);}
   }})]);
 }

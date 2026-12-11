@@ -77,7 +77,8 @@ globalThis.api = {S, Store, LS, useCatalog, renderProducts, addCatalogItem, cata
 })();`, context);
   const a = context.api, saves = [];
   a.S.admin = admin; a.Store.mode = 'local';
-  a.Store.hooks = {catalog: () => a.useCatalog()};   /* the catalogue part of onCatalog() */
+  /* Same as onCatalog() on the Products screen when focus has left the table: refresh the catalogue, then redraw. */
+  a.Store.hooks = {catalog: () => { a.useCatalog(); a.renderProducts(); }};
   a.Store.useCatalogRows(a.LS.get('klant.catalog.v1', [])); a.useCatalog();
   const real = a.Store.saveItem.bind(a.Store);
   a.Store.saveItem = item => { saves.push(JSON.parse(JSON.stringify(item))); return real(item); };
@@ -139,24 +140,30 @@ test('an invalid specification is not saved and the example mark is not removed'
   assert.match(dialog(a).textContent, /제작 조건은 객체 형식이어야 합니다/);
 });
 
+// Each edit is compared with the row as it was stored just before that edit, so the test does not depend on
+// whether the table redraws between edits or which copy of the row save() starts from.
+async function editCells(a, id, values){
+  const changed = [];
+  for(let i = 0; i < values.length; i++){
+    const before = JSON.parse(JSON.stringify(a.saved(id))), count = a.saves.length;
+    const c = rowFor(a, id).querySelectorAll('input, select')[i];
+    c.value = values[i]; await c.onchange({target: c}); await flush();
+    assert.equal(a.saves.length, count + 1, 'one cell edit saves once');
+    const body = a.saves[a.saves.length - 1], diff = Object.keys(Object.assign({}, before, body)).filter(k => JSON.stringify(body[k]) !== JSON.stringify(before[k]));
+    assert.equal(diff.length, 1, 'one cell changes one field: ' + diff.join(','));
+    assert.equal(body.sample, true, 'a table edit does not turn an example into a real product');
+    changed.push(diff[0]);
+  }
+  return changed;
+}
+
 test('editing one cell in the product table saves only that field and keeps sample as it was', async () => {
   const a = harness([savedExample(), realShelf()]);
   a.S.prod = 'items'; a.renderProducts();
-  const controls = rowFor(a, 'c-post').querySelectorAll('input, select');
-  const fresh = {code: 'T-PO02', name: '바꾼 이름', key: 'hanger', spec: '바꾼 규격', dim: '2400', line: 'LASDUN'};
-  const changed = [];
-  for(const c of controls){
-    const before = a.saves.length, field = ['code', 'name', 'key', 'spec', 'dim', 'line'][changed.length];
-    c.value = fresh[field]; await c.onchange({target: c}); await flush();
-    assert.equal(a.saves.length, before + 1);
-    const body = a.saves[a.saves.length - 1], diff = Object.keys(body).filter(k => JSON.stringify(body[k]) !== JSON.stringify(savedExample()[k]));
-    assert.equal(diff.length, 1, 'one cell changes one field: ' + diff.join(','));
-    changed.push(diff[0]);
-    assert.equal(body.sample, true, 'a table edit does not turn an example into a real product');
-  }
+  const changed = await editCells(a, 'c-post', ['T-PO02', '바꾼 이름', 'hanger', '바꾼 규격', '2400', 'LASDUN']);
   assert.deepEqual(changed, ['code', 'name', 'key', 'spec', 'dim', 'line'], 'product table field names');
-  assert.equal(a.saves.find(b => b.name === '바꾼 이름').name, '바꾼 이름');
-  assert.equal(a.saves.find(b => b.dim !== 2300).dim, 2400);
+  assert.deepEqual(without(a.saved('c-post'), 'code', 'name', 'key', 'spec', 'dim', 'line'), without(savedExample(), 'code', 'name', 'key', 'spec', 'dim', 'line'));
+  assert.equal(a.saved('c-post').dim, 2400);
   assert.equal(a.saved('c-post').sample, true);
   assert.deepEqual(a.saved('c-shelf'), realShelf());
 });
@@ -164,15 +171,9 @@ test('editing one cell in the product table saves only that field and keeps samp
 test('editing the price table saves unit and price only and keeps sample as it was', async () => {
   const a = harness([savedExample()]);
   a.S.prod = 'prices'; a.renderProducts();
-  const controls = rowFor(a, 'c-post').querySelectorAll('input, select');
-  const values = ['EA', '1500'], changed = [];
-  for(const [i, c] of controls.entries()){
-    c.value = values[i]; await c.onchange({target: c}); await flush();
-    const body = a.saves[a.saves.length - 1], diff = Object.keys(body).filter(k => JSON.stringify(body[k]) !== JSON.stringify(savedExample()[k]));
-    assert.equal(diff.length, 1); changed.push(diff[0]); assert.equal(body.sample, true);
-  }
-  assert.deepEqual(changed, ['unit', 'price'], 'price table field names');
-  assert.equal(a.saves[1].price, 1500);
+  assert.deepEqual(await editCells(a, 'c-post', ['EA', '1500']), ['unit', 'price'], 'price table field names');
+  assert.equal(a.saved('c-post').price, 1500);
+  assert.deepEqual(without(a.saved('c-post'), 'unit', 'price'), without(savedExample(), 'unit', 'price'));
 });
 
 test('a new product row starts with the same defaults and no sample mark', async () => {
@@ -191,14 +192,14 @@ test('the note tells an administrator how the example mark goes away, matching w
   const n0 = empty.node('prodNote').textContent;
   assert.match(n0, /지금 보이는 제품과 단가는 예시입니다\./);
   assert.match(n0, /'제품 추가'로 실제 제품을 넣어 주세요\./);
-  assert.match(n0, /처음 한 개를 저장하면 그때부터 저장한 제품만 보입니다\./);
+  assert.match(n0, /제품을 하나라도 저장하면\(표의 칸 하나를 고쳐도 저장됩니다\) 그때부터 저장한 제품만 보입니다\./);
 
   const mixed = harness([savedExample(), Object.assign(realShelf(), {id: 'c-2', sample: true}), Object.assign(realShelf(), {id: 'c-3'})]);
   mixed.renderProducts();
   const n1 = mixed.node('prodNote').textContent;
   assert.match(n1, /예시 값이 남은 제품이 2개 있습니다\./);
   assert.match(n1, /'예시' 표시는 '사양·3D'에서 제품을 저장하면 없어집니다\./);
-  assert.doesNotMatch(n1, /처음 한 개를 저장하면/);
+  assert.doesNotMatch(n1, /하나라도 저장하면/);
   const tag = rowFor(mixed, 'c-post').querySelectorAll('span').find(x => x.className === 'tag');
   assert.equal(tag.textContent, '예시');
   assert.match(tag.title, /'사양·3D'에서 제품을 저장하면 실제 제품이 됩니다/);
@@ -209,5 +210,29 @@ test('the note tells an administrator how the example mark goes away, matching w
   const viewer = harness([savedExample()], false); viewer.renderProducts();
   const n2 = viewer.node('prodNote').textContent;
   assert.match(n2, /제품과 단가는 관리자만 고칠 수 있습니다\. 지금 보이는 제품과 단가에는 예시 값이 들어 있습니다\./);
-  assert.doesNotMatch(n2, /사양·3D|제품 추가|처음 한 개/);
+  assert.doesNotMatch(n2, /사양·3D|제품 추가|하나라도 저장하면/);
+});
+
+test('the dialog warns that saving an example makes its current price real, and the toast says the mark is gone', async () => {
+  const a = harness([savedExample(), realShelf(), Object.assign(realShelf(), {id: 'c-noprice', sample: true, price: null, unit: 'EA'})]);
+  const open = id => { a.catalogueSpecs(a.S.catalog.find(x => x.id === id)); return dialog(a).querySelector('#specSampleNote'); };
+
+  const priced = open('c-post');
+  assert.ok(priced, 'an example product shows the note');
+  assert.equal(dialog(a).querySelector('.body').children[0], priced, 'the note is the first line of the dialog');
+  assert.equal(priced.textContent, "이 제품은 '예시'입니다. '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 1,000원(m당)도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.");
+  await saveButton(a).onclick(); await flush();
+  assert.equal(a.node('toast').textContent, "제품을 저장했습니다. '예시' 표시를 없앴습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.");
+
+  const unpriced = open('c-noprice');
+  assert.equal(unpriced.textContent, "이 제품은 '예시'입니다. '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요.");
+
+  assert.equal(open('c-shelf'), null, 'a real product shows no example note');
+  assert.doesNotMatch(dialog(a).textContent, /예시/);
+  await saveButton(a).onclick(); await flush();
+  assert.equal(a.node('toast').textContent, '제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
+});
+
+test('the quote note says how example prices become real', () => {
+  assert.match(sourceBetween(ui, 'function renderEst()', 'function openQuote()'), /Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다\./);
 });
