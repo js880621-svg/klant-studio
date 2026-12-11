@@ -885,7 +885,7 @@ function renderProdFind(base, shown){
     const q = h('input', {type: 'search', class: 'inp', 'aria-label': '코드·이름·분류로 찾기', placeholder: '코드·이름·분류로 찾기', value: S.prodQ, oninput: e => { S.prodQ = e.target.value; renderProducts(); }});
     bar.append(q, h('button', {type: 'button', class: 'btn sm', 'data-miss': '1', onclick: () => { S.prodMiss = !S.prodMiss; renderProducts(); }}), h('span', {class: 'note', 'data-count': '1'}));
   }
-  const miss = base.filter(it => missingInfo(it, S.catalog).length).length, mb = bar.querySelector('[data-miss="1"]');
+  const miss = base.filter(it => missCore(it, S.catalog).length).length, mb = bar.querySelector('[data-miss="1"]');
   if(S.prodMiss && !miss) S.prodMiss = false;
   mb.textContent = '빠진 정보만 ' + miss; press(mb, S.prodMiss); mb.disabled = !miss && !S.prodMiss;
   bar.querySelector('[data-count="1"]').textContent = '제품 ' + fmt(shown) + '개 / 전체 ' + fmt(S.catalog.length) + '개';
@@ -903,7 +903,7 @@ function renderProducts(){
   $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 제품과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + sampleNote;
   renderProdZones();
   const zone = S.prodZone, zoneRows = S.catalog.filter(it => inArea(it, zone)), found = zoneRows.filter(it => prodMatch(it, S.prodQ));
-  const rows = S.prodMiss ? found.filter(it => missingInfo(it, S.catalog).length) : found;
+  const rows = S.prodMiss ? found.filter(it => missCore(it, S.catalog).length) : found;
   renderProdFind(found, rows.length);
   const t = $('#prodTable'); t.textContent = '';
   const wrap = $('#prodTableWrap'), grid = $('#prodCards');
@@ -930,13 +930,16 @@ function renderProducts(){
       setAreas(withArea(now, a, !off), off && zone === a ? () => toast(AREAS[a] + '에서 뺐습니다', '되돌리기', () => { setAreas(before, renderProducts); }) : null);
     }})));
     const areaCell = admin && items ? h('td', null, tog) : h('td', {class: 'note', text: shown.length ? shown.map(a => AREAS[a]).join(' · ') : '파트 미지정'});
-    const tail = h('td', null, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null, ' ',
-      untag, ' ', admin ? missTag(it) : null, ' ',
-      admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
+    /* 꼬리표는 제품명 칸 둘째 줄에 둔다(끝 칸이 넓어져 버튼이 화면 밖으로 밀리지 않게). 파트 미지정은 표 보기에서는 쓰는 파트 칸이 이미 보여 주므로 단가표에서만 */
+    const tags = h('div', {class: 'rowtags'}, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null,
+      items ? null : untag, admin ? missTag(it) : null);
+    const nameCell = items ? txt('name', '제품명') : h('td', null, it.name || '');
+    if(Array.from(tags.children).some(c => !c.hidden)) nameCell.append(tags);
+    const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
     /* 추가 부속 요약(읽기 전용). 고치는 곳은 사양 창 하나뿐이다 */
     const accCell = h('td', {class: 'accsum', text: accSummary(it) || '—'});
-    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), txt('name', '제품명'), pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), areaCell, txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), accCell, tail)
-      : h('tr', {'data-id': it.id}, h('td', {text: it.code || ''}), h('td', {text: it.name || ''}), areaCell, pick('unit', '단위', [['M', 'm당'], ['EA', '개당']]), txt('price', '단가', {num: true, step: 100, cls: 'price'}), accCell, tail);
+    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), nameCell, pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), areaCell, txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), accCell, tail)
+      : h('tr', {'data-id': it.id}, h('td', {text: it.code || ''}), nameCell, areaCell, pick('unit', '단위', [['M', 'm당'], ['EA', '개당']]), txt('price', '단가', {num: true, step: 100, cls: 'price'}), accCell, tail);
     tb.append(tr);
   });
   t.append(tb);
@@ -955,10 +958,12 @@ function renderProducts(){
       h('div', {class: 'acts'}, admin ? h('button', {type: 'button', class: 'btn primary', text: '제품 추가', onclick: addCatalogItem}) : null, ' ', h('button', {type: 'button', class: 'btn', text: '전체 보기', onclick: () => { S.prodZone = 'all'; renderProducts(); }}))));
   }
 }
-/* 표 끝 칸의 '빠진 정보 N' 꼬리표. 목록은 title로(포커스해서 읽을 수 있게 tabindex) */
+/* 표의 '빠진 정보 N' 꼬리표. 마우스는 title로, 터치·키보드는 누르면 같은 목록을 알림으로 보여 준다 */
 function missTag(it){
-  const m = missingInfo(it, S.catalog).filter(x => x.key !== 'sample' && x.key !== 'areas');
-  return m.length ? h('span', {class: 'tag', tabindex: '0', text: '빠진 정보 ' + m.length, title: m.map(x => x.text).join(' · ')}) : null;
+  const m = missCore(it, S.catalog); if(!m.length) return null;
+  const list = m.map(x => x.text).join(' · '), say = () => toast('빠진 정보 ' + m.length + ': ' + list);
+  return h('span', {class: 'tag misstag', role: 'button', tabindex: '0', text: '빠진 정보 ' + m.length, title: list, 'aria-label': '빠진 정보 ' + m.length + ': ' + list,
+    onclick: say, onkeydown: e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); say(); } }});
 }
 /* 카드 한 장: 그림 · 브랜드/분류 · 이름+코드 · 규격 · 단가 · 파트·부속 · 빠진 정보 · 버튼. 작업자에게는 버튼·빠진 정보 줄이 없다 */
 const THUMB_Q = [];
@@ -972,10 +977,10 @@ function productCard(it, admin){
   else pic.append(h('p', {class: 'note'}, h('b', {text: '3D 그림 없음'}), admin ? h('span', {class: 'pcsecond', text: "'사양·3D'에서 GLB를 등록하세요"}) : null));
   const price = registeredNumber(it.price) ? h('span', null, (it.unit === 'M' ? 'm당 ' : '개당 '), h('b', {text: fmt(it.price) + '원'})) : h('b', {text: '단가 미등록'});
   const shown = areasOf(it), acc = accLinks(it).length;
-  const miss = missingInfo(it, S.catalog);
+  const miss = missCore(it, S.catalog);
   const kids = [pic,
     h('span', {class: 'pcsub', text: [it.brand, categoryOf(it)].filter(Boolean).join(' / ')}),
-    h('span', {class: 'pcname'}, h('b', {text: it.name || '이름 없음'}), ' ', h('span', {class: 'pcsub', text: codeUnset(it.code) ? '코드 없음' : it.code})),
+    h('span', {class: 'pcname'}, h('b', {text: it.name || '이름 없음'}), ' ', h('span', {class: 'pcsub', text: codeUnset(it.code) ? '코드 없음' : it.code}), it.sample ? h('span', {class: 'tag', text: '예시', title: '예시 값입니다.'}) : null),
     h('span', {class: 'pcsub', text: [it.spec, Number(it.dim) > 0 ? fmt(it.dim) + 'mm' : '', it.line && it.line !== '공통' ? it.line : ''].filter(Boolean).join(' · ')}),
     price,
     h('span', {class: 'pcsub', text: (shown.length ? shown.map(a => AREAS[a]).join(' · ') : '파트 미지정') + (acc ? ' · 부속 ' + acc + '개' : '')})];
@@ -1011,10 +1016,19 @@ function copyDialog(src){
     [code, name].forEach(f => f.setAttribute('aria-invalid', 'false'));
     if(r.errors){ const f = r.errors[0].field === 'code' ? code : name; f.setAttribute('aria-invalid', 'true'); err.textContent = r.errors[0].text; f.focus(); return; }
     busy = true;
-    try{ await Store.saveItem(r.item); closeDlg(); toast('등록했습니다: ' + r.item.code + ' ' + r.item.name + (r.notes.length ? ' · ' + r.notes.join(' ') : ''), '사양·3D 열기', () => catalogueSpecs((S.catalogDb || []).find(x => x.id === r.item.id) || r.item)); }
+    try{ await Store.saveItem(r.item); closeDlg(); showNewItem(r.item.id); toast('등록했습니다: ' + r.item.code + ' ' + r.item.name + (r.notes.length ? ' · ' + r.notes.join(' ') : ''), '사양·3D 열기', () => catalogueSpecs((S.catalogDb || []).find(x => x.id === r.item.id) || r.item)); }
     catch(e){ err.textContent = saveError(e); }
     finally{ busy = false; }
   }})]);
+}
+/* 복사로 만든 제품으로 이동한다: 카드 보기면 그 카드를 가운데로 2초 테두리, 표 보기면 그 줄의 제품명 칸에 커서 */
+function showNewItem(id){
+  setTimeout(() => {
+    const card = $('#prodCards [data-id="' + id + '"]');
+    if(S.prod === 'cards' && card){ if(card.scrollIntoView) card.scrollIntoView({block: 'center'}); card.classList.add('just'); setTimeout(() => card.classList.remove('just'), 2000); return; }
+    const tr = $('#prodTable tr[data-id="' + id + '"]'), f = tr && tr.querySelectorAll('input')[1];
+    if(f){ f.focus(); f.select(); } else if(tr && tr.scrollIntoView) tr.scrollIntoView({block: 'center'});
+  }, 400);
 }
 /* 지우려는 제품을 부속으로 쓰는 제품이 있으면 삭제 확인 때 알린다(지우면 그 제품 견적에 미확정이 남는다) */
 function usedBy(it){
