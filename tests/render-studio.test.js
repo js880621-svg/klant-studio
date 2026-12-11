@@ -1,0 +1,112 @@
+'use strict';
+// Render 무대(src/c_studio.js)의 순수 로직 검증: 다각형 상태기계, 내보내기 마스크(알파·16px 여백), 범위 마스크, 부위 마스크, 불러오기 검사, 첨부 축소 한도, 되돌리기 한도.
+// DOM 없이 읽으므로 화면 부분은 실행되지 않는다(document 없음 → 순수 API만 돌려줌).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+function load(){
+  const ctx = {Math, Number, String, Array, Object, Set, Map, Uint8Array, Uint8ClampedArray, Float32Array, Date, parseInt, isNaN, console};
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8') + '\nthis.api = RenderStudio;', ctx);
+  return ctx.api;
+}
+const R = load();
+const arr = a => Array.from(a);
+
+test('polygon: points add, closing needs 3 points (first-point click, Enter, double click), Esc cancels, Backspace removes, drag moves a point', () => {
+  const P = R.Poly, p = P.create();
+  assert.equal(P.click(p, 10, 10, 5), 'added'); assert.equal(P.click(p, 10, 10, 5), 'ignored', 'duplicate point ignored');
+  assert.equal(P.click(p, 100, 10, 5), 'added'); assert.equal(P.enter(p), false, 'two points cannot close');
+  assert.equal(P.click(p, 12, 12, 5), 'added', 'near the first point but fewer than 3 points → just a point'); assert.equal(p.pts.length, 3);
+  assert.equal(P.backspace(p), true); assert.equal(p.pts.length, 2);
+  assert.equal(P.click(p, 100, 100, 5), 'added'); assert.equal(P.click(p, 12, 13, 5), 'closed', 'first point within tolerance closes'); assert.equal(p.closed, true);
+  assert.equal(P.click(p, 50, 50, 5), 'ignored'); assert.equal(P.backspace(p), false, 'closed polygon keeps its points');
+  P.escape(p); assert.deepEqual(arr(p.pts), []); assert.equal(p.closed, false);
+  // Enter
+  [[0, 0], [50, 0], [50, 50]].forEach(q => P.click(p, q[0], q[1], 5)); assert.equal(P.enter(p), true); assert.equal(p.closed, true); P.escape(p);
+  // 더블클릭: 두 번째 클릭의 중복 점을 빼고 닫는다
+  [[0, 0], [50, 0], [50, 50], [51, 51]].forEach(q => P.click(p, q[0], q[1], 5)); assert.equal(p.pts.length, 4);
+  assert.equal(P.dblclick(p, 51, 51, 5), true); assert.equal(p.pts.length, 3); assert.equal(p.closed, true); P.escape(p);
+  // 끌기
+  [[0, 0], [50, 0], [50, 50]].forEach(q => P.click(p, q[0], q[1], 5));
+  assert.equal(P.dragStart(p, 49, 1, 5), 1); assert.equal(P.dragMove(p, 70, 5), true); assert.deepEqual(arr(p.pts[1]), [70, 5]); assert.equal(P.dragEnd(p), true);
+  assert.equal(P.dragStart(p, 200, 200, 5), -1); assert.equal(P.dragMove(p, 1, 1), false); assert.equal(P.dragEnd(p), false);
+  assert.equal(P.hit(p, 0, 0, 44), 0, 'touch tolerance');
+});
+test('export mask: edit region (not protected) is transparent, protected/unselected opaque, 16px alignment strips on the right/bottom stay opaque', () => {
+  const w = 40, h = 20, edit = new Uint8Array(w * h), prot = new Uint8Array(w * h);
+  for(let y = 0; y < h; y++) for(let x = 0; x < w; x++){ if(x >= 4 && x < 36) edit[y * w + x] = 255; if(x >= 10 && x < 14) prot[y * w + x] = 200; if(x === 20) edit[y * w + x] = 100; }
+  const a = R.exportMaskAlpha(edit, prot, w, h), at = (x, y) => a[y * w + x];
+  assert.deepEqual(arr(R.alignPad(w, h)), [8, 4]);
+  assert.equal(at(5, 2), 0, 'edit → alpha 0'); assert.equal(at(0, 2), 255, 'outside edit'); assert.equal(at(11, 2), 255, 'protected wins over edit');
+  assert.equal(at(20, 2), 255, 'coverage below 128 is not painted'); assert.equal(at(33, 2), 255, 'right alignment strip (x ≥ 32)'); assert.equal(at(31, 2), 0);
+  assert.equal(at(5, 17), 255, 'bottom alignment strip (y ≥ 16)'); assert.equal(at(5, 15), 0);
+  assert.ok(R.exportMaskAlpha(null, prot, w, h).every(v => v === 255), 'no edit region → fully opaque');
+  const sq = R.exportMaskAlpha(edit, null, 32, 16); assert.equal(sq[5], 0); assert.equal(sq[0], 255);
+});
+test('scope mask: all = outside protection, selection = (parts ∪ edit) − protection, nothing → null', () => {
+  const n = 6, parts = Uint8Array.from([255, 255, 0, 0, 0, 0]), edit = Uint8Array.from([0, 0, 255, 255, 0, 0]), prot = Uint8Array.from([0, 255, 0, 255, 0, 255]);
+  assert.equal(R.scopeMaskU8('all', null, null, null, n), null);
+  assert.equal(R.scopeMaskU8('sel', null, null, null, n), null, 'selection without anything selected = all without protection');
+  assert.deepEqual(arr(R.scopeMaskU8('all', null, null, prot, n)), [255, 0, 255, 0, 255, 0]);
+  assert.deepEqual(arr(R.scopeMaskU8('sel', parts, edit, prot, n)), [255, 0, 255, 0, 0, 0]);
+  assert.deepEqual(arr(R.scopeMaskU8('sel', parts, null, null, n)), [255, 255, 0, 0, 0, 0]);
+  assert.deepEqual(arr(R.scopeMaskU8('sel', null, null, prot, n)), [255, 0, 255, 0, 255, 0], 'selection empty but protection → protection only');
+});
+test('part mask from the ID map matches exact colors only; same-kind selection groups by part type', () => {
+  const px = [[0, 0, 0], [0x12, 0x34, 0x56], [0x12, 0x34, 0x57], [0xab, 0xcd, 0xef], [0x12, 0x34, 0x56]], data = new Uint8ClampedArray(px.length * 4);
+  px.forEach((c, i) => { data[i * 4] = c[0]; data[i * 4 + 1] = c[1]; data[i * 4 + 2] = c[2]; data[i * 4 + 3] = 255; });
+  assert.deepEqual(arr(R.partMask(data, px.length, ['#123456'])), [0, 255, 0, 0, 255]);
+  assert.deepEqual(arr(R.partMask(data, px.length, new Set(['#123456', '#abcdef']))), [0, 255, 0, 255, 255]);
+  assert.deepEqual(arr(R.partMask(data, px.length, [])), [0, 0, 0, 0, 0]);
+  assert.equal(R.hexOf(0x12, 0x34, 0x56), '#123456'); assert.equal(R.hexOf(0, 0, 0), '#000000');
+  const parts = {s1: {type: 'shelf', mat: 'wood'}, s2: {type: 'shelf', mat: 'wood'}, s3: {type: 'shelf', mat: 'glass'}, p1: {type: 'post'}};
+  const entries = [{hex: '#000001', id: 's1', kind: 'part', name: '선반 1'}, {hex: '#000002', id: 's2', kind: 'part', name: '선반 2'}, {hex: '#000003', id: 's3', kind: 'part', name: '선반 3'}, {hex: '#000004', id: 'p1', kind: 'part', name: '포스트 1'}, {hex: '#000005', id: 'wall:far', kind: 'wall', name: '정면 벽'}, {hex: '#000006', id: 'wall:left', kind: 'wall', name: '왼쪽 벽'}];
+  const look = id => parts[id] || null;
+  assert.deepEqual(arr(R.sameKindHexes(entries, entries[0], look)), ['#000001', '#000002']);
+  assert.deepEqual(arr(R.sameKindHexes(entries, entries[4], look)), ['#000005', '#000006']);
+  assert.deepEqual(arr(R.sameKindHexes(entries, entries[3], look)), ['#000004']);
+  assert.deepEqual(arr(R.sameKindHexes(entries, entries[0], null)), ['#000001', '#000002', '#000003'], 'without a project lookup the name prefix groups all shelves');
+  assert.equal(R.scopeLabel(new Set(['#000003']), entries, false), '선택 부위(선반 3)');
+  assert.equal(R.scopeLabel(new Set(['#000003', '#000004']), entries, false), '선택 부위(2곳)');
+  assert.equal(R.scopeLabel(new Set(), entries, true), '선택 영역'); assert.equal(R.scopeLabel(new Set(), entries, false), '전체');
+});
+test('import checks: type, 12MiB, exact pixel size (no resizing)', () => {
+  assert.equal(R.checkImportFile({type: 'image/png', size: 1000}).ok, true);
+  assert.equal(R.checkImportFile({type: 'image/webp', size: 12 * 1024 * 1024}).ok, true);
+  assert.match(R.checkImportFile({type: 'image/gif', size: 10}).reason, /PNG·JPG·WEBP/);
+  assert.match(R.checkImportFile({type: 'image/png', size: 12 * 1024 * 1024 + 1}).reason, /12MiB/);
+  assert.equal(R.checkImportSize({w: 2048, h: 1536}, {w: 2048, h: 1536}).ok, true);
+  const bad = R.checkImportSize({w: 1024, h: 768}, {w: 2048, h: 1536}); assert.equal(bad.ok, false); assert.match(bad.reason, /2048×1536/); assert.match(bad.reason, /1024×768/);
+  assert.equal(R.checkImportSize({w: 0, h: 0}, {w: 2048, h: 1536}).ok, false);
+});
+test('attach shrink: longest side ≤ 1600 keeps the aspect ratio; fitUnder lowers quality first, then size, and gives up after 9 tries', () => {
+  assert.deepEqual(Object.assign({}, R.shrinkPlan(2048, 1536, 1600)), {w: 1600, h: 1200, k: 1600 / 2048});
+  assert.deepEqual(Object.assign({}, R.shrinkPlan(1200, 900, 1600)), {w: 1200, h: 900, k: 1});
+  assert.equal(R.shrinkPlan(1536, 2048, 1600).h, 1600);
+  const calls = [], enc = (side, q) => { calls.push([side, q]); return 'x'.repeat(Math.round(side * side * q)); };
+  const fit = R.fitUnder(enc, {side: 1600, q: .84, maxLen: 700 * 1024});
+  assert.ok(fit && fit.out.length <= 700 * 1024); assert.equal(calls[0][0], 1600); assert.equal(calls[0][1], .84);
+  assert.deepEqual(calls.slice(0, 5).map(c => c[1]), [.84, .74, .64, .54, .54], 'quality steps down by .1 until it passes .6 (same rule as fileToDataUrl), then the side shrinks');
+  assert.deepEqual(calls.slice(3, 6).map(c => c[0]), [1600, 1280, 1024]); assert.equal(fit.side, 1024); assert.ok(fit.tries <= 9);
+  assert.equal(R.fitUnder(() => 'x'.repeat(10 * 1024 * 1024), {side: 1600, q: .84, maxLen: 700 * 1024}), null);
+  assert.deepEqual(Object.assign({}, R.fitUnder(() => 'small', {side: 1600, maxLen: 10})), {out: 'small', side: 1600, q: .84, tries: 1});
+  assert.equal(R.ATTACH_MAX, 700 * 1024); assert.equal(R.ATTACH_SIDE, 1600); assert.equal(R.PREVIEW_MAX, 1100);
+});
+test('undo history keeps at most 6 steps and returns the most recent first', () => {
+  const H = R.createHistory(); assert.equal(H.cap, 6);
+  for(let i = 1; i <= 8; i++) H.push({i});
+  assert.equal(H.size, 6); assert.equal(H.undo().i, 8); assert.equal(H.undo().i, 7); assert.equal(H.size, 4);
+  for(let i = 0; i < 4; i++) H.undo(); assert.equal(H.undo(), null); assert.equal(H.size, 0);
+});
+test('capture normalization and file stem', () => {
+  assert.equal(R.normalizeCapture(null), null); assert.equal(R.normalizeCapture({beauty: 'data:image/jpeg;base64,xx'}), null);
+  const c = R.normalizeCapture({beauty: 'data:image/png;base64,AAAA', id: 'data:image/png;base64,BBBB', map: {schema: 'klant-idmap/1', width: 16, height: 16, background: '#000000', entries: [{hex: '#ABCDEF', id: 'p1', kind: 'part', name: '선반 1'}, {hex: 'bad', id: 'x'}]}, cam: {pos: [0, 0, 0]}, meta: {projectName: '거실', capturedAt: '2026-12-11T14:03:00'}});
+  assert.equal(c.map.entries.length, 1); assert.equal(c.map.entries[0].hex, '#abcdef'); assert.equal(c.id, 'data:image/png;base64,BBBB');
+  assert.equal(R.normalizeCapture('data:image/png;base64,AAAA').id, null);
+  assert.equal(R.normalizeCapture({beauty: 'data:image/png;base64,AAAA', id: 'data:image/png;base64,BBBB'}).id, null, 'ID 맵 설명(map)이 없으면 부위 선택 없음');
+  assert.equal(R.fileStem(c.meta), '거실-261211-1403'); assert.equal(R.fileStem({}, 'Walk-In 12/A'), 'Walk-In 12A'); assert.equal(R.fileStem(null), 'klant');
+  assert.equal(R.AI_BADGE, 'AI 실사화 · 실제 제품과 다를 수 있음'); assert.equal(R.pct(3, 12), 25);
+});

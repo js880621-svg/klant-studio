@@ -3620,10 +3620,909 @@ function renderPlug(){
     });
   });
 }
-/* ───────── 브라우저 보정(노출·대비·색온도 …) — KS.adjust ───────── */
-/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
-/* ───────── Render 무대(#stageStudio: 캡처 원본·부위 선택·보정·AI 수정) — KS.studio = {open(capture)} ───────── */
-/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
+/* ───────── Render 탭 보정 엔진(KS.adjust) ─────────
+   브라우저 보정: 노출·대비·하이라이트/섀도·색온도/틴트·색 균형(밝기 3단)·커브·색조/채도·선명도·툰 윤곽.
+   같은 수식을 두 곳에 둔다. (1) JS 참조 구현 colorPixel()/detailPass() — node 시험(tests/render-adjust.test.js)이 검증한다.
+   (2) GLSL 셰이더 2패스(1패스 색, 2패스 선명도·툰·범위 합성) — 미리보기(≤1100px)와 Save PNG(원본 크기)가 모두 이 엔진을 지난다(CSS 효과 저장이 아니다).
+   WebGL이 없으면 같은 JS 함수로 2D 캔버스에 계산한다(느림). 범위 마스크(0~255 덮임)가 있으면 마스크 0인 픽셀은 바탕 픽셀을 그대로 둔다(변화 0).
+   유료 API 호출 없음. 전역은 RenderAdjust 하나와 window.KS.adjust 만 만든다. */
+const RenderAdjust = (() => {
+'use strict';
+const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
+const clampN = (v, a, b) => { v = Number(v); if(!Number.isFinite(v)) v = 0; return v < a ? a : (v > b ? b : v); };
+/* 패널 항목(슬라이더) 범위. 값은 UI 단위(EV, %, °)로 두고 prepare()에서 셰이더 단위로 바꾼다 */
+const ITEMS = {
+  exposure: {name: '노출', min: -3, max: 3, step: .05, text: v => (v > 0 ? '+' : '') + Number(v).toFixed(2) + ' EV'},
+  contrast: {name: '대비', min: -100, max: 100, step: 1},
+  highlights: {name: '하이라이트', min: -100, max: 100, step: 1},
+  shadows: {name: '섀도', min: -100, max: 100, step: 1},
+  temp: {name: '색온도', min: -100, max: 100, step: 1, low: '차갑게', high: '따뜻하게'},
+  tint: {name: '틴트', min: -100, max: 100, step: 1, low: '초록', high: '자홍'},
+  hue: {name: '색조', min: -180, max: 180, step: 1, text: v => v + '°'},
+  sat: {name: '채도', min: -100, max: 100, step: 1},
+  sharpen: {name: '선명도', min: 0, max: 100, step: 1}
+};
+/* 항목별 켜기/초기화 단위 */
+const GROUPS = [
+  {k: 'exposure', name: '노출', items: ['exposure']},
+  {k: 'contrast', name: '대비', items: ['contrast']},
+  {k: 'light', name: '하이라이트 · 섀도', items: ['highlights', 'shadows']},
+  {k: 'wb', name: '색온도 · 틴트', items: ['temp', 'tint']},
+  {k: 'balance', name: '색 균형', items: []},
+  {k: 'curve', name: '커브', items: []},
+  {k: 'hsl', name: '색조 · 채도', items: ['hue', 'sat']},
+  {k: 'sharpen', name: '선명도', items: ['sharpen']},
+  {k: 'toon', name: '툰 윤곽', items: []}
+];
+const ZONES = [['shadows', '어두운 곳'], ['mids', '중간'], ['highs', '밝은 곳']];
+const defaults = () => ({exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, hue: 0, sat: 0, sharpen: 0,
+  balance: {shadows: [0, 0, 0], mids: [0, 0, 0], highs: [0, 0, 0]}, curve: [[0, 0], [1, 1]],
+  toon: {on: false, mode: 'overlay', strength: 60, threshold: 25, width: 1}});
+const allOn = () => { const e = {}; GROUPS.forEach(g => { e[g.k] = true; }); return e; };
+/* 그룹 하나만 기본값으로 */
+function resetGroup(P, k){
+  const d = defaults(), g = GROUPS.find(x => x.k === k); if(!g) return P;
+  g.items.forEach(i => { P[i] = d[i]; });
+  if(k === 'balance') P.balance = d.balance; if(k === 'curve') P.curve = d.curve; if(k === 'toon') P.toon = d.toon;
+  return P;
+}
+const isIdentityCurve = pts => !Array.isArray(pts) || pts.length < 2 || (pts.length === 2 && Math.abs(pts[0][0]) < 1e-9 && Math.abs(pts[0][1]) < 1e-9 && Math.abs(pts[1][0] - 1) < 1e-9 && Math.abs(pts[1][1] - 1) < 1e-9);
+/* 커브 → 256칸 LUT. 단조 3차(Fritsch–Carlson) 보간, 값은 8비트로 양자화해 GL LUT 텍스처와 같은 값이 되게 한다 */
+function curveLUT(points){
+  let pts = (Array.isArray(points) ? points : []).filter(p => Array.isArray(p) && p.length >= 2).map(p => [clamp01(Number(p[0]) || 0), clamp01(Number(p[1]) || 0)]).sort((a, b) => a[0] - b[0]);
+  if(!pts.length) pts = [[0, 0], [1, 1]];
+  if(pts[0][0] > 0) pts.unshift([0, pts[0][1]]); if(pts[pts.length - 1][0] < 1) pts.push([1, pts[pts.length - 1][1]]);
+  const xs = [], ys = []; pts.forEach(p => { if(xs.length && p[0] - xs[xs.length - 1] < 1e-6) ys[ys.length - 1] = p[1]; else { xs.push(p[0]); ys.push(p[1]); } });
+  const n = xs.length, lut = new Float32Array(256), q = v => Math.round(clamp01(v) * 255) / 255;
+  if(n < 2){ lut.fill(q(ys[0])); return lut; }
+  const d = [], m = new Array(n);
+  for(let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for(let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for(let i = 0; i < n - 1; i++){
+    if(d[i] === 0){ m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+    if(s > 9){ const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  for(let i = 0; i < 256; i++){
+    const x = i / 255; let j = 0; while(j < n - 2 && x > xs[j + 1]) j++;
+    const hgt = xs[j + 1] - xs[j], t = hgt > 0 ? (x - xs[j]) / hgt : 0, t2 = t * t, t3 = t2 * t;
+    lut[i] = q((2 * t3 - 3 * t2 + 1) * ys[j] + (t3 - 2 * t2 + t) * hgt * m[j] + (-2 * t3 + 3 * t2) * ys[j + 1] + (t3 - t2) * hgt * m[j + 1]);
+  }
+  return lut;
+}
+/* GL의 256폭 LINEAR 텍스처를 (x*255+.5)/256 에서 읽는 것과 같은 보간 */
+function lutAt(lut, x){ const p = clamp01(x) * 255, i = Math.floor(p); if(i >= 255) return lut[255]; const f = p - i; return lut[i] + (lut[i + 1] - lut[i]) * f; }
+/* UI 값(P)과 켜기 상태(enabled) → 셰이더·참조 구현이 같이 쓰는 계수 */
+function prepare(P, enabled){
+  P = Object.assign(defaults(), P || {}); const on = Object.assign(allOn(), enabled || {});
+  const t = on.wb ? clampN(P.temp, -100, 100) / 100 : 0, u = on.wb ? clampN(P.tint, -100, 100) / 100 : 0, k = on.contrast ? clampN(P.contrast, -100, 100) / 100 : 0;
+  const bal = ['shadows', 'mids', 'highs'].map(z => (on.balance && P.balance && Array.isArray(P.balance[z]) ? P.balance[z] : [0, 0, 0]).map(v => clampN(v, -100, 100) / 100));
+  const hue = on.hsl ? clampN(P.hue, -180, 180) * Math.PI / 180 : 0;
+  const curve = on.curve ? P.curve : null, toon = on.toon && P.toon && P.toon.on ? P.toon : null;
+  return {
+    gain: on.exposure ? Math.pow(2, clampN(P.exposure, -3, 3)) : 1,
+    wb: [1 + .3 * t, 1 - .2 * u, 1 - .3 * t],
+    contrast: k >= 0 ? 1 + k : 1 + .5 * k,
+    shadows: on.light ? clampN(P.shadows, -100, 100) / 100 : 0, highlights: on.light ? clampN(P.highlights, -100, 100) / 100 : 0,
+    bal, sat: on.hsl ? 1 + clampN(P.sat, -100, 100) / 100 : 1, hueCos: Math.cos(hue), hueSin: Math.sin(hue), hueOn: hue !== 0,
+    lut: curve && !isIdentityCurve(curve) ? curveLUT(curve) : null,
+    sharpen: on.sharpen ? clampN(P.sharpen, 0, 100) / 100 * 1.2 : 0,
+    toon: toon ? {mode: toon.mode === 'sketch' ? 'sketch' : 'overlay', strength: clampN(toon.strength, 0, 100) / 100, threshold: clampN(toon.threshold, 0, 100) / 100, width: Math.round(clampN(toon.width, 1, 3))} : null
+  };
+}
+const isNeutralColor = U => U.gain === 1 && U.wb[0] === 1 && U.wb[1] === 1 && U.wb[2] === 1 && U.contrast === 1 && U.shadows === 0 && U.highlights === 0 && U.bal.every(z => z.every(v => v === 0)) && U.sat === 1 && !U.hueOn && !U.lut;
+const isNeutral = U => isNeutralColor(U) && U.sharpen === 0 && !U.toon;
+/* ── 참조 구현(1패스: 색). 입력·출력 0~1 sRGB. GLSL FS_COLOR 와 같은 순서·수식 ── */
+const s2l = c => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+const l2s = c => c <= .0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - .055;
+const luma = (r, g, b) => .2126 * r + .7152 * g + .0722 * b;
+const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+function colorPixel(r, g, b, U, out){
+  out = out || [0, 0, 0];
+  if(isNeutralColor(U)){ out[0] = r; out[1] = g; out[2] = b; return out; }
+  r = l2s(clamp01(s2l(r) * U.gain * U.wb[0])); g = l2s(clamp01(s2l(g) * U.gain * U.wb[1])); b = l2s(clamp01(s2l(b) * U.gain * U.wb[2]));
+  r = clamp01(.5 + (r - .5) * U.contrast); g = clamp01(.5 + (g - .5) * U.contrast); b = clamp01(.5 + (b - .5) * U.contrast);
+  const Y = luma(r, g, b), wS = (1 - Y) * (1 - Y), wH = Y * Y, wM = Math.max(0, 1 - wS - wH);
+  const dS = .35 * U.shadows * wS, dH = .35 * U.highlights * wH;
+  r += dS * (dS > 0 ? 1 - r : r); g += dS * (dS > 0 ? 1 - g : g); b += dS * (dS > 0 ? 1 - b : b);
+  r += dH * (dH > 0 ? 1 - r : r); g += dH * (dH > 0 ? 1 - g : g); b += dH * (dH > 0 ? 1 - b : b);
+  const B = U.bal;
+  r += .25 * (wS * B[0][0] + wM * B[1][0] + wH * B[2][0]); g += .25 * (wS * B[0][1] + wM * B[1][1] + wH * B[2][1]); b += .25 * (wS * B[0][2] + wM * B[1][2] + wH * B[2][2]);
+  const Y2 = luma(r, g, b); r = Y2 + (r - Y2) * U.sat; g = Y2 + (g - Y2) * U.sat; b = Y2 + (b - Y2) * U.sat;
+  if(U.hueOn){
+    const Yq = .299 * r + .587 * g + .114 * b, I = .596 * r - .274 * g - .322 * b, Q = .211 * r - .523 * g + .312 * b;
+    const I2 = I * U.hueCos - Q * U.hueSin, Q2 = I * U.hueSin + Q * U.hueCos;
+    r = Yq + .956 * I2 + .621 * Q2; g = Yq - .272 * I2 - .647 * Q2; b = Yq - 1.106 * I2 + 1.703 * Q2;
+  }
+  r = clamp01(r); g = clamp01(g); b = clamp01(b);
+  if(U.lut){ r = lutAt(U.lut, r); g = lutAt(U.lut, g); b = lutAt(U.lut, b); }
+  out[0] = clamp01(r); out[1] = clamp01(g); out[2] = clamp01(b); return out;
+}
+/* src → dst (RGBA 바이트, 길이 n*4). 8비트 양자화는 GL 1패스 렌더타깃(RGBA8)과 같다 */
+function colorPass(src, dst, n, U){
+  const o = [0, 0, 0], bypass = isNeutralColor(U);
+  for(let i = 0; i < n * 4; i += 4){
+    if(bypass){ dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; dst[i + 3] = 255; continue; }
+    colorPixel(src[i] / 255, src[i + 1] / 255, src[i + 2] / 255, U, o);
+    dst[i] = Math.round(o[0] * 255); dst[i + 1] = Math.round(o[1] * 255); dst[i + 2] = Math.round(o[2] * 255); dst[i + 3] = 255;
+  }
+  return dst;
+}
+/* ── 참조 구현(2패스: 선명도 → 툰 윤곽 → 범위 합성). col=1패스 결과, base=바탕(보정 전) 픽셀, mask=0~255 덮임(없으면 null). rad=표본 간격(px, 정수) ── */
+function detailPass(col, base, dst, w, h, U, rad, mask){
+  rad = Math.max(1, Math.round(rad || 1));
+  const toon = U.toon, sharp = U.sharpen, L = toon ? new Float32Array(w * h) : null;
+  if(L) for(let i = 0, n = w * h; i < n; i++) L[i] = luma(col[i * 4] / 255, col[i * 4 + 1] / 255, col[i * 4 + 2] / 255);
+  const idx = (x, y) => { x = x < 0 ? 0 : (x >= w ? w - 1 : x); y = y < 0 ? 0 : (y >= h ? h - 1 : y); return y * w + x; };
+  const edge = (x, y) => {
+    const l = (dx, dy) => L[idx(x + dx * rad, y + dy * rad)];
+    const gx = -l(-1, -1) - 2 * l(-1, 0) - l(-1, 1) + l(1, -1) + 2 * l(1, 0) + l(1, 1);
+    const gy = -l(-1, -1) - 2 * l(0, -1) - l(1, -1) + l(-1, 1) + 2 * l(0, 1) + l(1, 1);
+    return Math.sqrt(gx * gx + gy * gy) / 4;
+  };
+  const W9 = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+  for(let y = 0; y < h; y++) for(let x = 0; x < w; x++){
+    const i = (y * w + x) * 4; let r = col[i] / 255, g = col[i + 1] / 255, b = col[i + 2] / 255;
+    if(sharp > 0){
+      let br = 0, bg = 0, bb = 0, k = 0;
+      for(let dy = -1; dy <= 1; dy++) for(let dx = -1; dx <= 1; dx++){ const j = idx(x + dx * rad, y + dy * rad) * 4, wgt = W9[k++]; br += col[j] * wgt; bg += col[j + 1] * wgt; bb += col[j + 2] * wgt; }
+      br /= 16 * 255; bg /= 16 * 255; bb /= 16 * 255;
+      r += sharp * (r - br); g += sharp * (g - bg); b += sharp * (b - bb);
+    }
+    if(toon){
+      let e = edge(x, y);
+      if(toon.width > 1){ const d = (toon.width - 1) * rad; e = Math.max(e, edge(x + d, y), edge(x - d, y), edge(x, y + d), edge(x, y - d)); }
+      const ed = smoothstep(toon.threshold, toon.threshold + .15, e) * toon.strength;
+      if(toon.mode === 'overlay'){ r *= 1 - ed; g *= 1 - ed; b *= 1 - ed; } else { r = g = b = 1 - ed; }
+    }
+    r = clamp01(r); g = clamp01(g); b = clamp01(b);
+    if(mask){ const m = mask[y * w + x] / 255, pr = base[i] / 255, pg = base[i + 1] / 255, pb = base[i + 2] / 255; r = pr + (r - pr) * m; g = pg + (g - pg) * m; b = pb + (b - pb) * m; }
+    dst[i] = Math.round(r * 255); dst[i + 1] = Math.round(g * 255); dst[i + 2] = Math.round(b * 255); dst[i + 3] = 255;
+  }
+  return dst;
+}
+/* 2D 폴백·시험용: base(RGBA 바이트) 전체를 한 번에 */
+function applyCPU(base, w, h, U, rad, mask){
+  const n = w * h, mid = new Uint8ClampedArray(n * 4), out = new Uint8ClampedArray(n * 4);
+  colorPass(base, mid, n, U); detailPass(mid, base, out, w, h, U, rad, mask); return out;
+}
+/* 마스크 페더(상자 흐림 r px, 분리 가능 2축). 0~255 Uint8Array → 새 배열. 선택에서 r px 넘게 떨어진 픽셀은 0 그대로 */
+function featherMask(src, w, h, r){
+  r = Math.max(0, Math.round(r || 0)); if(!r) return Uint8Array.from(src);
+  const tmp = new Float32Array(w * h), out = new Uint8Array(w * h), k = 1 / (2 * r + 1);
+  for(let y = 0; y < h; y++){ let s = 0; for(let x = -r; x <= r; x++) s += src[y * w + Math.min(w - 1, Math.max(0, x))]; for(let x = 0; x < w; x++){ tmp[y * w + x] = s * k; s += src[y * w + Math.min(w - 1, x + r + 1)] - src[y * w + Math.max(0, x - r)]; } }
+  for(let x = 0; x < w; x++){ let s = 0; for(let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x]; for(let y = 0; y < h; y++){ out[y * w + x] = Math.round(s * k); s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; } }
+  return out;
+}
+/* ── GLSL(참조 구현과 같은 수식) ── */
+const VS = 'attribute vec2 aPos;uniform float uFlip;varying vec2 vUv;void main(){vec2 uv=(aPos+1.0)*0.5;vUv=vec2(uv.x,uFlip>0.5?1.0-uv.y:uv.y);gl_Position=vec4(aPos,0.0,1.0);}';
+const PREC = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+const FS_COLOR = PREC + `varying vec2 vUv;uniform sampler2D uBase,uLut;uniform float uGain,uContrast,uShadows,uHighlights,uSat,uHueCos,uHueSin;uniform vec3 uWb,uBalS,uBalM,uBalH;uniform int uHueOn,uLutOn,uBypass;
+float s2l(float c){return c<=0.04045?c/12.92:pow((c+0.055)/1.055,2.4);}
+float l2s(float c){return c<=0.0031308?c*12.92:1.055*pow(c,1.0/2.4)-0.055;}
+float luma(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
+float lut(float x){return texture2D(uLut,vec2((x*255.0+0.5)/256.0,0.5)).r;}
+void main(){vec3 src=texture2D(uBase,vUv).rgb;if(uBypass==1){gl_FragColor=vec4(src,1.0);return;}
+vec3 lin=clamp(vec3(s2l(src.r),s2l(src.g),s2l(src.b))*uGain*uWb,0.0,1.0);vec3 c=vec3(l2s(lin.r),l2s(lin.g),l2s(lin.b));
+c=clamp(0.5+(c-0.5)*uContrast,0.0,1.0);
+float Y=luma(c),wS=(1.0-Y)*(1.0-Y),wH=Y*Y,wM=max(0.0,1.0-wS-wH);float dS=0.35*uShadows*wS,dH=0.35*uHighlights*wH;
+c+=dS*(dS>0.0?(1.0-c):c);c+=dH*(dH>0.0?(1.0-c):c);
+c+=0.25*(wS*uBalS+wM*uBalM+wH*uBalH);
+float Y2=luma(c);c=Y2+(c-Y2)*uSat;
+if(uHueOn==1){float Yq=dot(c,vec3(0.299,0.587,0.114));float I=dot(c,vec3(0.596,-0.274,-0.322));float Q=dot(c,vec3(0.211,-0.523,0.312));float I2=I*uHueCos-Q*uHueSin,Q2=I*uHueSin+Q*uHueCos;c=vec3(Yq+0.956*I2+0.621*Q2,Yq-0.272*I2-0.647*Q2,Yq-1.106*I2+1.703*Q2);}
+c=clamp(c,0.0,1.0);if(uLutOn==1){c=vec3(lut(c.r),lut(c.g),lut(c.b));}
+gl_FragColor=vec4(clamp(c,0.0,1.0),1.0);}`;
+const FS_DETAIL = PREC + `varying vec2 vUv;uniform sampler2D uTex,uBase,uMask;uniform vec2 uPx;uniform float uRad,uSharpen,uStrength,uThreshold;uniform int uToonMode,uWidth,uMaskOn;
+float luma(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
+vec3 at(float dx,float dy){return texture2D(uTex,vUv+vec2(dx,dy)*uPx*uRad).rgb;}
+float lum(vec2 o,float dx,float dy){return luma(texture2D(uTex,vUv+(o+vec2(dx,dy))*uPx*uRad).rgb);}
+float edgeAt(vec2 o){float gx=-lum(o,-1.0,-1.0)-2.0*lum(o,-1.0,0.0)-lum(o,-1.0,1.0)+lum(o,1.0,-1.0)+2.0*lum(o,1.0,0.0)+lum(o,1.0,1.0);
+float gy=-lum(o,-1.0,-1.0)-2.0*lum(o,0.0,-1.0)-lum(o,1.0,-1.0)+lum(o,-1.0,1.0)+2.0*lum(o,0.0,1.0)+lum(o,1.0,1.0);return sqrt(gx*gx+gy*gy)/4.0;}
+void main(){vec3 c=texture2D(uTex,vUv).rgb;
+if(uSharpen>0.0){vec3 bl=(at(-1.0,-1.0)+2.0*at(0.0,-1.0)+at(1.0,-1.0)+2.0*at(-1.0,0.0)+4.0*c+2.0*at(1.0,0.0)+at(-1.0,1.0)+2.0*at(0.0,1.0)+at(1.0,1.0))/16.0;c=c+uSharpen*(c-bl);}
+if(uToonMode>0){float e=edgeAt(vec2(0.0));if(uWidth>1){float d=float(uWidth-1);e=max(e,max(max(edgeAt(vec2(d,0.0)),edgeAt(vec2(-d,0.0))),max(edgeAt(vec2(0.0,d)),edgeAt(vec2(0.0,-d)))));}
+float ed=smoothstep(uThreshold,uThreshold+0.15,e)*uStrength;c=uToonMode==1?c*(1.0-ed):vec3(1.0-ed);}
+c=clamp(c,0.0,1.0);
+if(uMaskOn==1){float m=texture2D(uMask,vUv).a;vec3 b=texture2D(uBase,vUv).rgb;c=b+(c-b)*m;}
+gl_FragColor=vec4(c,1.0);}`;
+/* ── 엔진: setBase(source,w,h) → setMask(u8|null) → render(P,enabled,rad) → canvas(w×h). 호출 직후 drawImage로 복사한다 ── */
+function createGL(){
+  if(typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  let gl = null; try{ gl = canvas.getContext('webgl', {alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false}); }catch(e){ gl = null; }
+  if(!gl) return null;
+  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s)); return s; };
+  const link = fs => { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p)); return p; };
+  let p1, p2; try{ p1 = link(FS_COLOR); p2 = link(FS_DETAIL); }catch(e){ return null; }
+  const loc = (p, names) => { const o = {}; names.forEach(n => { o[n] = gl.getUniformLocation(p, n); }); o.aPos = gl.getAttribLocation(p, 'aPos'); return o; };
+  const L1 = loc(p1, ['uFlip', 'uBase', 'uLut', 'uGain', 'uContrast', 'uShadows', 'uHighlights', 'uSat', 'uHueCos', 'uHueSin', 'uWb', 'uBalS', 'uBalM', 'uBalH', 'uHueOn', 'uLutOn', 'uBypass']);
+  const L2 = loc(p2, ['uFlip', 'uTex', 'uBase', 'uMask', 'uPx', 'uRad', 'uSharpen', 'uStrength', 'uThreshold', 'uToonMode', 'uWidth', 'uMaskOn']);
+  const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const tex = filter => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); return t; };
+  const tBase = tex(gl.NEAREST), tMid = tex(gl.NEAREST), tMask = tex(gl.NEAREST), tLut = tex(gl.LINEAR), fbo = gl.createFramebuffer();
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE), maxVp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const E = {gl: true, canvas, w: 0, h: 0, lost: false, maskOn: false, maxSize: Math.min(maxTex, maxVp[0], maxVp[1])};
+  canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); E.lost = true; });
+  const unpack = () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); };
+  E.setBase = function(source, w, h){
+    if(w > E.maxSize || h > E.maxSize) throw new Error('too-large');
+    E.w = w; E.h = h; canvas.width = w; canvas.height = h; unpack();
+    gl.bindTexture(gl.TEXTURE_2D, tBase);
+    if(source instanceof Uint8ClampedArray || source instanceof Uint8Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.bindTexture(gl.TEXTURE_2D, tMid); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tMid, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if(!ok) throw new Error('framebuffer');
+    E.maskOn = false; return E;
+  };
+  E.setMask = function(u8){
+    if(!u8){ E.maskOn = false; return E; }
+    if(u8.length !== E.w * E.h) throw new Error('mask-size');
+    unpack(); gl.bindTexture(gl.TEXTURE_2D, tMask); gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, E.w, E.h, 0, gl.ALPHA, gl.UNSIGNED_BYTE, u8); E.maskOn = true; return E;
+  };
+  const draw = (p, L, flip) => { gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(L.aPos); gl.vertexAttribPointer(L.aPos, 2, gl.FLOAT, false, 0, 0); gl.uniform1f(L.uFlip, flip); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+  const bind = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
+  E.render = function(P, enabled, rad){
+    if(E.lost) throw new Error('context-lost');
+    const U = prepare(P, enabled); gl.viewport(0, 0, E.w, E.h);
+    /* 1패스: 색 → tMid */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.useProgram(p1);
+    /* LUT는 유닛 1에서 올린다(유닛 0의 베이스 바인딩을 덮지 않게 먼저) */
+    bind(1, tLut); if(U.lut){ const px = new Uint8Array(256 * 4); for(let i = 0; i < 256; i++){ const v = Math.round(U.lut[i] * 255); px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v; px[i * 4 + 3] = 255; } unpack(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); } gl.uniform1i(L1.uLut, 1);
+    bind(0, tBase); gl.uniform1i(L1.uBase, 0);
+    gl.uniform1f(L1.uGain, U.gain); gl.uniform1f(L1.uContrast, U.contrast); gl.uniform1f(L1.uShadows, U.shadows); gl.uniform1f(L1.uHighlights, U.highlights); gl.uniform1f(L1.uSat, U.sat); gl.uniform1f(L1.uHueCos, U.hueCos); gl.uniform1f(L1.uHueSin, U.hueSin);
+    gl.uniform3fv(L1.uWb, U.wb); gl.uniform3fv(L1.uBalS, U.bal[0]); gl.uniform3fv(L1.uBalM, U.bal[1]); gl.uniform3fv(L1.uBalH, U.bal[2]);
+    gl.uniform1i(L1.uHueOn, U.hueOn ? 1 : 0); gl.uniform1i(L1.uLutOn, U.lut ? 1 : 0); gl.uniform1i(L1.uBypass, isNeutralColor(U) ? 1 : 0);
+    draw(p1, L1, 0);
+    /* 2패스: 선명도·툰·범위 합성 → 캔버스 */
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(p2);
+    bind(0, tMid); gl.uniform1i(L2.uTex, 0); bind(1, tBase); gl.uniform1i(L2.uBase, 1); bind(2, tMask); gl.uniform1i(L2.uMask, 2);
+    gl.uniform2f(L2.uPx, 1 / E.w, 1 / E.h); gl.uniform1f(L2.uRad, Math.max(1, Math.round(rad || 1))); gl.uniform1f(L2.uSharpen, U.sharpen);
+    gl.uniform1f(L2.uStrength, U.toon ? U.toon.strength : 0); gl.uniform1f(L2.uThreshold, U.toon ? U.toon.threshold : 0);
+    gl.uniform1i(L2.uToonMode, U.toon ? (U.toon.mode === 'sketch' ? 2 : 1) : 0); gl.uniform1i(L2.uWidth, U.toon ? U.toon.width : 1); gl.uniform1i(L2.uMaskOn, E.maskOn ? 1 : 0);
+    draw(p2, L2, 1);
+    return canvas;
+  };
+  E.dispose = function(){ try{ const x = gl.getExtension('WEBGL_lose_context'); if(x) x.loseContext(); }catch(e){} };
+  return E;
+}
+function createCPU(){
+  if(typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  const E = {gl: false, canvas, w: 0, h: 0, lost: false, base: null, mask: null, maxSize: 8192};
+  E.setBase = function(source, w, h){
+    E.w = w; E.h = h; canvas.width = w; canvas.height = h;
+    if(source instanceof Uint8ClampedArray) E.base = source;
+    else if(source instanceof Uint8Array) E.base = new Uint8ClampedArray(source.buffer, source.byteOffset, source.length);
+    else { ctx.drawImage(source, 0, 0, w, h); E.base = ctx.getImageData(0, 0, w, h).data; }
+    E.mask = null; return E;
+  };
+  E.setMask = function(u8){ if(u8 && u8.length !== E.w * E.h) throw new Error('mask-size'); E.mask = u8 || null; return E; };
+  E.render = function(P, enabled, rad){
+    const U = prepare(P, enabled), out = applyCPU(E.base, E.w, E.h, U, rad, E.mask);
+    ctx.putImageData(new ImageData(out, E.w, E.h), 0, 0); return canvas;
+  };
+  E.dispose = function(){};
+  return E;
+}
+/* WebGL 우선, 없으면 2D(JS) — 호출 쪽은 E.gl 로 '느림' 안내를 띄운다 */
+const createEngine = o => (o && o.cpu ? null : createGL()) || createCPU();
+return {ITEMS, GROUPS, ZONES, defaults, allOn, resetGroup, prepare, isNeutral, isNeutralColor, isIdentityCurve, curveLUT, lutAt, s2l, l2s, luma, smoothstep, colorPixel, colorPass, detailPass, applyCPU, featherMask, createEngine, createGL, createCPU, VS, FS_COLOR, FS_DETAIL};
+})();
+if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.adjust = RenderAdjust; }
+/* ───────── Render 무대(#stageStudio: 캡처 원본 · 부위 선택 · 영역 도구 · 브라우저 보정 · 내보내기/불러오기 · 프로젝트 첨부) — KS.studio ─────────
+   개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture.
+   capture = {beauty: dataURL(PNG), id: dataURL(같은 크기, 배경 #000000, 1색 = 1부위), map: {schema:'klant-idmap/1', width, height, background, entries:[{hex, id, kind, name}]},
+              cam: V.cameraSnapshot(), meta: {projectId, projectName, capturedAt(ISO), camera, size:[w,h], sceneHash}}
+   1단계: 유료 AI 호출 없음("AI 수정" 탭은 안내만). 보정은 c_adjust.js(KS.adjust) 엔진이 미리보기(≤1100px)와 Save PNG(원본 크기)를 같은 수식으로 만든다.
+   마스크 2장(보호 = 검정 45% + 흰 1px 테두리, 수정 = --danger 40%)은 이미지 해상도 캔버스. 겹치면 보호 우선. 보호 픽셀은 보정에서도 원본을 유지한다.
+   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 Store.putImage 로 저장하고 S.cur.renders 에 참조를 둔다. 제안서(proposal)에는 넣지 않는다(사장 결정 전).
+   앞부분(순수 로직)은 DOM 없이 node 시험(tests/render-studio.test.js)으로 검증하고, 뒷부분이 화면이다. 전역은 RenderStudio 와 window.KS.studio 만 만든다. */
+const RenderStudio = (() => {
+'use strict';
+const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4;
+const AI_BADGE = 'AI 실사화 · 실제 제품과 다를 수 있음';
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const hexOf = (r, g, b) => '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+/* ── 순수 로직(DOM 없음) ── */
+/* 점-점 다각형 상태기계. pts 는 이미지 픽셀 좌표. 첫 점 클릭·Enter·더블클릭으로 닫기, Esc 취소, Backspace 마지막 점 삭제, 점 끌어 수정 */
+const Poly = {
+  create: () => ({pts: [], closed: false, drag: -1}),
+  hit(p, x, y, tol){ let best = -1, bd = tol * tol; p.pts.forEach((q, i) => { const d = (q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y); if(d <= bd){ bd = d; best = i; } }); return best; },
+  click(p, x, y, tol){
+    if(p.closed) return 'ignored';
+    if(p.pts.length >= 3 && dist(p.pts[0], [x, y]) <= tol){ p.closed = true; return 'closed'; }
+    if(p.pts.length && dist(p.pts[p.pts.length - 1], [x, y]) < 1) return 'ignored';
+    p.pts.push([x, y]); return 'added';
+  },
+  enter(p){ if(p.closed || p.pts.length < 3) return false; p.closed = true; return true; },
+  dblclick(p, x, y, tol){ if(p.closed) return false; if(p.pts.length >= 2 && dist(p.pts[p.pts.length - 1], p.pts[p.pts.length - 2]) <= tol) p.pts.pop(); return Poly.enter(p); },
+  escape(p){ p.pts = []; p.closed = false; p.drag = -1; return p; },
+  backspace(p){ if(p.closed || !p.pts.length) return false; p.pts.pop(); return true; },
+  dragStart(p, x, y, tol){ p.drag = p.closed ? -1 : Poly.hit(p, x, y, tol); return p.drag; },
+  dragMove(p, x, y){ if(p.drag < 0) return false; p.pts[p.drag] = [x, y]; return true; },
+  dragEnd(p){ const was = p.drag >= 0; p.drag = -1; return was; }
+};
+/* 내보내기 마스크(README 규칙): 수정 영역(보호 아님) = 알파 0(투명), 그 밖(보호·비선택) = 255. 16px 정렬은 오른쪽·아래 여백(w%16, h%16)을 보호로 둔다. 덮임 128 이상을 '칠해짐'으로 본다 */
+const alignPad = (w, h) => [w % ALIGN, h % ALIGN];
+function exportMaskAlpha(edit, protect, w, h){
+  const out = new Uint8Array(w * h).fill(255); if(!edit) return out;
+  const pad = alignPad(w, h), xEnd = w - pad[0], yEnd = h - pad[1];
+  for(let y = 0; y < yEnd; y++) for(let x = 0; x < xEnd; x++){ const i = y * w + x; if(edit[i] >= 128 && !(protect && protect[i] >= 128)) out[i] = 0; }
+  return out;
+}
+/* 보정 범위(0~255): 전체 = 보호 밖, 선택 = (부위 ∪ 수정 영역) − 보호. 아무 마스크도 없으면 null(마스크 없음 = 빠른 길) */
+function scopeMaskU8(scope, parts, edit, protect, n){
+  const hasSel = !!(parts || edit);
+  if(scope === 'sel' && !hasSel) scope = 'all';
+  if(scope !== 'sel' && !protect) return null;
+  const out = new Uint8Array(n);
+  for(let i = 0; i < n; i++){
+    let v = scope === 'sel' ? Math.max(parts ? parts[i] : 0, edit ? edit[i] : 0) : 255;
+    if(protect) v = Math.min(v, 255 - protect[i]);
+    out[i] = v;
+  }
+  return out;
+}
+/* ID 맵 픽셀(RGBA 바이트) 가운데 색이 집합에 든 픽셀 → 255 */
+function partMask(data, n, hexes){
+  const out = new Uint8Array(n), ints = new Set(Array.from(hexes || []).map(hx => parseInt(String(hx).slice(1), 16)).filter(v => Number.isFinite(v)));
+  if(!ints.size) return out;
+  for(let i = 0; i < n; i++){ const j = i * 4; if(ints.has((data[j] << 16) | (data[j + 1] << 8) | data[j + 2])) out[i] = 255; }
+  return out;
+}
+/* "같은 종류 모두": 부품은 부품 종류(선반은 재질까지), 그 밖은 kind(바닥·천장·벽…). lookup(id) 은 partById */
+function kindKey(entry, lookup){
+  if(!entry) return '';
+  if(entry.kind === 'part'){
+    const p = typeof lookup === 'function' ? lookup(entry.id) : null;
+    if(p && p.type) return 'part:' + p.type + (p.type === 'shelf' && p.mat ? ':' + p.mat : '');
+    return 'part:' + String(entry.name || '').split(/[\s·\d]/)[0];
+  }
+  return String(entry.kind || entry.id || '');
+}
+const sameKindHexes = (entries, entry, lookup) => { const k = kindKey(entry, lookup); return (entries || []).filter(e => kindKey(e, lookup) === k).map(e => e.hex); };
+/* 범위 칩 글 */
+function scopeLabel(sel, entries, hasRegion){
+  const names = Array.from(sel || []).map(hx => { const e = (entries || []).find(x => x.hex === hx); return e ? e.name : null; }).filter(Boolean);
+  const n = names.length + (hasRegion ? 1 : 0); if(!n) return '전체';
+  if(names.length === 1 && !hasRegion) return '선택 부위(' + names[0] + ')';
+  if(!names.length) return '선택 영역';
+  return '선택 부위(' + n + '곳)';
+}
+/* 완성 이미지 불러오기 검사: 종류·바이트·픽셀 크기(다르면 거절, 자동 확대·축소 없음) */
+function checkImportFile(file){
+  if(!file) return {ok: false, reason: '파일이 없습니다.'};
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type || '')) return {ok: false, reason: 'PNG·JPG·WEBP만 불러올 수 있습니다.'};
+  if(file.size > IMPORT_MAX) return {ok: false, reason: '12MiB 이하 파일만 불러올 수 있습니다.'};
+  return {ok: true};
+}
+function checkImportSize(dims, orig){
+  if(!dims || !orig || !(dims.w > 0 && dims.h > 0)) return {ok: false, reason: '이미지 크기를 읽지 못했습니다.'};
+  if(dims.w !== orig.w || dims.h !== orig.h) return {ok: false, reason: '원본(' + orig.w + '×' + orig.h + ')과 크기가 다릅니다(' + dims.w + '×' + dims.h + '). 같은 픽셀 크기로 저장한 완성 이미지만 받습니다. 자동으로 늘리거나 줄이지 않습니다.'};
+  return {ok: true};
+}
+/* 첨부 축소 계획과 한도 맞추기(a_core fileToDataUrl 과 같은 규칙: 품질 .84→.6, 그 뒤 변 0.8배, 최대 9회) */
+function shrinkPlan(w, h, maxSide){ const k = Math.min(1, maxSide / Math.max(w, h)); return {w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)), k}; }
+function fitUnder(encode, o){
+  let side = o.side, q = o.q == null ? .84 : o.q;
+  for(let i = 0; i < 9; i++){
+    const out = encode(side, q); if(typeof out === 'string' && out.length <= o.maxLen) return {out, side, q, tries: i + 1};
+    if(q > .6) q = Math.round((q - .1) * 100) / 100; else side = Math.round(side * .8);
+  }
+  return null;
+}
+/* 되돌리기 ≤ 6: push(바꾸기 전 상태) → undo() 가 되돌릴 상태를 준다 */
+function createHistory(cap){
+  const st = []; cap = cap || MAX_UNDO;
+  return {push(snap){ st.push(snap); while(st.length > cap) st.shift(); return st.length; }, undo(){ return st.pop() || null; }, clear(){ st.length = 0; }, get size(){ return st.length; }, cap};
+}
+/* 내보내기 파일 이름 줄기: 프로젝트 이름 + 캡처 시각(yymmdd-HHMM) */
+function fileStem(meta, fallback){
+  const base = String((meta && meta.projectName) || fallback || 'klant').replace(/[^0-9A-Za-z가-힣 _-]/g, '').trim() || 'klant';
+  const d = meta && meta.capturedAt ? new Date(meta.capturedAt) : null, two = n => String(n).padStart(2, '0');
+  const stamp = d && !isNaN(d) ? String(d.getFullYear()).slice(2) + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) : '';
+  return base + (stamp ? '-' + stamp : '');
+}
+/* 캡처 정규화: 문자열이면 beauty 만, map 이 없으면 부위 선택 없음 */
+function normalizeCapture(c){
+  if(typeof c === 'string') c = {beauty: c};
+  if(!c || typeof c.beauty !== 'string' || !/^data:image\/png;base64,/.test(c.beauty)) return null;
+  const map = c.map && c.map.schema === 'klant-idmap/1' && Array.isArray(c.map.entries) ? c.map : null;
+  const entries = map ? map.entries.filter(e => e && /^#[0-9a-f]{6}$/i.test(String(e.hex))).map(e => Object.assign({}, e, {hex: String(e.hex).toLowerCase()})) : [];
+  return {beauty: c.beauty, id: typeof c.id === 'string' && map && /^data:image\/png;base64,/.test(c.id) ? c.id : null, map: map ? Object.assign({}, map, {entries}) : null, cam: c.cam || null, meta: Object.assign({}, c.meta || {})};
+}
+const pct = (count, n) => n ? Math.round(count / n * 100) : 0;
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct};
+if(typeof document === 'undefined') return API;
+
+/* ── 화면 ── */
+const CSS = `
+#stageStudio{padding:0;container-type:inline-size;container-name:studio}
+.studio{display:grid;grid-template-columns:280px minmax(0,1fr) 320px;height:100%;min-height:0;background:var(--paper)}
+.st-left,.st-right{min-height:0;overflow:auto;font-size:var(--fs-small)}
+.st-left{border-right:1px solid var(--line);padding:12px 16px 16px;display:grid;gap:10px;align-content:start}
+.st-left h2,.st-right h2{font-size:var(--fs-small);font-weight:800;padding-top:8px}
+.st-right{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);align-content:start}
+.st-center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;min-width:0;background:var(--mist)}
+.st-bar,.st-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 12px;background:var(--paper);font-size:var(--fs-small)}
+.st-bar{border-bottom:1px solid var(--line)} .st-foot{border-top:1px solid var(--line)} .st-foot .note{flex-basis:100%}
+.st-bar .seg button,.st-foot .seg button{height:34px;padding:0 10px;font-size:var(--fs-small);white-space:nowrap}
+.st-bar .range{width:150px;grid-template-columns:auto minmax(0,1fr) 36px} .st-bar .range span{color:var(--mute)}
+.st-stage{position:relative;display:grid;place-items:center;min-height:0;min-width:0;padding:12px;overflow:hidden}
+.st-view{position:relative;outline:0;touch-action:none;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.st-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.st-view .st-ovl{cursor:crosshair} .st-view[data-tool="pick"] .st-ovl{cursor:pointer} .st-view[data-view="before"] .st-ovl{cursor:default}
+.st-badge{position:absolute;left:10px;top:10px;background:var(--paper);border:1px solid var(--ink);border-radius:4px;padding:2px 8px;font-weight:600;font-size:var(--fs-small);pointer-events:none;z-index:2}
+.st-legend{position:absolute;right:10px;top:10px;display:flex;gap:10px;background:rgba(255,255,255,.92);border-radius:4px;padding:2px 8px;font-size:var(--fs-small);pointer-events:none;z-index:2;white-space:nowrap}
+.st-legend i{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);vertical-align:-1px;margin-right:4px} .st-legend i.p{background:rgba(0,0,0,.45)} .st-legend i.e{background:rgba(179,38,30,.4);border-color:var(--danger)}
+.st-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:4px;padding:1px 6px;white-space:nowrap;font-size:var(--fs-small);z-index:3;transform:translate(12px,12px)}
+.st-cmp{display:flex;gap:8px;align-items:center;padding:6px 12px;background:var(--paper);border-top:1px solid var(--line);font-size:var(--fs-small)} .st-cmp input{flex:1;accent-color:#000;min-width:0}
+.st-src{display:flex;gap:10px;align-items:center;min-width:0} .st-src img{width:96px;height:72px;object-fit:cover;border:1px solid var(--line);border-radius:5px;background:var(--mist);flex:none} .st-src b{display:block;font-weight:800} .st-src span{display:block;color:var(--mute);overflow-wrap:anywhere}
+.st-left .btn{justify-self:start;max-width:100%;white-space:normal;text-align:left;height:auto;min-height:40px;padding:6px 14px}
+.st-attach{list-style:none;margin:0;padding:0;display:grid;gap:8px} .st-attach li{display:flex;gap:8px;align-items:center;min-width:0} .st-attach img{width:64px;height:48px;object-fit:cover;border:1px solid var(--line);border-radius:4px;background:var(--mist);flex:none} .st-attach li>div{flex:1;min-width:0} .st-attach b{display:block;font-weight:600}
+.st-right .tabs button{flex:1} .st-pane{min-height:0;overflow:auto;padding-bottom:16px}
+.st-scope{padding:12px 16px 4px;display:grid;gap:6px}
+.st-group{border-top:1px solid var(--line);padding:8px 16px;display:grid;gap:6px} .st-group header{display:flex;align-items:center;gap:8px;min-height:34px} .st-group header .check{margin-right:auto} .st-group header b{font-weight:800}
+.st-group[data-off="true"] .st-row,.st-group[data-off="true"] .st-curve,.st-group[data-off="true"] .seg,.st-group[data-off="true"] .st-zone{opacity:.4}
+.st-row{display:grid;grid-template-columns:64px minmax(0,1fr) 62px;gap:8px;align-items:center;min-height:28px} .st-row input[type=range]{width:100%;accent-color:#000;margin:0} .st-row b{text-align:right;font-weight:600;white-space:nowrap}
+.st-row span{color:var(--soft)} .st-sub{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .st-sub .seg button{height:30px;padding:0 10px;font-size:var(--fs-small)}
+.st-curve{width:100%;max-width:220px;aspect-ratio:1;border:1px solid var(--line);border-radius:6px;background:var(--paper);touch-action:none;display:block;cursor:crosshair}
+.st-ai{padding:12px 16px;display:grid;gap:10px}
+.st-temp-note{position:sticky;top:0;z-index:5;background:var(--mist);border-bottom:1px solid var(--line);padding:6px 12px;font-size:var(--fs-small)}
+/* 마운트 폭이 좁으면(설계 화면 가운데 무대 안에 붙을 때 등) 이미지를 위에, 두 패널을 아래 두 칸으로. 더 좁으면(휴대폰) 한 칸: 이미지 → 보정 → 원본·첨부 */
+@container studio (max-width:1099px){.studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:auto;min-height:100%}.st-center{grid-column:1/-1;order:-1}.st-stage{height:min(46dvh,440px)}.st-left{border-top:1px solid var(--line)}.st-right{border-left:0;border-top:1px solid var(--line);grid-template-rows:auto auto}.st-pane{overflow:visible}}
+@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-right{order:0}.st-left{order:1;border-right:0}.st-stage{height:min(56dvh,420px);padding:8px}}
+@media (pointer:coarse){.st-bar .seg button{min-height:44px}}`;
+const OFFS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+const FONT = '"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif';
+let root = null, ui = null, engine = null, hooked = false, cur = null, raf = 0, drag = null, tmp = null;
+const CAPS = [];
+const cvs = (w, hh) => { const c = document.createElement('canvas'); c.width = w; c.height = hh; return c; };
+const loadImg = url => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('image')); im.src = url; });
+function blobOf(u){ const i = u.indexOf(','), bin = atob(u.slice(i + 1)), a = new Uint8Array(bin.length); for(let k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k); return new Blob([a], {type: u.slice(5, u.indexOf(';'))}); }
+async function download(blob, name){
+  if(typeof Store !== 'undefined' && Store.dl){ try{ await Store.dl.save({filename: name, data: blob}); return true; }catch(e){ if(e && e.code === 'declined') return false; } }
+  const u = URL.createObjectURL(blob), a = h('a', {href: u, download: name}); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); return true;
+}
+const projName = () => (typeof S !== 'undefined' && S.cur && S.cur.name) || '';
+const lookupPart = id => (typeof partById === 'function' ? partById(id) : null);
+const supportsWebp = () => { try{ return cvs(1, 1).toDataURL('image/webp').indexOf('data:image/webp') === 0; }catch(e){ return false; } };
+const say = msg => { if(typeof toast === 'function') toast(msg); };
+/* ── 캡처 상태 ── */
+function newState(cap){
+  return {cap, W: 0, H: 0, img: null, idImg: null, idFull: null, entries: cap.map ? cap.map.entries : [], byHex: new Map(), ai: null,
+    P: RenderAdjust.defaults(), en: RenderAdjust.allOn(), scope: 'all', sel: new Set(), sameKind: false, tool: cap.id ? 'pick' : 'poly', maskType: 'protect', brush: 40, view: 'after', cmp: .5, zone: 'mids',
+    mProtect: null, mEdit: null, pctx: null, ectx: null, pRev: 0, eRev: 0, poly: Poly.create(), hist: createHistory(MAX_UNDO), snapCache: {}, pending: null,
+    prevW: 0, prevH: 0, prevOrig: null, prevBase: null, engineDirty: true, scopeRev: '', hover: null, cursor: null, dispKey: '', dispCache: new Map(), idDispData: null};
+}
+async function prepareState(st){
+  st.img = await loadImg(st.cap.beauty); st.W = st.img.naturalWidth; st.H = st.img.naturalHeight;
+  if(!(st.W > 0 && st.H > 0)) throw new Error('size');
+  if(st.cap.id){
+    try{
+      const im = await loadImg(st.cap.id);
+      if(im.naturalWidth === st.W && im.naturalHeight === st.H){ st.idImg = im; const c = cvs(st.W, st.H), x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); st.idFull = x.getImageData(0, 0, st.W, st.H); st.entries.forEach(e => st.byHex.set(e.hex, e)); }
+    }catch(e){ st.idImg = null; }
+    if(!st.idImg){ st.cap.id = null; st.entries = []; st.tool = 'poly'; }
+  }
+  st.mProtect = cvs(st.W, st.H); st.mEdit = cvs(st.W, st.H); st.pctx = st.mProtect.getContext('2d', {willReadFrequently: true}); st.ectx = st.mEdit.getContext('2d', {willReadFrequently: true});
+  buildPreview(st);
+}
+function buildPreview(st){
+  const k = Math.min(1, PREVIEW_MAX / Math.max(st.W, st.H)); st.prevW = Math.max(1, Math.round(st.W * k)); st.prevH = Math.max(1, Math.round(st.H * k));
+  st.prevOrig = cvs(st.prevW, st.prevH); st.prevOrig.getContext('2d').drawImage(st.img, 0, 0, st.prevW, st.prevH);
+  if(st.ai){ st.prevBase = cvs(st.prevW, st.prevH); st.prevBase.getContext('2d').drawImage(st.ai.img, 0, 0, st.prevW, st.prevH); } else st.prevBase = st.prevOrig;
+  st.engineDirty = true; st.scopeRev = '';
+}
+/* 마스크 읽기(알파 → Uint8), rev 로 캐시 */
+function maskU8(st, type){
+  const key = type === 'protect' ? 'p' : 'e', rev = type === 'protect' ? st.pRev : st.eRev, c = st.snapCache;
+  if(c[key] && c[key].rev === rev) return c[key];
+  let u8 = null, count = 0;
+  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) count++; } if(!count) u8 = null; }
+  return (c[key] = {rev, u8, count});
+}
+function restoreMask(st, type, u8){
+  const x = type === 'protect' ? st.pctx : st.ectx; x.clearRect(0, 0, st.W, st.H);
+  if(u8){ const im = x.createImageData(st.W, st.H), d = im.data; for(let i = 0; i < u8.length; i++){ if(u8[i]){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; } } x.putImageData(im, 0, 0); }
+  if(type === 'protect') st.pRev++; else st.eRev++;
+  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8, count: u8 ? 1 : 0};
+}
+const snapshot = st => { const p = maskU8(st, 'protect'), e = maskU8(st, 'edit'); return {P: clone(st.P), en: Object.assign({}, st.en), scope: st.scope, sel: Array.from(st.sel), sameKind: st.sameKind, protect: p.u8, edit: e.u8, ai: st.ai, view: st.view}; };
+function commit(st, before){ if(before) st.hist.push(before); }
+function undo(st){
+  const s = st.hist.undo(); if(!s) return;
+  st.P = clone(s.P); st.en = Object.assign({}, s.en); st.scope = s.scope; st.sel = new Set(s.sel); st.sameKind = s.sameKind; st.view = s.view;
+  restoreMask(st, 'protect', s.protect); restoreMask(st, 'edit', s.edit);
+  if(s.ai !== st.ai){ st.ai = s.ai; buildPreview(st); }
+  Poly.escape(st.poly); st.pending = null; renderAll(st);
+}
+/* 범위 마스크(원본 해상도, 페더 3px) */
+const scopeKey = st => st.scope + '|' + Array.from(st.sel).sort().join(',') + '|' + st.pRev + '|' + st.eRev;
+function scopeFull(st){
+  const n = st.W * st.H, prot = maskU8(st, 'protect'), edit = maskU8(st, 'edit');
+  const parts = st.scope === 'sel' && st.sel.size && st.idFull ? partMask(st.idFull.data, n, st.sel) : null;
+  const raw = scopeMaskU8(st.scope, parts, edit.u8, prot.u8, n);
+  return raw ? RenderAdjust.featherMask(raw, st.W, st.H, FEATHER) : null;
+}
+function downMask(u8, st){
+  if(st.prevW === st.W && st.prevH === st.H) return u8;
+  const src = cvs(st.W, st.H), sx = src.getContext('2d'), im = sx.createImageData(st.W, st.H), d = im.data;
+  for(let i = 0; i < u8.length; i++){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; }
+  sx.putImageData(im, 0, 0);
+  const dst = cvs(st.prevW, st.prevH), dx = dst.getContext('2d', {willReadFrequently: true}); dx.drawImage(src, 0, 0, st.prevW, st.prevH);
+  const out = dx.getImageData(0, 0, st.prevW, st.prevH).data, m = new Uint8Array(st.prevW * st.prevH); for(let i = 0; i < m.length; i++) m[i] = out[i * 4 + 3]; return m;
+}
+function getEngine(){ if(!engine || engine.lost){ if(engine) engine.dispose(); engine = RenderAdjust.createEngine(); } return engine; }
+function syncEngine(st){
+  let E = getEngine(); if(!E) return null;
+  if(st.engineDirty || E.owner !== st){
+    try{ E.setBase(st.prevBase, st.prevW, st.prevH); }catch(e){ E.dispose(); engine = E = RenderAdjust.createCPU(); E.setBase(st.prevBase, st.prevW, st.prevH); }
+    E.owner = st; st.engineDirty = false; st.scopeRev = '';
+  }
+  const rev = scopeKey(st); if(st.scopeRev !== rev){ const full = scopeFull(st); E.setMask(full ? downMask(full, st) : null); st.scopeRev = rev; }
+  return E;
+}
+/* 원본 크기 결과(보정 + AI 각인 여백) — Save PNG 와 프로젝트 첨부가 같이 쓴다 */
+function renderFull(st){
+  const base = st.ai ? st.ai.img : st.img; let E = RenderAdjust.createEngine(), out = null;
+  try{ try{ E.setBase(base, st.W, st.H); }catch(e){ E.dispose(); E = RenderAdjust.createCPU(); E.setBase(base, st.W, st.H); }
+    E.setMask(scopeFull(st)); out = E.render(st.P, st.en, Math.max(1, Math.round(st.W / st.prevW)));
+    const band = st.ai ? Math.round(st.H * .03) + 8 : 0, c = cvs(st.W, st.H + band), x = c.getContext('2d'); x.drawImage(out, 0, 0);
+    if(band){ x.fillStyle = '#fff'; x.fillRect(0, st.H, st.W, band); x.fillStyle = '#171819'; x.font = '600 ' + Math.max(10, Math.round(band * .5)) + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText(AI_BADGE, Math.round(st.W * .012), st.H + band / 2); }
+    return c;
+  } finally { E.dispose(); }
+}
+/* ── 마운트 ── */
+function ensureMounted(){
+  if(root && root.isConnected) return root;
+  let el = document.getElementById('stageStudio');
+  if(!el){ el = h('section', {id: 'stageStudio', class: 'stage-mount st-temp', 'aria-label': 'Render', style: 'position:fixed;inset:57px 0 0 0;z-index:40;background:#fff;overflow:auto'}); el.append(h('p', {class: 'st-temp-note', text: '임시 마운트: 골격(#stageStudio)이 없어 Render 화면을 body에 띄웠습니다(개발용).'})); document.body.append(el); }
+  mount(el); return root;
+}
+function mount(el){
+  if(!el || (root === el && ui)) return root;
+  if(!document.getElementById('stStyle')) document.head.append(h('style', {id: 'stStyle', text: CSS}));
+  root = el; ui = {};
+  const sel = (label, opts, cur, fn) => h('div', {class: 'seg', role: 'group', 'aria-label': label}, opts.map(([v, t, extra]) => h('button', Object.assign({type: 'button', 'data-v': v, text: t, 'aria-pressed': v === cur ? 'true' : 'false', onclick: () => fn(v)}, extra || {}))));
+  /* 왼쪽: 원본 · 주고받기 · 첨부 */
+  ui.thumb = h('img', {alt: '캡처 원본 미리보기'}); ui.srcName = h('b'); ui.srcInfo = h('span');
+  ui.capList = h('select', {'aria-label': '캡처 목록', onchange: e => { const st = CAPS[Number(e.target.value)]; if(st) setCurrent(st); }});
+  ui.fileIn = h('input', {type: 'file', id: 'stImport', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(cur && f) importFile(cur, f); }});
+  ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
+  ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
+  const left = h('aside', {class: 'st-left', 'aria-label': '원본과 주고받기'},
+    h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
+    h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
+    h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'}),
+    h('h2', {text: 'Render Room과 주고받기'}),
+    h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
+    h('p', {class: 'note', text: '원본·부위 ID·마스크 PNG와 cam.json 4개 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.'}),
+    h('label', {class: 'btn sm', for: 'stImport', text: '완성 이미지 불러오기'}), ui.fileIn,
+    h('p', {class: 'note', text: 'PNG·JPG·WEBP, 12MiB 이하, 원본과 같은 픽셀 크기만 받습니다. 불러온 이미지는 After에 놓이고 AI 배지가 붙습니다.'}),
+    h('h2', {text: '프로젝트 첨부'}), ui.attach,
+    h('p', {class: 'note', text: '긴 변 1600px·0.7MB 이하 축소본만 프로젝트에 저장합니다. 원본 PNG는 Save PNG로 내려받습니다. 제안서에는 넣지 않습니다.'}),
+    ui.attachList);
+  /* 가운데: 보기 전환 · 도구 · 이미지 · 비교 · 아래 줄 */
+  ui.viewSeg = sel('보기', [['before', 'Before'], ['after', 'After'], ['compare', 'Compare']], 'after', v => { if(!cur) return; cur.view = v; renderAll(cur); });
+  ui.toolSeg = sel('도구', [['pick', '부위 선택'], ['poly', '다각형'], ['brush', '브러시'], ['erase', '지우개']], 'pick', v => { if(!cur) return; if(v === 'pick' && !cur.idImg) return; cur.tool = v; Poly.escape(cur.poly); cur.hover = null; renderAll(cur); });
+  ui.maskSeg = sel('그릴 영역 종류', [['protect', '보호'], ['edit', '수정']], 'protect', v => { if(!cur) return; cur.maskType = v; syncPanel(cur); });
+  ui.sameKind = h('input', {type: 'checkbox', onchange: e => { if(cur) cur.sameKind = e.target.checked; }});
+  ui.brush = h('input', {type: 'range', min: 8, max: 200, step: 2, value: 40, 'aria-label': '브러시 크기', oninput: e => { if(cur){ cur.brush = Number(e.target.value); ui.brushVal.textContent = cur.brush; redrawOverlay(cur); } }}); ui.brushVal = h('b', {text: '40'});
+  const bar = h('div', {class: 'st-bar'}, ui.viewSeg, ui.toolSeg, ui.maskSeg,
+    h('button', {type: 'button', class: 'btn sm quiet', text: '선택 해제', onclick: () => cur && clearSelection(cur)}),
+    h('label', {class: 'check'}, ui.sameKind, '같은 종류 모두'),
+    h('label', {class: 'range'}, h('span', {text: '브러시'}), ui.brush, ui.brushVal));
+  ui.img = h('canvas', {class: 'st-img', 'aria-label': 'Render 결과'}); ui.ictx = ui.img.getContext('2d');
+  ui.ovl = h('canvas', {class: 'st-ovl', tabindex: '0', 'aria-label': '선택과 영역. 부위 선택: 누르면 선택, Shift+누르기 추가. 다각형: 누르면 점 추가, 첫 점·Enter·두 번 누르기로 닫기, Esc 취소, Backspace 마지막 점 삭제'}); ui.octx = ui.ovl.getContext('2d');
+  ui.badge = h('div', {class: 'st-badge', text: AI_BADGE, hidden: true});
+  ui.tip = h('div', {class: 'st-tip', hidden: true});
+  ui.view = h('div', {class: 'st-view', 'data-tool': 'pick'}, ui.img, ui.ovl, ui.badge, h('div', {class: 'st-legend'}, h('span', null, h('i', {class: 'p'}), '검정=보호(원본 유지)'), h('span', null, h('i', {class: 'e'}), '빨강=수정')), ui.tip);
+  ui.stage = h('div', {class: 'st-stage'}, ui.view);
+  ui.cmp = h('input', {type: 'range', min: 0, max: 1000, value: 500, 'aria-label': '원본과 결과 비교 위치', oninput: e => { if(cur){ cur.cmp = Number(e.target.value) / 1000; scheduleRender(cur); redrawOverlay(cur); } }});
+  ui.cmpRow = h('div', {class: 'st-cmp', hidden: true}, h('span', {text: '원본'}), ui.cmp, h('span', {text: '결과'}));
+  ui.undo = h('button', {type: 'button', class: 'btn sm quiet', text: '되돌리기 0/' + MAX_UNDO, onclick: () => cur && undo(cur)});
+  ui.save = h('button', {type: 'button', class: 'btn sm primary', text: 'Save PNG', onclick: () => cur && savePng(cur)});
+  ui.foot = h('div', {class: 'st-foot'}, ui.undo, ui.save, h('button', {type: 'button', class: 'btn sm quiet', text: 'Video로 보내기', disabled: true, title: '준비 중'}), ui.footNote = h('span', {class: 'note'}));
+  const center = h('div', {class: 'st-center'}, bar, ui.stage, ui.cmpRow, ui.foot);
+  /* 오른쪽: 보정 · AI 수정 */
+  ui.tabAdj = h('button', {type: 'button', 'aria-pressed': 'true', text: '보정', onclick: () => showTab('adjust')});
+  ui.tabAi = h('button', {type: 'button', 'aria-pressed': 'false', text: 'AI 수정', onclick: () => showTab('ai')});
+  ui.adjust = h('div', {class: 'st-pane'}); ui.aiStat = h('p', {class: 'note'});
+  ui.ai = h('div', {class: 'st-pane st-ai', hidden: true}, h('p', null, h('b', {text: 'AI 수정은 2단계에서 준비 중입니다.'})), h('p', {class: 'note', text: '유료 AI 호출(실사화·부분 수정)은 중계 서버 방식이 정해진 뒤 붙습니다. 지금은 이미지 위에서 보호(검정)·수정(빨강) 영역을 그려 "내보내기"로 Render Room에 전달하고, 완성 이미지를 "완성 이미지 불러오기"로 받아 프로젝트에 첨부할 수 있습니다.'}), ui.aiStat);
+  const right = h('aside', {class: 'st-right', 'aria-label': '보정과 AI 수정'}, h('div', {class: 'tabs', role: 'tablist'}, ui.tabAdj, ui.tabAi), ui.adjust, ui.ai);
+  buildAdjustPanel();
+  root.textContent = ''; root.append(h('div', {class: 'studio'}, left, center, right));
+  bindPointer();
+  if(typeof ResizeObserver === 'function'){ const ro = new ResizeObserver(() => fit()); ro.observe(ui.stage); } else window.addEventListener('resize', fit);
+  renderCapList(); renderAttachList(); return root;
+}
+function showTab(t){ const a = t === 'adjust'; ui.adjust.hidden = !a; ui.ai.hidden = a; ui.tabAdj.setAttribute('aria-pressed', a ? 'true' : 'false'); ui.tabAi.setAttribute('aria-pressed', a ? 'false' : 'true'); }
+const fmtVal = (spec, v) => spec.text ? spec.text(v) : ((v > 0 ? '+' : '') + v);
+function sliderRow(spec, get, set){
+  const val = h('b');
+  const inp = h('input', {type: 'range', min: spec.min, max: spec.max, step: spec.step, value: 0, 'aria-label': spec.name,
+    oninput: e => { const st = cur; if(!st) return; if(!st.pending) st.pending = snapshot(st); set(st, Number(e.target.value)); val.textContent = fmtVal(spec, Number(e.target.value)); scheduleRender(st); },
+    onchange: () => { const st = cur; if(!st) return; if(st.pending){ commit(st, st.pending); st.pending = null; } syncPanel(st); }});
+  const row = h('div', {class: 'st-row'}, h('span', {text: spec.name, title: spec.low ? spec.low + ' ← → ' + spec.high : null}), inp, val);
+  row._sync = st => { const v = get(st); inp.value = v; val.textContent = fmtVal(spec, v); }; return row;
+}
+function buildAdjustPanel(){
+  const box = ui.adjust; box.textContent = ''; ui.rows = [];
+  ui.scope = h('select', {'aria-label': '보정 범위', onchange: e => { const st = cur; if(!st) return; const before = snapshot(st); st.scope = e.target.value; commit(st, before); renderAll(st); }}, h('option', {value: 'all', text: '전체'}), h('option', {value: 'sel', text: '선택 부위'}));
+  box.append(h('div', {class: 'st-scope'}, h('label', {class: 'fld'}, h('span', {text: '범위'}), h('span', {class: 'inp'}, ui.scope)), h('p', {class: 'note', text: '부위를 누르거나 수정 영역을 그리면 그 안에만 보정합니다(경계 3px 페더). 보호(검정) 영역은 언제나 원본을 유지합니다. 움직이는 즉시 반영됩니다.'})));
+  RenderAdjust.GROUPS.forEach(g => box.append(buildGroup(g)));
+  ui.glNote = h('p', {class: 'note'});
+  box.append(h('div', {class: 'st-group'}, h('button', {type: 'button', class: 'btn sm', text: '모두 초기화', onclick: () => { const st = cur; if(!st) return; const before = snapshot(st); st.P = RenderAdjust.defaults(); st.en = RenderAdjust.allOn(); commit(st, before); renderAll(st); }}), ui.glNote));
+}
+function buildGroup(g){
+  const sec = h('section', {class: 'st-group', 'data-g': g.k});
+  const onBox = h('input', {type: 'checkbox', checked: true, 'aria-label': g.name + ' 켜기', onchange: e => { const st = cur; if(!st) return; const before = snapshot(st); if(g.k === 'toon') st.P.toon.on = e.target.checked; else st.en[g.k] = e.target.checked; commit(st, before); renderAll(st); }});
+  sec.append(h('header', null, h('label', {class: 'check'}, onBox, h('b', {text: g.name})), h('button', {type: 'button', class: 'btn sm quiet', text: '초기화', onclick: () => { const st = cur; if(!st) return; const before = snapshot(st); RenderAdjust.resetGroup(st.P, g.k); if(g.k !== 'toon') st.en[g.k] = true; commit(st, before); renderAll(st); }})));
+  ui.rows.push({_sync: st => { const on = g.k === 'toon' ? !!st.P.toon.on : st.en[g.k] !== false; onBox.checked = on; sec.dataset.off = on ? 'false' : 'true'; }});
+  const add = r => { sec.append(r); ui.rows.push(r); };
+  g.items.forEach(k => add(sliderRow(RenderAdjust.ITEMS[k], st => st.P[k], (st, v) => { st.P[k] = v; })));
+  if(g.k === 'balance'){
+    const zoneSeg = h('div', {class: 'seg st-zone', role: 'group', 'aria-label': '밝기 범위'}, RenderAdjust.ZONES.map(([z, name]) => h('button', {type: 'button', 'data-v': z, text: name, 'aria-pressed': z === 'mids' ? 'true' : 'false', onclick: () => { if(!cur) return; cur.zone = z; syncPanel(cur); }})));
+    sec.append(h('div', {class: 'st-sub'}, zoneSeg)); ui.rows.push({_sync: st => Array.from(zoneSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.zone ? 'true' : 'false'))});
+    [['빨강', 0], ['초록', 1], ['파랑', 2]].forEach(([name, i]) => add(sliderRow({name, min: -100, max: 100, step: 1}, st => st.P.balance[st.zone][i], (st, v) => { st.P.balance[st.zone][i] = v; })));
+  }
+  if(g.k === 'curve'){ const c = curveEditor(); sec.append(c); ui.rows.push(c); sec.append(h('p', {class: 'note', text: '누르면 점 추가, 끌어 이동, 밖으로 끌어내면 삭제.'})); }
+  if(g.k === 'toon'){
+    const modeSeg = h('div', {class: 'seg', role: 'group', 'aria-label': '툰 방식'}, [['overlay', '오버레이'], ['sketch', '스케치']].map(([v, t]) => h('button', {type: 'button', 'data-v': v, text: t, 'aria-pressed': v === 'overlay' ? 'true' : 'false', onclick: () => { const st = cur; if(!st) return; const before = snapshot(st); st.P.toon.mode = v; commit(st, before); renderAll(st); }})));
+    sec.append(h('div', {class: 'st-sub'}, modeSeg)); ui.rows.push({_sync: st => Array.from(modeSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.P.toon.mode ? 'true' : 'false'))});
+    add(sliderRow({name: '선 강도', min: 0, max: 100, step: 1}, st => st.P.toon.strength, (st, v) => { st.P.toon.strength = v; }));
+    add(sliderRow({name: '임계', min: 0, max: 100, step: 1}, st => st.P.toon.threshold, (st, v) => { st.P.toon.threshold = v; }));
+    add(sliderRow({name: '두께', min: 1, max: 3, step: 1, text: v => v + 'px'}, st => st.P.toon.width, (st, v) => { st.P.toon.width = v; }));
+    sec.append(h('p', {class: 'note', text: '2D 윤곽 검출입니다. 3D 툰 셰이더와 다를 수 있습니다.'}));
+  }
+  return sec;
+}
+function curveEditor(){
+  const c = h('canvas', {class: 'st-curve', width: 220, height: 220, 'aria-label': '커브'}), x = c.getContext('2d'); let di = -1;
+  const pos = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height]; };
+  const clip = v => Math.min(1, Math.max(0, v));
+  c.addEventListener('pointerdown', ev => {
+    const st = cur; if(!st || ev.button !== 0) return; c.setPointerCapture(ev.pointerId); st.pending = snapshot(st);
+    const [px, py] = pos(ev).map(clip), pts = st.P.curve; let best = -1, bd = .07 * .07;
+    pts.forEach((p, i) => { const d = (p[0] - px) * (p[0] - px) + (p[1] - py) * (p[1] - py); if(d < bd){ bd = d; best = i; } });
+    if(best < 0){ const np = [px, py]; pts.push(np); pts.sort((a, b) => a[0] - b[0]); best = pts.indexOf(np); }
+    di = best; draw(); scheduleRender(st);
+  });
+  c.addEventListener('pointermove', ev => {
+    const st = cur; if(!st || di < 0) return; const pts = st.P.curve, end = di === 0 || di === pts.length - 1, [px, py] = pos(ev).map(clip);
+    const lo = di > 0 ? pts[di - 1][0] + .01 : 0, hi = di < pts.length - 1 ? pts[di + 1][0] - .01 : 1;
+    pts[di] = [end ? pts[di][0] : Math.min(hi, Math.max(lo, px)), py]; draw(); scheduleRender(st);
+  });
+  const up = ev => {
+    const st = cur; if(!st || di < 0) return; const [rx, ry] = pos(ev), pts = st.P.curve;
+    if(di > 0 && di < pts.length - 1 && (rx < -.15 || rx > 1.15 || ry < -.15 || ry > 1.15)) pts.splice(di, 1);
+    di = -1; commit(st, st.pending); st.pending = null; draw(); scheduleRender(st); syncPanel(st);
+  };
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  function draw(){
+    const st = cur, w = c.width, pts = st ? st.P.curve : [[0, 0], [1, 1]]; x.clearRect(0, 0, w, w);
+    x.strokeStyle = '#dedfdd'; x.lineWidth = 1; x.beginPath(); for(let i = 1; i < 4; i++){ x.moveTo(i * w / 4, 0); x.lineTo(i * w / 4, w); x.moveTo(0, i * w / 4); x.lineTo(w, i * w / 4); } x.stroke();
+    const lut = RenderAdjust.curveLUT(pts); x.strokeStyle = '#171819'; x.lineWidth = 2; x.beginPath(); for(let i = 0; i < 256; i++){ const px = i / 255 * w, py = (1 - lut[i]) * w; if(i) x.lineTo(px, py); else x.moveTo(px, py); } x.stroke();
+    pts.forEach(p => { x.beginPath(); x.arc(p[0] * w, (1 - p[1]) * w, 5, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.stroke(); });
+  }
+  c._sync = () => draw(); return c;
+}
+/* ── 현재 캡처 · 패널 동기화 ── */
+function setCurrent(st){
+  cur = st; st.engineDirty = true; st.dispKey = ''; st.hover = null; drag = null;
+  ui.thumb.src = st.cap.beauty; const m = st.cap.meta, when = m.capturedAt ? new Date(m.capturedAt) : null;
+  ui.srcName.textContent = '3D 캡처' + (when && !isNaN(when) ? ' ' + when.toLocaleString('ko-KR', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}) : '');
+  ui.srcInfo.textContent = st.W + '×' + st.H + ' px' + (m.projectName ? ' · ' + m.projectName : '') + (st.idImg ? ' · 부위 ' + st.entries.length + '개' : ' · 부위 ID 맵 없음(부위 선택 불가)');
+  renderCapList(); renderAll(st); requestAnimationFrame(fit);
+}
+function renderCapList(){ if(!ui) return; ui.capList.textContent = ''; CAPS.forEach((st, i) => ui.capList.append(h('option', {value: String(i), text: '캡처 ' + (i + 1) + ' · ' + st.W + '×' + st.H + (st.cap.meta.capturedAt ? ' · ' + String(st.cap.meta.capturedAt).replace('T', ' ').slice(5, 16) : ''), selected: st === cur}))); if(!CAPS.length) ui.capList.append(h('option', {value: '', text: '3D에서 캡처하면 열립니다'})); }
+function syncPanel(st){
+  if(!ui || !st) return;
+  Array.from(ui.viewSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.view ? 'true' : 'false'));
+  Array.from(ui.toolSeg.children).forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === st.tool ? 'true' : 'false'); if(b.dataset.v === 'pick'){ b.disabled = !st.idImg; b.title = st.idImg ? '' : '부위 ID 맵이 없는 캡처입니다'; } });
+  Array.from(ui.maskSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.maskType ? 'true' : 'false'));
+  ui.sameKind.checked = st.sameKind; ui.brush.value = st.brush; ui.brushVal.textContent = st.brush;
+  ui.view.dataset.tool = st.tool; ui.view.dataset.view = st.view; ui.cmpRow.hidden = st.view !== 'compare'; ui.cmp.value = Math.round(st.cmp * 1000);
+  ui.badge.hidden = !st.ai; ui.undo.textContent = '되돌리기 ' + st.hist.size + '/' + MAX_UNDO; ui.undo.disabled = !st.hist.size;
+  ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + AI_BADGE + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
+  const hasRegion = maskU8(st, 'edit').count > 0, lab = scopeLabel(st.sel, st.entries, hasRegion), canSel = lab !== '전체';
+  ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
+  ui.rows.forEach(r => r._sync && r._sync(st));
+  const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.';
+  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(maskU8(st, 'edit').count, n) + '% (내보내기 마스크 기준)';
+}
+function renderAll(st){ if(!ui || st !== cur) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
+function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur) renderImage(st); }); }
+function renderImage(st){
+  const cv = ui.img, x = ui.ictx; if(cv.width !== st.prevW || cv.height !== st.prevH){ cv.width = st.prevW; cv.height = st.prevH; }
+  if(st.view === 'before'){ x.drawImage(st.prevOrig, 0, 0); return; }
+  let out = null;
+  try{ const E = syncEngine(st); out = E && E.render(st.P, st.en, 1); }catch(e){ engine = null; try{ const E = syncEngine(st); out = E && E.render(st.P, st.en, 1); }catch(e2){ out = null; } }
+  x.drawImage(out || st.prevBase, 0, 0);
+  if(st.view === 'compare'){ const cx = Math.round(st.cmp * st.prevW); x.save(); x.beginPath(); x.rect(0, 0, cx, st.prevH); x.clip(); x.drawImage(st.prevOrig, 0, 0); x.restore(); }
+  if(ui.glNote && engine) syncGlNote();
+}
+function syncGlNote(){ const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.'; }
+function fit(){
+  const st = cur; if(!st || !ui || !root.isConnected) return; const bw = ui.stage.clientWidth - 24, bh = ui.stage.clientHeight - 24; if(bw <= 0 || bh <= 0) return;
+  const k = Math.min(bw / st.W, bh / st.H), cw = Math.max(1, Math.floor(st.W * k)), ch = Math.max(1, Math.floor(st.H * k));
+  ui.view.style.width = cw + 'px'; ui.view.style.height = ch + 'px';
+  const dpr = Math.min(2, window.devicePixelRatio || 1), ow = Math.round(cw * dpr), oh = Math.round(ch * dpr);
+  if(ui.ovl.width !== ow || ui.ovl.height !== oh){ ui.ovl.width = ow; ui.ovl.height = oh; }
+  redrawOverlay(st);
+}
+/* ── 겹침 그림: 마스크 색칠·테두리, 부위 윤곽, 다각형, 브러시 원, 비교 선 ── */
+function idDisp(st){
+  const o = ui.ovl, key = o.width + 'x' + o.height;
+  if(st.dispKey !== key){ st.dispKey = key; st.dispCache = new Map(); const c = cvs(o.width, o.height), x = c.getContext('2d', {willReadFrequently: true}); x.imageSmoothingEnabled = false; x.drawImage(st.idImg, 0, 0, o.width, o.height); st.idDispData = x.getImageData(0, 0, o.width, o.height); }
+  return st.idDispData;
+}
+function partDisp(st, hex){
+  if(!st.idImg) return null; const d = idDisp(st); if(st.dispCache.has(hex)) return st.dispCache.get(hex);
+  const n = d.width * d.height, m = partMask(d.data, n, [hex]), im = new ImageData(d.width, d.height); let any = false;
+  for(let i = 0; i < n; i++) if(m[i]){ any = true; const j = i * 4; im.data[j] = im.data[j + 1] = im.data[j + 2] = 255; im.data[j + 3] = 255; }
+  const c = any ? cvs(d.width, d.height) : null; if(c) c.getContext('2d').putImageData(im, 0, 0); st.dispCache.set(hex, c); return c;
+}
+function redrawOverlay(st){
+  if(!ui) return; const o = ui.ovl, x = ui.octx, w = o.width, hh = o.height; x.clearRect(0, 0, w, hh); if(!st || !w || !hh) return;
+  if(!tmp || tmp.width !== w || tmp.height !== hh) tmp = cvs(w, hh); const t = tmp.getContext('2d'), dpr = w / Math.max(1, o.clientWidth || w);
+  const paint = (mask, color) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
+  const ring = (mask, color, px) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); OFFS.forEach(([dx, dy]) => t.drawImage(mask, dx * px, dy * px, w, hh)); t.globalCompositeOperation = 'destination-out'; t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
+  const pOn = maskU8(st, 'protect').count > 0, eOn = maskU8(st, 'edit').count > 0;
+  if(eOn) paint(st.mEdit, 'rgba(179,38,30,.4)');
+  if(pOn){ x.globalCompositeOperation = 'destination-out'; x.drawImage(st.mProtect, 0, 0, w, hh); x.globalCompositeOperation = 'source-over'; paint(st.mProtect, 'rgba(0,0,0,.45)'); }   /* 겹치면 보호 우선 */
+  if(eOn) ring(st.mEdit, '#b3261e', dpr);
+  if(pOn) ring(st.mProtect, '#ffffff', dpr);
+  st.sel.forEach(hx => { const m = partDisp(st, hx); if(m) ring(m, '#171819', 2 * dpr); });
+  if(st.hover && !st.sel.has(st.hover.hex)){ const m = partDisp(st, st.hover.hex); if(m) ring(m, '#171819', dpr); }
+  const sx = w / st.W, sy = hh / st.H, P = st.poly;
+  if(P.pts.length){
+    x.lineWidth = 1.5 * dpr; x.strokeStyle = '#171819'; x.setLineDash([6 * dpr, 4 * dpr]); x.beginPath(); P.pts.forEach((p, i) => i ? x.lineTo(p[0] * sx, p[1] * sy) : x.moveTo(p[0] * sx, p[1] * sy)); if(st.cursor && st.tool === 'poly') x.lineTo(st.cursor[0] * sx, st.cursor[1] * sy); x.stroke(); x.setLineDash([]);
+    P.pts.forEach((p, i) => { x.beginPath(); x.arc(p[0] * sx, p[1] * sy, (i ? 6 : 8) * dpr, 0, Math.PI * 2); x.fillStyle = i ? '#fff' : '#171819'; x.fill(); x.lineWidth = 1.5 * dpr; x.strokeStyle = i ? '#171819' : '#fff'; x.stroke(); });
+  }
+  if((st.tool === 'brush' || st.tool === 'erase') && st.cursor){ x.beginPath(); x.arc(st.cursor[0] * sx, st.cursor[1] * sy, st.brush / 2 * sx, 0, Math.PI * 2); x.lineWidth = dpr; x.strokeStyle = st.tool === 'erase' ? '#b3261e' : '#171819'; x.stroke(); }
+  if(st.view === 'compare'){ const cx = st.cmp * w; x.fillStyle = '#fff'; x.fillRect(cx - 1.5 * dpr, 0, 3 * dpr, hh); x.fillStyle = '#171819'; x.fillRect(cx - .5 * dpr, 0, dpr, hh); }
+}
+/* ── 포인터·키 ── */
+const imgXY = (st, ev) => { const r = ui.ovl.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * st.W, (ev.clientY - r.top) / r.height * st.H]; };
+const tolOf = (st, ev) => { const r = ui.ovl.getBoundingClientRect(); return (ev.pointerType === 'touch' ? 22 : 8) * st.W / Math.max(1, r.width); };   /* 터치 손잡이 44px */
+function entryAt(st, x, y){ if(!st.idFull) return null; const px = Math.min(st.W - 1, Math.max(0, Math.round(x))), py = Math.min(st.H - 1, Math.max(0, Math.round(y))), j = (py * st.W + px) * 4, d = st.idFull.data; return st.byHex.get(hexOf(d[j], d[j + 1], d[j + 2])) || null; }
+function maskCtx(st, type){ return type === 'protect' ? st.pctx : st.ectx; }
+function dot(st, type, erase, p, size){ const x = maskCtx(st, type); x.save(); x.globalCompositeOperation = erase ? 'destination-out' : 'source-over'; x.fillStyle = '#fff'; x.beginPath(); x.arc(p[0], p[1], size / 2, 0, Math.PI * 2); x.fill(); x.restore(); }
+function strokeTo(st, type, erase, a, b, size){ const x = maskCtx(st, type); x.save(); x.globalCompositeOperation = erase ? 'destination-out' : 'source-over'; x.strokeStyle = '#fff'; x.lineWidth = size; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.restore(); }
+function bump(st, type){ if(type === 'protect') st.pRev++; else st.eRev++; }
+function fillPoly(st, type, pts){ const x = maskCtx(st, type); x.save(); x.globalCompositeOperation = 'source-over'; x.fillStyle = '#fff'; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill(); x.restore(); bump(st, type); }
+function applyPoly(st){ const before = snapshot(st); fillPoly(st, st.maskType, st.poly.pts); Poly.escape(st.poly); if(st.maskType === 'edit') st.scope = 'sel'; commit(st, before); renderAll(st); }
+function pickAt(st, x, y, shift){
+  const e = entryAt(st, x, y), before = snapshot(st);
+  if(!e){ if(!shift && st.sel.size){ st.sel.clear(); commit(st, before); renderAll(st); } return; }
+  const hexes = st.sameKind ? sameKindHexes(st.entries, e, lookupPart) : [e.hex];
+  if(shift){ const all = hexes.every(hx => st.sel.has(hx)); hexes.forEach(hx => all ? st.sel.delete(hx) : st.sel.add(hx)); } else st.sel = new Set(hexes);
+  if(st.sel.size) st.scope = 'sel'; commit(st, before); renderAll(st);
+}
+function clearSelection(st){ const before = snapshot(st); st.sel.clear(); Poly.escape(st.poly); if(st.pRev){ st.pctx.clearRect(0, 0, st.W, st.H); bump(st, 'protect'); } if(st.eRev){ st.ectx.clearRect(0, 0, st.W, st.H); bump(st, 'edit'); } st.scope = 'all'; commit(st, before); renderAll(st); }
+function bindPointer(){
+  const o = ui.ovl;
+  o.addEventListener('pointerdown', ev => {
+    const st = cur; if(!st || ev.button !== 0 || st.view === 'before') return; try{ o.focus({preventScroll: true}); }catch(e){} const p = imgXY(st, ev); try{ o.setPointerCapture(ev.pointerId); }catch(e){}
+    if(st.tool === 'poly') drag = {kind: 'poly', i: Poly.dragStart(st.poly, p[0], p[1], tolOf(st, ev)), moved: false, start: p};
+    else if(st.tool === 'brush' || st.tool === 'erase'){ drag = {kind: 'brush', before: snapshot(st), last: p}; dot(st, st.maskType, st.tool === 'erase', p, st.brush); bump(st, st.maskType); redrawOverlay(st); }
+    else if(st.tool === 'pick') drag = {kind: 'pick', start: p, moved: false, shift: ev.shiftKey};
+    ev.preventDefault();
+  });
+  o.addEventListener('pointermove', ev => {
+    const st = cur; if(!st) return; const p = imgXY(st, ev); st.cursor = p;
+    if(drag){
+      if(drag.kind === 'poly' && drag.i >= 0){ if(drag.moved || dist(drag.start, p) > tolOf(st, ev) / 2){ drag.moved = true; Poly.dragMove(st.poly, p[0], p[1]); } }
+      else if(drag.kind === 'brush'){ strokeTo(st, st.maskType, st.tool === 'erase', drag.last, p, st.brush); drag.last = p; bump(st, st.maskType); }
+      else if(dist(drag.start, p) > tolOf(st, ev)) drag.moved = true;
+      redrawOverlay(st); return;
+    }
+    if(st.tool === 'pick' && st.idFull){
+      const e = entryAt(st, p[0], p[1]); if(e !== st.hover){ st.hover = e; redrawOverlay(st); }
+      ui.tip.hidden = !e; if(e){ const r = ui.view.getBoundingClientRect(); ui.tip.textContent = e.name || e.id; ui.tip.style.left = (ev.clientX - r.left) + 'px'; ui.tip.style.top = (ev.clientY - r.top) + 'px'; }
+    } else if(st.tool === 'brush' || st.tool === 'erase' || (st.tool === 'poly' && st.poly.pts.length)) redrawOverlay(st);
+  });
+  const up = ev => {
+    const st = cur; if(!st || !drag) return; const d = drag; drag = null; const p = imgXY(st, ev);
+    if(d.kind === 'poly'){
+      if(d.i >= 0){ Poly.dragEnd(st.poly); /* 점 위에서 움직이지 않고 뗀 것은 클릭: 첫 점이면 닫는다 */ if(!d.moved && d.i === 0 && ev.type === 'pointerup' && Poly.click(st.poly, p[0], p[1], tolOf(st, ev)) === 'closed'){ applyPoly(st); return; } redrawOverlay(st); }
+      else if(ev.type === 'pointerup'){ const r = Poly.click(st.poly, p[0], p[1], tolOf(st, ev)); if(r === 'closed') applyPoly(st); else redrawOverlay(st); }
+    } else if(d.kind === 'brush'){ st.snapCache = {}; const before = d.before; if(st.maskType === 'edit' && !(st.tool === 'erase')) st.scope = 'sel'; commit(st, before); renderAll(st); }
+    else if(d.kind === 'pick' && !d.moved && ev.type === 'pointerup') pickAt(st, p[0], p[1], d.shift);
+  };
+  o.addEventListener('pointerup', up); o.addEventListener('pointercancel', up);
+  o.addEventListener('pointerleave', () => { const st = cur; if(!st) return; st.cursor = null; if(st.hover){ st.hover = null; } ui.tip.hidden = true; redrawOverlay(st); });
+  o.addEventListener('dblclick', ev => { const st = cur; if(!st || st.tool !== 'poly') return; const p = imgXY(st, ev); if(Poly.dblclick(st.poly, p[0], p[1], tolOf(st, ev))) applyPoly(st); ev.preventDefault(); });
+  o.addEventListener('keydown', ev => {
+    const st = cur; if(!st) return;
+    if(ev.key === 'Enter' && st.tool === 'poly'){ if(Poly.enter(st.poly)) applyPoly(st); ev.preventDefault(); }
+    else if(ev.key === 'Escape'){ Poly.escape(st.poly); st.hover = null; ui.tip.hidden = true; redrawOverlay(st); ev.preventDefault(); }
+    else if((ev.key === 'Backspace' || ev.key === 'Delete') && st.tool === 'poly'){ Poly.backspace(st.poly); redrawOverlay(st); ev.preventDefault(); }
+  });
+}
+/* ── Save PNG · 내보내기 · 불러오기 · 첨부 ── */
+async function savePng(st){
+  ui.save.disabled = true; if(engine && !engine.gl) say('WebGL이 없어 원본 크기 계산이 느립니다. 잠시 기다려 주세요.');
+  try{
+    await new Promise(r => setTimeout(r, 30));
+    const c = renderFull(st), blob = await new Promise(r => c.toBlob(r, 'image/png')); if(!blob) throw new Error('blob');
+    if(await download(blob, fileStem(st.cap.meta, projName()) + '-render.png')) say('PNG를 내려받았습니다(원본 크기 ' + st.W + '×' + st.H + ', 프로젝트에는 저장하지 않음).');
+  }catch(e){ say('PNG를 만들지 못했습니다.'); } finally { ui.save.disabled = false; }
+}
+async function exportAll(st){
+  try{
+    const stem = fileStem(st.cap.meta, projName()), prot = maskU8(st, 'protect'), edit = maskU8(st, 'edit'), alpha = exportMaskAlpha(edit.u8, prot.u8, st.W, st.H);
+    const mc = cvs(st.W, st.H), mx = mc.getContext('2d'), im = mx.createImageData(st.W, st.H); let editPx = 0; for(let i = 0; i < alpha.length; i++){ im.data[i * 4 + 3] = alpha[i]; if(!alpha[i]) editPx++; } mx.putImageData(im, 0, 0);
+    const maskBlob = await new Promise(r => mc.toBlob(r, 'image/png'));
+    const cam = {schema: 'klant-render-cam/1', name: stem, size: [st.W, st.H], cam: st.cap.cam, meta: st.cap.meta, idmap: st.cap.map, mask: {editPixels: editPx, protectPixels: prot.count, align16Pad: alignPad(st.W, st.H), rule: '알파 0 = 수정 영역(보호 제외), 255 = 보호·비선택·16px 정렬 여백(오른쪽·아래)'}, selectedParts: Array.from(st.sel), exportedAt: new Date().toISOString()};
+    const files = [[blobOf(st.cap.beauty), stem + '-beauty.png'], st.cap.id ? [blobOf(st.cap.id), stem + '-id.png'] : null, [maskBlob, stem + '-mask.png'], [new Blob([JSON.stringify(cam, null, 1)], {type: 'application/json'}), stem + '-cam.json']].filter(Boolean);
+    let n = 0; for(const [b, name] of files){ if(!(await download(b, name))) break; n++; }
+    say(n + '개 파일을 내려받았습니다' + (editPx ? '' : ' (수정 영역이 없어 마스크는 전부 불투명)') + '.');
+  }catch(e){ say('내보내기에 실패했습니다.'); }
+}
+async function importFile(st, file){
+  const chk = checkImportFile(file); if(!chk.ok){ say(chk.reason); return; }
+  let img = null; const url = URL.createObjectURL(file); try{ img = await loadImg(url); }catch(e){ img = null; } finally { URL.revokeObjectURL(url); }
+  if(!img){ say('이미지를 읽지 못했습니다.'); return; }
+  const sz = checkImportSize({w: img.naturalWidth, h: img.naturalHeight}, {w: st.W, h: st.H}); if(!sz.ok){ say(sz.reason); return; }
+  const before = snapshot(st); st.ai = {img, name: file.name, size: file.size, at: Date.now()}; buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
+  say('완성 이미지를 After로 불러왔습니다. 원본과 대조해 가구 형상이 유지됐는지 확인하세요.');
+}
+async function attach(st){
+  if(typeof S === 'undefined' || !S.cur){ say('열린 프로젝트가 없습니다.'); return; }
+  ui.attach.disabled = true;
+  try{
+    await new Promise(r => setTimeout(r, 30));
+    const full = renderFull(st), webp = supportsWebp(), type = webp ? 'image/webp' : 'image/jpeg';
+    const enc = (side, q) => { const p = shrinkPlan(full.width, full.height, side), c = cvs(p.w, p.h), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, p.w, p.h); x.drawImage(full, 0, 0, p.w, p.h); return c.toDataURL(type, q); };
+    const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
+    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = await Store.putImage(fit.out);
+    S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: fit.out.length,
+      source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
+      adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
+    if(typeof noteEdit === 'function') noteEdit(); renderAttachList();
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(fit.out.length / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+  }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
+}
+function renderAttachList(){
+  if(!ui) return; const ul = ui.attachList; ul.textContent = '';
+  const list = (typeof S !== 'undefined' && S.cur && Array.isArray(S.cur.renders)) ? S.cur.renders : [];
+  if(!list.length){ ul.append(h('li', {class: 'note', text: '첨부한 이미지가 없습니다.'})); return; }
+  list.slice().reverse().forEach(r => {
+    const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
+    ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
+      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); if(typeof noteEdit === 'function') noteEdit(); Store.dropImage(r.imageRef); renderAttachList(); }})));
+  });
+}
+/* ── 공개 API ── */
+async function open(capture){
+  const cap = normalizeCapture(capture); if(!cap){ say('캡처 자료가 없습니다.'); return false; }
+  ensureMounted();
+  let st = CAPS.find(c => c.cap.beauty === cap.beauty);
+  if(!st){
+    st = newState(cap);
+    try{ await prepareState(st); }catch(e){ say('캡처 이미지를 읽지 못했습니다.'); return false; }
+    CAPS.push(st); while(CAPS.length > MAX_CAPS) CAPS.shift();
+  }
+  setCurrent(st); if(root.classList.contains('st-temp')) root.hidden = false;
+  return true;
+}
+function onStage(name){ if(name !== 'studio') return; ensureMounted(); renderAttachList(); if(cur) renderAll(cur); requestAnimationFrame(fit); }
+function hookStage(){
+  if(hooked || typeof window === 'undefined') return; hooked = true;
+  const K = window.KS = window.KS || {}, prev = K.onStage;
+  K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
+}
+hookStage();
+return Object.assign(API, {open, mount, onStage, current: () => cur, captures: CAPS});
+})();
+if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
 /* ───────── Video 무대(#stageVideo: 평면 카메라 경로 → WebM 영상) — KS.video ───────── */
 /* 개발2팀 C 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
 
