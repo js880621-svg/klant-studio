@@ -60,7 +60,7 @@ function dom(){
   document.body = element('body');
   document.querySelector = s => document.body.querySelector(s);
   document.querySelectorAll = s => document.body.querySelectorAll(s);
-  for(const id of ['veil', 'toast', 'prodSeg', 'prodNote', 'prodZones', 'prodTable', 'prodEmpty', 'estBody', 'sampleTag', 'stageQuoteTotal', 'totalWon', 'stageQuoteStatus', 'quoteStatus', 'btnPrintQuote']){ const e = element(); e.id = id; document.body.append(e); }
+  for(const id of ['veil', 'toast', 'prodSeg', 'prodNote', 'prodZones', 'prodFind', 'prodTableWrap', 'prodCards', 'prodTable', 'prodEmpty', 'estBody', 'sampleTag', 'stageQuoteTotal', 'totalWon', 'stageQuoteStatus', 'quoteStatus', 'btnPrintQuote']){ const e = element(); e.id = id; document.body.append(e); }
   const add = element('button'); add.id = 'btnAddItem'; document.body.append(add);
   return document;
 }
@@ -71,13 +71,13 @@ function harness(rows, admin = true){
   if(rows) memory.set('klant.catalog.v1', JSON.stringify([{id: '_meta', kind: 'catalog-meta', initialized: true, schema: 1}].concat(rows)));
   const context = {
     console, Date, Math, JSON, Map, Set, Promise, TextEncoder, encodeURIComponent, unescape, document,
-    setTimeout: () => 0, clearTimeout(){},
+    setTimeout: () => 0, clearTimeout(){}, requestAnimationFrame: () => 0,
     localStorage: {getItem: k => memory.get(k) || null, setItem: (k, v) => memory.set(k, v), removeItem: k => memory.delete(k)},
     navigator: {}, window: {}, V: {ok: false}, PV: {ok: false}
   };
   vm.createContext(context);
   vm.runInContext(core + '\n' + workflow + '\n' + uiSource + `
-globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, estimate, renderEst};
+globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, copyDialog, estimate, renderEst};
 })();`, context);
   const a = context.api, saves = [];
   a.S.admin = admin; a.Store.mode = 'local';

@@ -93,7 +93,7 @@ const S = {
   catalog: SAMPLE_CATALOG, catalogDb: [], catalogInitialized: false, catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
   cur: null, dirty: false, sel: null, bay: null, form: null,
   ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
-  admin: false, role: null, prod: 'items', prodZone: 'all', lastGone: null, codeText: '', codeMsg: null
+  admin: false, role: null, prod: 'items', prodZone: 'all', prodQ: '', prodMiss: false, lastGone: null, codeText: '', codeMsg: null
 };
 
 /* ───────── 설계 계산 ───────── */
@@ -172,6 +172,75 @@ function accessoryQty(link, part, acc){
   if((link.per || 'piece') === 'piece') return q;
   const raw = round6(q * Math.round(num(lenOf(part))) / 1000);
   return acc.unit === 'EA' ? Math.ceil(raw) : raw;
+}
+/* ───────── 제품 관리 카드 보기·복사 등록(5단계) ─────────
+   웹디자인팀 참조 구현(tools/klant-cards-rules.js)을 옮겼다. 3·4단계가 들어와 있으므로 '파트 미지정'(areas)과 '연결 부속 삭제됨'을 늘 본다.
+   category(분류)·maker(제조사·공급사)·supplyType(공급 구분 ''|'make'|'buy')는 보여 주기·찾기 전용이고 배치·견적을 바꾸지 않는다 */
+const SUPPLY = {'': '미정', make: '자체 제작', buy: '구매'};
+const PROD_VIEWS = ['cards', 'items', 'prices'];
+/* 치수(dim)를 3D 형상에 쓰는 종류. 없으면 partFromItem이 기본값으로 그린다 */
+const NEEDS_DIM = ['post', 'shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer'];
+/* 코드가 비었거나 'KH-' 머리만 있으면 아직 정하지 않은 코드다(addCatalogItem 기본값). 정하지 않은 코드끼리는 중복으로 보지 않는다 */
+const codeUnset = c => /^\s*(KH-?)?\s*$/i.test(String(c == null ? '' : c));
+const codeNorm = c => String(c == null ? '' : c).trim().toUpperCase();
+function codeOwner(code, all, selfId){
+  if(codeUnset(code)) return null;
+  const k = codeNorm(code);
+  return (all || []).find(x => x && x.id !== selfId && x.id !== '_meta' && codeNorm(x.code) === k) || null;
+}
+function hasPrice(it){
+  if(registeredNumber(it.price)) return true;
+  const fp = it.pricing && it.pricing.finishPrices;
+  return !!fp && Object.keys(fp).some(k => registeredNumber(fp[k]));
+}
+/* 빠진 정보: 견적·배치를 막는 것부터. key는 시험·거르기용, text는 화면 문구 */
+function missingInfo(it, all){
+  const out = [], name = String(it.name == null ? '' : it.name).trim();
+  if(codeUnset(it.code)) out.push({key: 'code', text: '코드 확인 필요'});
+  else if(codeOwner(it.code, all, it.id)) out.push({key: 'code-dup', text: '코드 중복'});
+  if(!name || /^새 (제품|품목)$/.test(name) || /\(복사\)$/.test(name)) out.push({key: 'name', text: '이름 확인 필요'});
+  if(NEEDS_DIM.includes(it.key) && !(Number(it.dim) > 0) && !(it.model && it.model.nominal)) out.push({key: 'dim', text: '치수 미등록'});
+  if(!hasPrice(it)) out.push({key: 'price', text: '단가 확인 필요'});
+  if(!['M', 'EA'].includes(it.unit)) out.push({key: 'unit', text: '단위 확인 필요'});
+  if(it.sample) out.push({key: 'sample', text: '예시 값'});
+  if(!areasOf(it).length) out.push({key: 'areas', text: '파트 미지정'});
+  const gone = accLinks(it).filter(a => !(all || []).some(x => x && a && x.id === a.ref));
+  if(gone.length) out.push({key: 'acc-gone', text: '연결 부속 삭제됨 ' + gone.length + '개'});
+  return out;
+}
+/* 찾기: 코드·이름·분류(없으면 종류)의 일부. 대소문자 무시 */
+const categoryOf = it => String(it.category || '').trim() || KEYS[it.key] || '';
+function prodMatch(it, q){
+  const k = String(q || '').trim().toLowerCase(); if(!k) return true;
+  return [it.code, it.name, categoryOf(it)].some(v => String(v || '').toLowerCase().includes(k));
+}
+/* 복사 등록: opts는 복사 창의 체크. 단가는 기본 끔(D-5), GLB는 참조(ref)만 새 객체로 가져온다 */
+const COPY_DEFAULTS = {model: true, areas: true, accessories: true, rules: true, price: false};
+const COPY_ALWAYS = ['key', 'unit', 'line', 'spec', 'dim', 'brand', 'modelName', 'category', 'supplyType', 'maker'];
+function copyItem(src, input, all, newId){
+  const o = Object.assign({}, COPY_DEFAULTS, input && input.opts), code = String(input && input.code || '').trim(), errors = [];
+  if(codeUnset(code)) errors.push({field: 'code', text: '새 제품 코드를 넣으세요.'});
+  else { const own = codeOwner(code, all, null); if(own) errors.push({field: 'code', text: "이미 '" + (own.name || own.code) + "'에 쓰는 코드입니다."}); }
+  const name = String(input && input.name != null ? input.name : (src.name || '') + ' (복사)').trim();
+  if(!name) errors.push({field: 'name', text: '제품명을 넣으세요.'});
+  if(errors.length) return {errors};
+  const copy = v => v == null ? v : JSON.parse(JSON.stringify(v));
+  const it = {id: newId, code, name}, notes = [];
+  COPY_ALWAYS.forEach(k => { if(src[k] !== undefined) it[k] = copy(src[k]); });
+  if(o.model && src.model){
+    if(src.model.ref && !src.model.data && !src.model.dataUrl) it.model = copy(src.model);
+    else notes.push('3D 파일은 옛 형식이라 가져오지 않았습니다. 사양·3D에서 다시 등록하세요.');
+  }
+  if(o.model && src.modelRef) it.modelRef = src.modelRef;
+  if(o.areas && src.areas) it.areas = copy(src.areas);
+  if(o.accessories && src.accessories) it.accessories = copy(src.accessories).filter(a => a && a.ref !== newId);
+  if(o.rules){ it.constraints = copy(src.constraints || {}); if(src.source != null) it.source = src.source; }
+  else it.constraints = {};
+  if(o.price){ it.price = registeredNumber(src.price) ? Number(src.price) : null; if(src.pricing) it.pricing = copy(src.pricing); if(src.priceSource != null) it.priceSource = src.priceSource; }
+  else it.price = null;
+  /* 예시를 복사하면 예시로 남는다. 예시 표시는 사양 창 '제품 저장' 때만 풀린다 */
+  if(src.sample) it.sample = true;
+  return {item: it, notes};
 }
 function estimate(p){
   const by = new Map(), missing = new Set(), unresolved = [], autoBy = new Map(), manualBy = new Map(); let ledLen = 0;
