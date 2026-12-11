@@ -81,5 +81,5 @@ test('GLB 단위 의심: 모든 축 10mm 미만 또는 한 축이라도 10m 초�
 test('사양 창은 단위가 의심되면 모델을 저장(putModel)하기 전에 확인을 받고, 취소하면 저장하지 않는다', () => {
   const at = workflow.indexOf('glbUnitDoubt(model.nominal)'), put = workflow.indexOf('Store.putModel(model)');
   assert.ok(at > 0 && put > at, '확인이 저장보다 먼저');
-  assert.match(workflow.slice(at, put), /unitAsk\(err,model\.nominal,unit\)\)\)\{err\.textContent='등록하지 않았습니다[^']*';return;\}/);
+  assert.match(workflow.slice(at, put), /unitAsk\(unitBox,model\.nominal,unit\)\)\)\)\{err\.textContent='등록하지 않았습니다[^']*';return;\}/);
 });
