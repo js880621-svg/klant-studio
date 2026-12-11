@@ -101,14 +101,14 @@ function catalogueSpecs(it){
     h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
     h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
       const file=e.target.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
-      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent='모델 저장 완료 · 아래 사양 저장을 눌러 품목에 연결하세요.';}
+      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
       catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;}
     }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
-  openDlg(it.code+' · 사양·3D 모델',body,[h('button',{class:'btn primary',text:'사양 저장',onclick:async()=>{
-    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 사양을 저장하세요.';return;}
+  openDlg('제품 사양 수정 · '+[it.code,it.name].filter(Boolean).join(' '),body,[h('button',{class:'btn primary',text:'제품 저장',onclick:async()=>{
+    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
-      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);await Store.saveItem(d);closeDlg();toast('사양을 저장했습니다. 기존 배치 형상은 자동 교체하지 않습니다.');
+      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);await Store.saveItem(d);closeDlg();toast('제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
     }catch(e){err.textContent=e.message||saveError(e);}
   }})]);
 }

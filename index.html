@@ -354,8 +354,8 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 <section id="v-products" class="view page" hidden>
   <div class="page-head">
     <h1>제품 관리</h1>
-    <div class="seg" id="prodSeg" aria-label="표 종류"><button type="button" data-prod="items">제품</button><button type="button" data-prod="prices">품목 단가</button></div>
-    <button type="button" class="btn primary" id="btnAddItem">품목 등록</button>
+    <div class="seg" id="prodSeg" aria-label="표 종류"><button type="button" data-prod="items">제품</button><button type="button" data-prod="prices">단가표</button></div>
+    <button type="button" class="btn primary" id="btnAddItem">제품 추가</button>
   </div>
   <p class="page-note" id="prodNote"></p>
   <div class="tablewrap"><table id="prodTable"></table></div>
@@ -3034,14 +3034,14 @@ function catalogueSpecs(it){
     h('div',null,h('b',{text:'크기 변경 허용 축'}),h('p',{class:'note',text:'기본은 고정 형상입니다. 제조사 형상이 비율 확대를 허용할 때만 선택하세요.'}),['w','h','d'].map(k=>h('label',{class:'check'},h('input',{type:'checkbox',id:'axis_'+k,checked:!!(d.model&&d.model.stretchAxes||[]).includes(k)}),{w:'폭',h:'높이',d:'깊이'}[k]))),
     h('label',{class:'btn'},'GLB 모델 등록',h('input',{type:'file',accept:'.glb',hidden:true,onchange:async e=>{
       const file=e.target.files[0]; if(!file)return;uploading=true; err.textContent='모델을 확인하고 저장하는 중입니다…';
-      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent='모델 저장 완료 · 아래 사양 저장을 눌러 품목에 연결하세요.';}
+      try{const model=await V.importModel(file,{unit:$('#modelUnit').value,stretchAxes:['w','h','d'].filter(k=>$('#axis_'+k).checked)});const ref=await Store.putModel(model);d.model=Object.assign({},model,{ref});delete d.model.data;err.textContent="모델 저장 완료 · 아래 '제품 저장'을 눌러 이 제품에 연결하세요.";}
       catch(e){err.textContent=e.message||'모델을 읽지 못했습니다.';}finally{uploading=false;}
     }})),h('p',{class:'note',text:d.model?'연결 모델: '+d.model.name:'GLB는 재질을 포함한 파일을 사용하세요. 3DS 원본은 Blender 등에서 단위·축·재질을 확인한 뒤 GLB로 변환해 등록합니다.'}),err];
-  openDlg(it.code+' · 사양·3D 모델',body,[h('button',{class:'btn primary',text:'사양 저장',onclick:async()=>{
-    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 사양을 저장하세요.';return;}
+  openDlg('제품 사양 수정 · '+[it.code,it.name].filter(Boolean).join(' '),body,[h('button',{class:'btn primary',text:'제품 저장',onclick:async()=>{
+    if(uploading){err.textContent='모델을 저장하는 중입니다. 완료 후 제품을 저장하세요.';return;}
     try{ const r=JSON.parse($('#catalogRules').value||'{}');if(!r||Array.isArray(r)||typeof r!=='object')throw Error('제작 조건은 객체 형식이어야 합니다.');
       for(const k of ['w','h','d']) if(r[k]){ for(const n of ['min','max','step','base']) if(r[k][n]!=null&&!Number.isFinite(r[k][n]))throw Error(k+' '+n+' 값은 숫자여야 합니다.'); if(r[k].step!=null&&r[k].step<=0)throw Error('변경 단위는 0보다 커야 합니다.'); if(r[k].min!=null&&r[k].max!=null&&r[k].min>r[k].max)throw Error('최소값이 최대값보다 큽니다.'); }
-      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);await Store.saveItem(d);closeDlg();toast('사양을 저장했습니다. 기존 배치 형상은 자동 교체하지 않습니다.');
+      d.constraints=r;if(d.model)d.model.stretchAxes=['w','h','d'].filter(k=>$('#axis_'+k).checked);await Store.saveItem(d);closeDlg();toast('제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
     }catch(e){err.textContent=e.message||saveError(e);}
   }})]);
 }
@@ -4111,25 +4111,25 @@ async function saveCurrent(){
 function renderProducts(){
   $$('#prodSeg button').forEach(b => press(b, b.dataset.prod === S.prod));
   const admin = S.admin, items = S.prod === 'items'; $('#btnAddItem').hidden = !admin;
-  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 품목과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 품목과 단가에는 예시 값이 들어 있습니다.' + (admin ? ' 실제 카탈로그 값으로 바꿔 주세요.' : '') : '');
+  $('#prodNote').textContent = (admin ? '여기서 고친 내용은 설계 화면의 제품과 견적에 바로 반영됩니다. ' : '제품과 단가는 관리자만 고칠 수 있습니다. ') + (S.catSample ? '지금 보이는 제품과 단가에는 예시 값이 들어 있습니다.' + (admin ? ' 실제 카탈로그 값으로 바꿔 주세요.' : '') : '');
   const t = $('#prodTable'); t.textContent = '';
-  const head = items ? ['코드', '품목명', '연결 부품', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '품목명', '단위', '단가(원)', ''];
+  const head = items ? ['코드', '제품명', '종류', '규격', '기본 치수(mm)', '모델 라인', ''] : ['코드', '제품명', '단위', '단가(원)', ''];
   t.append(h('thead', null, h('tr', null, head.map((x, i) => h('th', {class: !items && i === 3 ? 'num' : null, text: x})))));
   const tb = h('tbody');
   S.catalog.forEach(it => {
     const save = (k, v) => { const b = Object.assign({}, it); b[k] = v; Store.saveItem(b).catch(e => toast(saveError(e))); };
     const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, value: v, onchange: e => save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim())}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
     const pick = (k, label, opts) => h('td', null, admin ? h('select', {'aria-label': label, value: String(it[k] || opts[0][0]), onchange: e => save(k, e.target.value)}, opts.map(o => h('option', {value: o[0], text: o[1]}))) : ((opts.find(o => o[0] === it[k]) || [0, it[k] || ''])[1]));
-    const tail = h('td', null, it.sample ? h('span', {class: 'tag', text: '샘플'}) : null, ' ', admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id)) : null);
-    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), txt('name', '품목명'), pick('key', '연결 부품', Object.keys(KEYS).map(k => [k, KEYS[k]])), txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), tail)
+    const tail = h('td', null, it.sample ? h('span', {class: 'tag', text: '예시'}) : null, ' ', admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(it)}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id)) : null);
+    const tr = items ? h('tr', {'data-id': it.id}, txt('code', '코드'), txt('name', '제품명'), pick('key', '종류', Object.keys(KEYS).map(k => [k, KEYS[k]])), txt('spec', '규격'), txt('dim', '기본 치수', {num: true, step: 10}), pick('line', '모델 라인', [['공통', '공통'], ['PAAVO', 'PAAVO'], ['LASDUN', 'LASDUN']]), tail)
       : h('tr', {'data-id': it.id}, h('td', {text: it.code || ''}), h('td', {text: it.name || ''}), pick('unit', '단위', [['M', 'm당'], ['EA', '개당']]), txt('price', '단가', {num: true, step: 100, cls: 'price'}), tail);
     tb.append(tr);
   });
   t.append(tb);
-  if(!S.catalog.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: head.length, class: 'note', text: '등록된 품목이 없습니다. 품목 등록을 눌러 추가하세요.'}))));
+  if(!S.catalog.length) t.append(h('tbody', null, h('tr', null, h('td', {colspan: head.length, class: 'note', text: "등록된 제품이 없습니다. '제품 추가'를 눌러 넣으세요."}))));
 }
 function addCatalogItem(){
-  const it = {id: rid('c'), code: 'KH-', name: '새 품목', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통',source:'',constraints:{}};
+  const it = {id: rid('c'), code: 'KH-', name: '새 제품', key: 'acc', spec: '', dim: null, unit: 'EA', price: null, line: '공통',source:'',constraints:{}};
   S.prod = 'items';
   Store.saveItem(it).then(() => { setTimeout(() => { const tr = $('#prodTable tr[data-id="' + it.id + '"]'); const f = tr && tr.querySelector('input'); if(f){ f.focus(); f.select(); } }, 400); }).catch(e => toast(saveError(e)));
 }
