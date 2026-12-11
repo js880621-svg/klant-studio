@@ -374,63 +374,128 @@ function matchItems(q){
   const rank = it => { const c = normCode(it.code), n = String(it.name || '').toLowerCase().replace(/\s+/g, ''); return k && c === k ? 0 : (k && c.indexOf(k) === 0 ? 1 : (k && c.indexOf(k) > 0 ? 2 : (t && n.indexOf(t) >= 0 ? 3 : -1))); };
   return S.catalog.map((it, i) => [rank(it), i, it]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
+/* 검색은 문장부호를 생략해도 되지만 실행할 때는 등록된 코드 그대로 확인한다. */
+const exactCode = s => String(s == null ? '' : s).trim().toUpperCase();
+const exactCodeItems = code => { const key = exactCode(code); return key ? S.catalog.filter(it => exactCode(it.code) === key) : []; };
 function parseToken(raw){
-  const exact = x => { const k = normCode(x); return k ? (S.catalog.find(i => normCode(i.code) === k) || null) : null; };
-  let s = String(raw).trim(), qty = 1, bay = null, m, it = exact(s);
-  if(!it){
-    for(let k = 0; k < 2; k++){
-      if((m = s.match(/^(.*?)\s*@\s*(\d{1,2})$/))){ s = m[1]; bay = Number(m[2]); }
-      if((m = s.match(/^(.*?)(?:\s*[*×]\s*|\s+[xX]\s*)(\d{1,2})$/))){ s = m[1]; qty = Number(m[2]); }
-    }
-    s = s.trim(); it = exact(s);
-    if(!it && (m = s.match(/^(.+?)[xX](\d{1,2})$/)) && exact(m[1])){ s = m[1]; qty = Number(m[2]); it = exact(s); }
+  const text = String(raw == null ? '' : raw).trim();
+  let code = text, qty = 1, bay = null, qtySpecified = false, baySpecified = false;
+  const result = (rows, why) => ({raw: text, code, item: !why && rows.length === 1 ? rows[0] : null, qty, bay, qtySpecified, baySpecified, why: why || ''});
+  const choose = rows => rows.length > 1 ? '같은 코드가 ' + rows.length + '개 등록되어 있습니다. Products에서 중복 코드를 확인하세요.' : '';
+  if(!text) return result([], '코드가 비어 있습니다.');
+  let rows = exactCodeItems(text);
+  /* *와 @가 들어 있는 실제 품목 코드도 전체가 일치하면 코드 자체로 우선한다. */
+  if(rows.length) return result(rows, choose(rows));
+  let suffix = null;
+  for(let i = text.length - 1; i >= 0; i--){
+    if(!/[*×@]/.test(text[i])) continue;
+    const found = exactCodeItems(text.slice(0, i));
+    if(found.length){ code = text.slice(0, i).trim(); rows = found; suffix = text.slice(i); break; }
   }
-  let why = '';
-  if(!it && s){ const c = matchItems(s); if(c.length === 1) it = c[0]; else why = c.length ? '맞는 품목이 ' + c.length + '개입니다. 코드를 더 적어 주세요.' : '등록되지 않은 코드입니다.'; }
-  if(!it && !s) why = '코드가 비어 있습니다.';
-  return {raw: String(raw).trim(), code: s, item: it, qty: clamp(qty || 1, 1, 20), bay, why};
+  if(suffix == null) return result([], '등록되지 않은 코드입니다. 검색 목록에서 정확한 코드를 확인하세요.');
+  if(rows.length > 1) return result(rows, choose(rows));
+  const m = suffix.match(/^\s*(?:[*×]\s*([^@*×]+))?(?:\s*@\s*([^@*×]+))?\s*$/);
+  if(!m || (m[1] == null && m[2] == null)) return result([], '입력 형식을 확인하세요. 코드*수량@칸 순서로 각각 한 번만 적습니다.');
+  if(m[1] != null){
+    qtySpecified = true; const value = m[1].trim(); qty = Number(value);
+    if(!/^\d+$/.test(value) || !Number.isSafeInteger(qty) || qty < 1 || qty > 20) return result([], '수량은 1~20 사이의 정수로 입력하세요.');
+  }
+  if(m[2] != null){
+    baySpecified = true; const value = m[2].trim(); bay = Number(value);
+    if(!/^\d+$/.test(value) || !Number.isSafeInteger(bay) || bay < 1) return result([], '칸 번호는 1 이상의 정수로 입력하세요.');
+  }
+  return result(rows);
 }
 function parseCodes(text){
-  const out = [];
-  String(text || '').split(/[,;\n]+/).forEach(chunk => {
-    chunk = chunk.trim(); if(!chunk) return;
-    const one = parseToken(chunk);
-    if(one.item || !/\s/.test(chunk)){ out.push(one); return; }
-    const many = chunk.split(/\s+/).map(parseToken);
-    if(many.every(x => x.item)) many.forEach(x => out.push(x)); else out.push(one);
-  });
-  return out;
+  return String(text || '').split(/[,;\n]+/).map(chunk => chunk.trim()).filter(Boolean).map(parseToken);
 }
 /* 지금 치고 있는 마지막 코드(수량·칸 표시는 뺀다): 목록을 좁히는 데 쓴다 */
 const lastCode = text => { const a = String(text || '').split(/[,;\n]/); return a[a.length - 1].replace(/\s*@\s*\d*\s*$/, '').replace(/(?:\s*[*×]\s*|\s+[xX]\s*)\d*\s*$/, '').replace(/\s*@\s*\d*\s*$/, '').trim(); };
-/* 선택한 부품을 다른 품목으로 바꾼다: 같은 종류면 그 자리에서, 다른 종류면 같은 칸에 다시 놓는다 */
-function swapPart(p, part, it){
-  const k = String(it.key);
-  if(k === 'acc' || k === 'led') return {err: '부속과 조명은 바꾸기가 아니라 넣기로 추가합니다.'};
-  if((part.type === 'post') !== (k === 'post')) return {err: part.type === 'post' ? '포스트는 포스트 품목으로만 바꿀 수 있습니다.' : '포스트 품목으로는 바꿀 수 없습니다. 칸 추가를 쓰세요.'};
-  const type = k.indexOf('shelf') === 0 ? 'shelf' : k, d = num(it.dim);
-  if(type === part.type){
-    part.code = it.code; part.catalogId = it.id; part.model = modelSnapshot(it); part.brand = it.brand || ''; part.modelName = it.modelName || it.line || ''; part.catalogSource = it.source || '';
-    if(type === 'shelf'){ part.mat = k.split('-')[1]; if(d) part.d = d; }
-    if(type === 'hanger' && d) part.z = d;
-    if(type === 'drawer' && d) part.h = d;
-    return {part};
+function currentCatalogItem(item){
+  if(!item) return {err: '등록된 품목을 선택하세요.'};
+  const rows = item.id ? S.catalog.filter(it => it.id === item.id) : exactCodeItems(item.code);
+  if(rows.length !== 1) return {err: rows.length ? '품목이 중복되어 있습니다. 정확한 품목을 다시 선택하세요.' : '선택한 품목이 카탈로그에 없습니다. 목록을 다시 확인하세요.'};
+  const current = rows[0];
+  if(typeof current.id !== 'string' || !current.id) return {err: '등록된 품목 ID가 없습니다. 카탈로그를 확인하세요.'};
+  if(!exactCode(current.code) || exactCode(current.code) !== exactCode(item.code) || current.key !== item.key) return {err: '품목 코드나 종류가 변경되었습니다. 카탈로그에서 다시 선택하세요.'};
+  return {item: current};
+}
+/* 기존의 다른 부품 오류는 보존하되 새 오류와 작업 대상의 오류는 허용하지 않는다. */
+function catalogCandidateCheck(baseline, project, affectedIds){
+  const before = validateDesign(baseline), checked = validateDesign(project), affected = new Set(affectedIds);
+  project.parts.forEach(part => { if(affected.has(part.leftPostId) || affected.has(part.rightPostId)) affected.add(part.id); });
+  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const known = new Set(before.errors.map(fingerprint));
+  const errors = checked.errors.filter(e => !known.has(fingerprint(e)) || affected.has(e.partId) || affected.has(e.relatedPartId));
+  return {valid: !errors.length, errors, warnings: checked.warnings};
+}
+/* 후보만 돌려준다. 호출자는 성공한 project의 parts/acc를 한 번에 반영한다. */
+function proposeCatalogPlacement(p, item, bayIndex, selectedId){
+  const baseline = clone(p), project = clone(p), resolved = currentCatalogItem(item);
+  const fail = (err, errors, warnings) => ({valid: false, project: clone(baseline), err, errors: errors || [], warnings: warnings || []});
+  if(resolved.err) return fail(resolved.err);
+  const it = resolved.item, priorIds = new Set(project.parts.map(part => part.id));
+  /* 조명·부속 자체의 치수·재질·조합 조건을 선반 치수나 임의 형상으로 대신 검증하지 않는다.
+     전용 조건 검토가 구현되기 전에는 출처만 기록된 경우 외의 개별 조건을 차단한다. */
+  if(it.key === 'led' || it.key === 'acc'){
+    const rules = it.constraints;
+    if(rules != null && (typeof rules !== 'object' || Array.isArray(rules) || Object.keys(rules).some(key => key !== 'source')))
+      return fail((it.key === 'led' ? '조명' : '부속') + ' 품목의 개별 제작 조건은 전용 검증이 필요합니다. 현재 배치 검토에서 지원하지 않아 추가하지 않았습니다.');
   }
-  const b = bayOfPart(p, part), i = p.parts.indexOf(part); let q;
-  if(type === 'drawer'){
-    /* 서랍은 바닥부터 쌓이므로 빈 자리를 다시 찾는다 */
-    p.parts.splice(i, 1);
-    const res = autoPlace(p, it, b ? b.i : 0);
-    if(res.err){ p.parts.splice(i, 0, part); return res; }
-    q = res.part; q.x = part.x; q.w = part.w; p.parts.push(q);
+  let part = null, selection = selectedId && project.parts.some(part => part.id === selectedId) ? selectedId : null, index = bayIndex == null ? 0 : bayIndex, acc = false;
+  const validBay = () => Number.isSafeInteger(index) && index >= 0 && (bays(project).length ? index < bays(project).length : index === 0);
+  if(it.key === 'post'){
+    if(!addBay(project, S.bayW, it)) return fail(addBay.lastError || '칸을 추가할 수 없습니다. 공간과 포스트 제작 조건을 확인하세요.');
+    selection = null; index = bays(project).length - 1;
+  } else if(it.key === 'acc'){
+    const row = project.acc.find(row => row.ref === it.id);
+    if(row){ if(!registeredNumber(row.qty) || Number(row.qty) <= 0) return fail('기존 부속 수량을 확인하세요.'); row.qty = Number(row.qty) + 1; }
+    else project.acc.push({ref: it.id, qty: 1});
+    acc = true; index = bays(project).length && validBay() ? index : null;
+  } else if(it.key === 'led'){
+    part = project.parts.find(part => part.id === selectedId && part.type === 'shelf' && !part.led);
+    if(!part){
+      if(!validBay()) return fail('지정한 칸이 없습니다. 칸 번호를 확인하세요.');
+      const bay = bays(project)[index];
+      part = bay ? inBay(project, bay).filter(part => part.type === 'shelf' && !part.led).sort((a, b) => b.y - a.y)[0] : null;
+    }
+    if(!part) return fail('조명을 넣을 선반이 없습니다. 선반을 먼저 넣으세요.');
+    part.led = true; part.ledCatalogId = it.id; part.ledCode = it.code; selection = part.id;
+    const bay = bayOfPart(project, part); index = bay ? bay.i : null;
   } else {
-    /* 선반·행거바는 바꾸기 전 부품이 있던 높이에 그대로 놓는다 */
-    const y = part.type === 'drawer' ? part.y + part.h : part.y;
-    q = type === 'shelf' ? newPart('shelf', {x: part.x, w: part.w, y, d: d || 400, mat: k.split('-')[1], code: it.code}) : newPart('hanger', {x: part.x, w: part.w, y, z: d || 280, code: it.code});
-    p.parts.splice(i, 1, q);
+    if(!['shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer'].includes(it.key)) return fail('배치할 수 없는 품목 종류입니다.');
+    if(!validBay()) return fail('지정한 칸이 없습니다. 칸 번호를 확인하세요.');
+    const placed = autoPlace(project, it, index);
+    if(placed.err) return fail(placed.err);
+    part = placed.part; project.parts.push(part); selection = part.id;
+    const bay = bayOfPart(project, part); index = bay ? bay.i : null;
   }
-  q.finish = part.finish; q.ral = part.ral; q.ralCode = part.ralCode; q.catalogId = it.id; q.model = modelSnapshot(it); q.brand = it.brand || ''; q.modelName = it.modelName || it.line || ''; q.catalogSource = it.source || ''; if(b) attachToBay(q, b);
-  return {part: q};
+  const affected = project.parts.filter(part => !priorIds.has(part.id)).map(part => part.id);
+  if(part) affected.push(part.id);
+  const checked = catalogCandidateCheck(baseline, project, affected);
+  if(!checked.valid) return fail(checked.errors[0].message, checked.errors, checked.warnings);
+  return Object.assign({valid: true, project, selection, bayIndex: index}, part ? {part} : {}, acc ? {acc: true} : {}, checked);
+}
+/* 위치와 연결을 보존한 교체 후보를 검증한 뒤에만 원본 부품 목록을 바꾼다. */
+function swapPart(p, part, it){
+  const resolved = currentCatalogItem(it); if(resolved.err) return {err: resolved.err}; it = resolved.item;
+  const index = p.parts.findIndex(q => part && q.id === part.id);
+  if(index < 0) return {err: '바꿀 부품이 없습니다. 부품을 다시 선택하세요.'};
+  const baseline = clone(p), project = clone(p), old = project.parts[index], k = String(it.key);
+  if(k === 'acc' || k === 'led') return {err: '부속과 조명은 바꾸기가 아니라 넣기로 추가합니다.'};
+  if(!['post', 'shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer'].includes(k)) return {err: '바꿀 수 없는 품목 종류입니다.'};
+  if((old.type === 'post') !== (k === 'post')) return {err: old.type === 'post' ? '포스트는 포스트 품목으로만 바꿀 수 있습니다.' : '포스트 품목으로는 바꿀 수 없습니다. 칸 추가를 쓰세요.'};
+  const type = k.indexOf('shelf') === 0 ? 'shelf' : k, d = num(it.dim);
+  let q = type === old.type ? old : newPart(type, {id: old.id, x: old.x, y: old.y, w: old.w, finish: old.finish, ral: old.ral, ralCode: old.ralCode, code: it.code, catalogId: it.id});
+  if(type === 'shelf'){ q.mat = k.split('-')[1]; if(d) q.d = d; }
+  if(type === 'hanger' && d) q.z = d;
+  if(type === 'drawer' && d) q.h = d;
+  ['leftPostId', 'rightPostId', 'attachmentMode', 'attachmentReview'].forEach(key => { if(old[key] !== undefined) q[key] = old[key]; });
+  q.code = it.code; q.catalogId = it.id; q.model = modelSnapshot(it); q.brand = it.brand || ''; q.modelName = it.modelName || it.line || ''; q.catalogSource = it.source || '';
+  project.parts[index] = q;
+  const checked = catalogCandidateCheck(baseline, project, [q.id]);
+  if(!checked.valid) return {err: checked.errors[0].message, errors: checked.errors, warnings: checked.warnings};
+  p.parts = project.parts; return {part: q, errors: [], warnings: checked.warnings};
 }
 /* 공간 폭에 맞춰 칸을 나누고 기본 구성을 채운다 */
 function autoLayout(p, bayW){
