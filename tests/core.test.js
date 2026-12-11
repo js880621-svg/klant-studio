@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8')
 function app(){
   const ctx = {console, Date, Math};
   vm.createContext(ctx);
-  vm.runInContext(source + '\nglobalThis.api={S,catFind,estimate,lightingLength,reconcileAssembly,attachToBay,validateDesign,proposalMove,bays,newPart,addBay,setBayWidth,removeBay,autoPlace,autoLayout,swapPart,blankProject};})();', ctx);
+  vm.runInContext(source + '\nglobalThis.api={S,catFind,estimate,lightingLength,reconcileAssembly,attachToBay,validateDesign,proposalMove,bays,newPart,addBay,setBayWidth,removeBay,autoPlace,autoLayout,swapPart,blankProject,priceText:typeof priceText==="function"?priceText:undefined};})();', ctx);
   return ctx.api;
 }
 function project(){ return {room:{w:3000,d:1800,h:2700},parts:[{id:'L',type:'post',x:200,h:2400,code:'POST',finish:'titanium'},{id:'R',type:'post',x:1100,h:2400,code:'POST',finish:'titanium'},{id:'S',type:'shelf',x:220,w:860,y:1800,d:400,mat:'wood',code:'SHELF',finish:'titanium'}],acc:[]}; }
@@ -52,3 +52,11 @@ test('new procedural parts explicitly retain null model after catalogue later ch
 
 test('catalogue placements snapshot brand model and source independently of later catalogue edits',()=>{const a=app();a.S.catalog=catalogue();Object.assign(a.S.catalog[0],{brand:'시험 브랜드',modelName:'시험 포스트 모델',source:'시험 카탈로그 p2'});Object.assign(a.S.catalog[1],{brand:'다른 시험 브랜드',line:'시험 선반 라인',source:'시험 카탈로그 p3'});const p={room:{w:3000,d:1800,h:2700},parts:[],acc:[]};assert.equal(a.addBay(p,860,a.S.catalog[0]),true);const shelf=a.autoPlace(p,a.S.catalog[1],0).part;p.parts.push(shelf);assert.equal(p.parts[0].brand,'시험 브랜드');assert.equal(p.parts[0].modelName,'시험 포스트 모델');assert.equal(shelf.brand,'다른 시험 브랜드');assert.equal(shelf.modelName,'시험 선반 라인');assert.equal(shelf.catalogSource,'시험 카탈로그 p3');a.S.catalog[1].brand='나중 브랜드';a.S.catalog[1].line='나중 모델';a.S.catalog[1].source='나중 출처';assert.equal(shelf.brand,'다른 시험 브랜드');assert.equal(shelf.modelName,'시험 선반 라인');assert.equal(shelf.catalogSource,'시험 카탈로그 p3');});
 test('swapping and automatic layouts copy known catalogue identity without guessing missing brands',()=>{const a=app();a.S.catalog=catalogue();Object.assign(a.S.catalog[1],{brand:'시험 브랜드',modelName:'시험 모델',source:'시험 문서'});const p=project();a.swapPart(p,p.parts[2],a.S.catalog[1]);assert.equal(p.parts[2].brand,'시험 브랜드');assert.equal(p.parts[2].modelName,'시험 모델');assert.equal(p.parts[2].catalogSource,'시험 문서');const auto=a.blankProject();a.autoLayout(auto,900);const shelf=auto.parts.find(x=>x.type==='shelf'&&x.mat==='wood');assert.equal(shelf.brand,'시험 브랜드');assert.equal(shelf.modelName,'시험 모델');assert.equal(auto.parts.find(x=>x.type==='post').brand,'');});
+test('an unregistered price is shown as unregistered and a registered zero as 0원',()=>{
+  const a=app();
+  assert.equal(a.priceText({price:null,unit:'M'}),'단가 미등록');
+  assert.equal(a.priceText({price:'',unit:'EA'}),'단가 미등록');
+  assert.equal(a.priceText({unit:'EA'}),'단가 미등록');
+  assert.equal(a.priceText({price:0,unit:'EA'}),'0원 / 개');
+  assert.equal(a.priceText({price:40000,unit:'M'}),'40,000원 / m');
+});

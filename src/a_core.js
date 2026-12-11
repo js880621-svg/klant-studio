@@ -115,6 +115,8 @@ function catFind(key, code, catalogId){
   return matches.length === 1 ? matches[0] : null;
 }
 const registeredNumber = v => v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
+/* 품목 단가 표시. 등록된 0원과 단가 미등록을 구분한다(비어 있는 단가를 0원으로 보이지 않게) */
+const priceText = it => registeredNumber(it && it.price) ? won(it.price) + (it.unit === 'M' ? ' / m' : ' / 개') : '단가 미등록';
 function lightingLength(part){
   if(registeredNumber(part.ledLength)) return Number(part.ledLength);
   /* 기존 프로젝트의 30mm 양끝 여유는 시각 배치 샘플 값이다. 실제 길이를 입력하면 이를 우선한다. */
