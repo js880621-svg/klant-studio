@@ -683,6 +683,7 @@ async function importFile(st, file){
   let img = null; const url = URL.createObjectURL(file); try{ img = await loadImg(url); }catch(e){ img = null; } finally { URL.revokeObjectURL(url); }
   if(!img){ say('이미지를 읽지 못했습니다.'); return; }
   const sz = checkImportSize({w: img.naturalWidth, h: img.naturalHeight}, {w: st.W, h: st.H}); if(!sz.ok){ say(sz.reason); return; }
+  if(ui && ui.refChk) ui.refChk.checked = false;   /* 새로 불러온 이미지는 매번 다시 고르게: '제안서 참고로 넣기' 체크를 푼다(개발3팀 B2) */
   const before = snapshot(st); st.ai = {img, name: file.name, size: file.size, at: Date.now(), task: null, external: true, noProposal: true}; buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
   say('완성 이미지를 After로 불러왔습니다. 원본과 대조해 가구 형상이 유지됐는지 확인하세요.');
 }

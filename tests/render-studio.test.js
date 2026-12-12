@@ -164,6 +164,8 @@ test('N3: imported external images stay out of proposal refs unless explicitly i
   const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8');
   assert.match(src, /st\.ai = \{img, name: file\.name, size: file\.size, at: Date\.now\(\), task: null, external: true, noProposal: true\}/, 'import marks external');
   assert.match(src, /\.\.\.aiAttachFlags\(st\.ai, ui\.refChk\.checked\)/, 'attach uses the explicit checkbox');
+  { const imp = src.slice(src.indexOf('async function importFile'), src.indexOf('external: true', src.indexOf('async function importFile')));
+    assert.match(imp, /ui\.refChk\.checked = false/, 'B2: every new external import starts unchecked'); }
 });
 test('stage notifications: open capture → space reset → plan → undo restores capture → 3D → Render opens it again (seen updated only on Render)', () => {
   let seen = null, cur = null; const cap = {beauty: 'data:a'};
