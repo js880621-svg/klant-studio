@@ -286,7 +286,7 @@ test('head.html: 결과 탭 두 묶음·마운트·캡처 주 버튼·공간 초
   assert.match(head, /\.design\[data-stage="studio"\] \.pal,\.design\[data-stage="studio"\] \.inspector\{display:none\}/, 'Render 무대는 양쪽 패널을 숨기고 전체 폭');
   assert.match(head, /\.design\[data-stage="studio"\] \.stage,[^{]*\{grid-column:1 \/ -1\}/); assert.match(ui, /dz\.dataset\.stage = st;/);
   const list = /let js = \[([^\]]+)\]/.exec(build)[1].split(',').map(s => s.trim().replace(/'/g, ''));
-  assert.deepEqual(list, ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ui.js']);
+  assert.deepEqual(list, ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ai.js', 'c_ui.js']);
   list.forEach(f => assert.ok(fs.existsSync(path.join(root, 'src', f)), f));
   assert.match(ui, /window\.KS\.setStage = /); assert.match(ui, /K\.lastCapture = cap;[\s\S]*K\.studio\.open\(cap\); setStage\('studio'\)/);
   assert.match(ui, /function resetRoom\(\)[\s\S]*blankProject\(\)[\s\S]*delete p\.walls; p\.parts = \[\]; p\.render\.cams = \[\]; delete p\.campath;/);
