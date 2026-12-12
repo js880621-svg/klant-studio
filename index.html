@@ -3706,7 +3706,7 @@ const CAMPATH = (() => {
 if(typeof window !== 'undefined' && typeof document !== 'undefined') (function(){
   const KS = window.KS = window.KS || {};
   const MIMES = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'], REC_W = 1280, REC_H = 720;
-  const VS = {el: null, ui: null, proj: null, cp: null, sel: -1, drag: null, t: 0, playing: false, raf: 0, rec: null, lockEl: null, url: null, last: null};
+  const VS = {el: null, ui: null, proj: null, cp: null, sel: -1, drag: null, t: 0, playing: false, raf: 0, rec: null, lockEl: null, url: null, last: null, keep: null, visible: false};
   const CSS = `
 .vs{display:flex;flex-wrap:wrap;gap:12px;padding:12px;background:var(--paper);color:var(--ink);font-size:var(--fs-small);line-height:1.5}
 .vs-map{flex:1 1 260px;min-width:220px;max-width:440px;display:grid;gap:6px;align-content:start}
@@ -3787,7 +3787,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     ui.stop = el('button', {type: 'button', class: 'btn sm quiet', text: '정지'}); ui.stop.addEventListener('click', () => stop());
     ui.home = el('button', {type: 'button', class: 'btn sm quiet', text: '처음으로'}); ui.home.addEventListener('click', home);
     ui.seek = el('input', {type: 'range', class: 'grow', min: '0', max: '1000', value: '0', 'aria-label': '재생 위치'});
-    ui.seek.addEventListener('input', () => { if(!ready(true)) return; stop(); applyFrame(Number(ui.seek.value) / 1000 * VS.cp.duration_s); draw(); });
+    ui.seek.addEventListener('input', () => { if(!ready(true)) return; stop(); keepCam(); applyFrame(Number(ui.seek.value) / 1000 * VS.cp.duration_s); draw(); });
     ui.time = el('b', {class: 'vs-time', text: '0.0 / 30초'});
     ui.rec = el('button', {type: 'button', class: 'btn primary', text: '영상 만들기(무료)'}); ui.rec.addEventListener('click', record);
     ui.prog = el('span', {role: 'status', 'aria-live': 'polite'});
@@ -3841,7 +3841,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   }
   function select(i, look){
     VS.sel = i; renderList(); draw();
-    if(look && i >= 0 && !VS.playing && !VS.rec && ready(true)){ const p = VS.cp.points[i], W = room().w; if(V.putCam({pos: CAMPATH.toScene(p.pos, W), tgt: CAMPATH.toScene(p.tgt, W), fov: p.fov})) V.need = true; VS.t = p.t; buttons(); VS.ui.seek.value = String(Math.round(p.t / VS.cp.duration_s * 1000)); }
+    if(look && i >= 0 && !VS.playing && !VS.rec && ready(true)){ const p = VS.cp.points[i], W = room().w; keepCam(); if(V.putCam({pos: CAMPATH.toScene(p.pos, W), tgt: CAMPATH.toScene(p.tgt, W), fov: p.fov})) V.need = true; VS.t = p.t; buttons(); VS.ui.seek.value = String(Math.round(p.t / VS.cp.duration_s * 1000)); }
   }
   function removeAt(i){ if(!sync() || VS.rec) return; try{ CAMPATH.removePoint(VS.cp, i); VS.sel = -1; commit(); }catch(e){ say(e.message); } }
   function addFromView(){
@@ -3932,47 +3932,59 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     VS.ui.seek.value = String(Math.round(sec / cp.duration_s * 1000)); VS.ui.time.textContent = sec.toFixed(1) + ' / ' + cp.duration_s + '초';
   }
   function marks(show){ if(!glOk()) return; const on = show && V.mode !== 'render'; V.markG.visible = on; V.selObjs.forEach(o => { o.visible = on; }); V.need = true; }
+  /* 미리보기(재생·탐색·처음으로·행 클릭)가 3D 카메라를 움직이기 전의 설계 카메라를 한 번 보관하고, 재생이 끝나면(stop) 또 Video 무대를 떠나면(hide) 되돌린다.
+     녹화는 record()에서 보관해 finish()에서 되돌린다 → 그 뒤 [프로젝트 저장]을 눌러도 저장 카메라(render.camera = V.getCam(), c_ui.js saveCurrent)가 경로 끝으로 바뀌지 않는다(개발3 지적) */
+  function keepCam(){ if(glOk() && !VS.keep) VS.keep = V.getCam(); }
+  function restoreCam(){ const c = VS.keep; VS.keep = null; if(c && glOk() && V.putCam(c)) V.need = true; }
   function play(){
     if(!ready() || VS.rec) return; if(VS.t >= VS.cp.duration_s) VS.t = 0;
-    VS.playing = true; V.controls.enabled = false; marks(false); const start = performance.now() - VS.t * 1000;
-    const step = () => { if(!VS.playing || VS.rec) return; const sec = (performance.now() - start) / 1000, d = VS.cp.duration_s; if(sec >= d){ applyFrame(d); stop(); return; } applyFrame(sec); draw(); VS.raf = requestAnimationFrame(step); };
+    keepCam(); VS.playing = true; V.controls.enabled = false; marks(false); const start = performance.now() - VS.t * 1000;
+    const step = () => {
+      if(!VS.playing || VS.rec) return;
+      try{ const sec = (performance.now() - start) / 1000, d = VS.cp.duration_s; if(sec >= d){ applyFrame(d); stop(); return; } applyFrame(sec); draw(); VS.raf = requestAnimationFrame(step); }
+      catch(e){ stop(); say('미리보기 재생 중 오류가 나 멈췄습니다.'); }
+    };
     VS.raf = requestAnimationFrame(step); buttons();
   }
-  function stop(){ VS.playing = false; cancelAnimationFrame(VS.raf); if(!VS.rec && glOk()){ V.controls.enabled = true; marks(true); } buttons(); draw(); }
-  function home(){ stop(); if(ready(true)) applyFrame(0); draw(); buttons(); }
+  function stop(){ const was = VS.playing; VS.playing = false; cancelAnimationFrame(VS.raf); if(!VS.rec && glOk()){ V.controls.enabled = true; marks(true); if(was) restoreCam(); } buttons(); draw(); }
+  function home(){ stop(); if(ready(true)){ keepCam(); applyFrame(0); } draw(); buttons(); }
 
   /* ── 녹화: 캔버스를 1280×720으로 고정해 captureStream + MediaRecorder(WebM). 끝나면 크기 복원·내려받기·미리 재생 ── */
   function lock(on){
     VS.el.classList.toggle('vs-busy', on); Array.from(VS.el.querySelectorAll('button,input,select')).forEach(x => { x.disabled = on; });
     const body = document.getElementById('stageBody');
     if(on && body && !VS.lockEl){
-      const cancel = el('button', {type: 'button', class: 'btn sm', text: '녹화 취소'}); cancel.addEventListener('click', () => { if(VS.rec){ VS.rec.cancel = true; stopRecorder(); } });
+      const cancel = el('button', {type: 'button', class: 'btn sm', text: '녹화 취소'}); cancel.addEventListener('click', () => cancelRec('녹화를 취소했습니다.'));
       VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel); body.append(VS.lockEl);
     }
     if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; }
     if(!on) buttons();
   }
   function progress(sec, d){ const t = '녹화 중 ' + Math.min(d, Math.floor(sec)) + ' / ' + d + '초'; VS.ui.prog.textContent = t; const s = document.getElementById('vsLockText'); if(s) s.textContent = t + ' · 끝날 때까지 화면을 건드리지 마세요.'; }
-  function stopRecorder(){ const rec = VS.rec; if(!rec || !rec.mr) return; try{ if(rec.mr.state !== 'inactive') rec.mr.stop(); else finish(null, '녹화를 취소했습니다.'); }catch(e){ finish(null, '녹화를 끝내지 못했습니다.'); } }
+  function stopRecorder(){ const rec = VS.rec; if(!rec) return; if(!rec.mr){ finish(null, rec.why || '녹화를 취소했습니다.'); return; } try{ if(rec.mr.state !== 'inactive') rec.mr.stop(); else finish(null, rec.why || '녹화를 취소했습니다.'); }catch(e){ finish(null, '녹화를 끝내지 못했습니다.'); } }
+  function cancelRec(why){ if(!VS.rec) return; VS.rec.cancel = true; VS.rec.why = why; stopRecorder(); }
   function fixSize(){ if(V.canvas.width !== REC_W || V.canvas.height !== REC_H){ V.r.setPixelRatio(1); V.r.setSize(REC_W, REC_H, false); V.cam.aspect = REC_W / REC_H; V.cam.updateProjectionMatrix(); V.need = true; } }
   function record(){
     const mime = recSupport(); if(!mime || VS.rec || !ready()) return; stop();
-    const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), mime, cancel: false};
+    const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), cam: V.getCam(), mime, cancel: false, why: ''};   /* cam: 녹화 전 카메라, finish()에서 되돌린다 */
     lock(true); V.controls.enabled = false; marks(false); VS.ui.out.hidden = true; VS.ui.prog.textContent = '녹화 준비 중';
     fixSize(); applyFrame(0);
     try{ rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
     catch(e){ finish(null, '이 브라우저에서 녹화를 시작할 수 없습니다.'); return; }
     rec.mr.ondataavailable = e => { if(e.data && e.data.size) rec.chunks.push(e.data); };
     rec.mr.onerror = () => finish(null, '녹화 중 오류가 났습니다. 다시 시도해 주세요.');
-    rec.mr.onstop = () => { if(VS.rec !== rec) return; finish(rec.cancel ? null : new Blob(rec.chunks, {type: mime.split(';')[0]}), rec.cancel ? '녹화를 취소했습니다.' : null); };
+    rec.mr.onstop = () => { if(VS.rec !== rec) return; finish(rec.cancel ? null : new Blob(rec.chunks, {type: mime.split(';')[0]}), rec.cancel ? (rec.why || '녹화를 취소했습니다.') : null); };
     requestAnimationFrame(() => requestAnimationFrame(() => {   /* 첫 프레임이 1280×720으로 그려진 뒤 시작 */
       if(VS.rec !== rec) return;
       try{ rec.mr.start(1000); }catch(e){ finish(null, '녹화를 시작할 수 없습니다.'); return; }
       const d = VS.cp.duration_s, t0 = performance.now(); VS.playing = true;
-      const step = () => {
-        if(VS.rec !== rec) return; fixSize(); const sec = (performance.now() - t0) / 1000;
-        if(sec >= d){ applyFrame(d); progress(d, d); draw(); requestAnimationFrame(() => { if(VS.rec === rec) stopRecorder(); }); return; }
-        applyFrame(sec); progress(sec, d); draw(); VS.raf = requestAnimationFrame(step);
+      const step = () => {   /* 예외가 나면 잠긴 채 멈추지 않고 녹화를 끝낸다(개발3 권고) */
+        if(VS.rec !== rec) return;
+        try{
+          fixSize(); const sec = (performance.now() - t0) / 1000;
+          if(sec >= d){ applyFrame(d); progress(d, d); draw(); requestAnimationFrame(() => { if(VS.rec === rec) stopRecorder(); }); return; }
+          applyFrame(sec); progress(sec, d); draw(); VS.raf = requestAnimationFrame(step);
+        }catch(e){ cancelRec('녹화 중 오류가 나 중단했습니다. 다시 시도해 주세요.'); }
       };
       VS.raf = requestAnimationFrame(step);
     }));
@@ -3980,8 +3992,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function finish(blob, err){
     const rec = VS.rec; if(!rec) return; VS.rec = null; VS.playing = false; cancelAnimationFrame(VS.raf);
     try{ if(rec.stream) rec.stream.getTracks().forEach(t => t.stop()); }catch(e){}
-    if(glOk()){ V.r.setPixelRatio(rec.pr); V.r.setSize(rec.size.x, rec.size.y, false); V.cam.aspect = rec.size.x / Math.max(1, rec.size.y); V.cam.updateProjectionMatrix(); V.controls.enabled = true; marks(true); V.need = true; V.fit(); }
-    lock(false); draw();
+    if(glOk()){ V.r.setPixelRatio(rec.pr); V.r.setSize(rec.size.x, rec.size.y, false); V.cam.aspect = rec.size.x / Math.max(1, rec.size.y); V.cam.updateProjectionMatrix(); V.controls.enabled = true; marks(true); if(rec.cam) V.putCam(rec.cam); if(!VS.visible) restoreCam(); V.need = true; V.fit(); }
+    VS.t = 0; if(VS.ui) VS.ui.seek.value = '0'; lock(false); draw();
     if(err || !blob || !blob.size){ VS.ui.prog.textContent = err || '녹화된 내용이 없습니다. 다시 시도해 주세요.'; VS.last = {error: VS.ui.prog.textContent}; return; }
     if(VS.url) URL.revokeObjectURL(VS.url); VS.url = URL.createObjectURL(blob);
     const name = CAMPATH.fileName(cur() && cur().name, VS.cp.duration_s);
@@ -3993,7 +4005,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
 
   /* 연결(c_ui.js, 작업자 A 골격): c_ui는 Video 탭에서 #stageVideo 의 hidden 만 풀고 KS.onStage('video') 를 부른다(mount 는 부르지 않음).
      → 첫 onStage('video') 에서 #stageVideo 에 멱등으로 그린다. 다른 무대로 가면 onStage(그 이름) 만 온다(hidden 은 c_ui 가 건다). KS.onStage 는 B(c_studio.js)와 같이 쓰는 훅이라 기존 값을 체인한다. */
-  const api = {mount, refresh, show(){ mount(document.getElementById('stageVideo')); refresh(); }, hide(){ if(VS.playing && !VS.rec) stop(); },
+  const api = {mount, refresh, show(){ VS.visible = true; mount(document.getElementById('stageVideo')); refresh(); },
+    hide(){ VS.visible = false; if(VS.playing && !VS.rec) stop(); if(VS.rec) cancelRec('무대를 바꿔 녹화를 취소했습니다.'); else restoreCam(); },   /* 녹화 중이면 finish()가 카메라를 되돌린다 */
     onStage(name){ if(name === 'video') api.show(); else api.hide(); },
     play, stop, home, record,
     /* 읽기 전용 상태(화면 시험·다른 조각 확인용). 묶음 전체가 IIFE 안이라 S·V 는 밖에서 직접 볼 수 없다 */
@@ -4002,6 +4015,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
       campath: p && p.campath ? JSON.parse(JSON.stringify(p.campath)) : null, cam: glOk() ? V.getCam() : null, canvas: glOk() ? [V.canvas.width, V.canvas.height] : null, controls: glOk() ? !!V.controls.enabled : null}; }};
   KS.video = api;
   const prevOnStage = KS.onStage; KS.onStage = name => { if(typeof prevOnStage === 'function') prevOnStage(name); api.onStage(name); };
+  /* 탭이 가려지면 requestAnimationFrame 이 멈춰 영상이 짧아진다 → 녹화를 취소하고 안내한다(개발3 권고) */
+  document.addEventListener('visibilitychange', () => { if(document.hidden && VS.rec) cancelRec('탭이 가려져 녹화를 취소했습니다. 녹화가 끝날 때까지 이 탭을 보이게 두세요.'); });
 })();
 
 /* ───────── 공통 UI ───────── */
