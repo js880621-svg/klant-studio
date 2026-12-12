@@ -182,3 +182,12 @@ test('경계 규칙 하나(≥128): 보정 범위는 수정·보호를 ≥128 �
   const ex = R.exportMaskAlpha(e16, p16, w, w), sc = R.scopeMaskFeathered('sel', null, e16, p16, w, w, 0);
   for(let i = 0; i < n; i++) assert.equal(ex[i] === 0, sc[i] === 255, 'px ' + i);
 });
+
+test('Save PNG 파일 이름 = <프로젝트 이름>-yymmdd-HHMM-render.png(내려받기 a 요소에 download 속성으로 지정)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8');
+  assert.match(src, /download\(blob, fileStem\(st\.cap\.meta, projName\(\)\) \+ '-render\.png'\)/);
+  assert.match(src, /h\('a', \{href: u, download: name\}\)/);
+  const d = new Date(2026, 11, 12, 9, 5);
+  assert.equal(R.fileStem({projectName: '김 고객 드레스룸', capturedAt: d.toISOString()}) + '-render.png', '김 고객 드레스룸-261212-0905-render.png');
+  assert.equal(R.fileStem({}, '') + '-render.png', 'klant-render.png', '이름이 없어도 download 가 아닌 이름');
+});
