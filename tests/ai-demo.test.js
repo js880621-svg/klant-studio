@@ -110,7 +110,17 @@ test('deploy workflow (N1): main push only, no manual run, Environment productio
   for(const bad of [/--role=roles\/secretmanager\.admin/, /--role=roles\/artifactregistry\.admin/, /add-iam-policy-binding "\$PROJECT" --member="serviceAccount:\$DEP" --role=roles\/iam\.serviceAccountUser/]) assert.doesNotMatch(rd, bad, 'N2 least privilege');
   assert.match(rd, /gcloud iam service-accounts add-iam-policy-binding "\$RUN" --member="serviceAccount:\$DEP" --role=roles\/iam\.serviceAccountUser/);
   assert.match(rd, /gcloud secrets add-iam-policy-binding OPENAI_API_KEY --member="serviceAccount:\$DEP" --role=roles\/secretmanager\.viewer/);
-  assert.match(rd, /--attribute-condition="assertion\.repository=='\$REPO' && assertion\.ref=='refs\/heads\/main'"/);
+  // B1: WIF is bound to the numeric repository id and the GitHub environment the workflow uses
+  const repoId = (rd.match(/^REPO_ID=(\d+)/m) || [])[1]; assert.ok(repoId, 'REPO_ID set');
+  assert.match(rd, /COND="assertion\.repository_id=='\$REPO_ID' && assertion\.repository=='\$REPO' && assertion\.ref=='refs\/heads\/main' && assertion\.environment=='production'"/);
+  assert.match(rd, /attribute\.repository_id=assertion\.repository_id/); assert.match(rd, /attribute\.environment=assertion\.environment/);
+  assert.match(rd, /workloadIdentityPools\/github\/attribute\.repository_id\/\$REPO_ID"/);
+  assert.match(y, /environment: production/, 'condition environment == workflow environment');
+  // B3: re-runnable script and no service-account keys
+  assert.match(rd, /providers update-oidc klant-studio/); assert.match(rd, /describe "\$RUN" >\/dev\/null 2>&1 \|\| gcloud iam service-accounts create/); assert.match(rd, /describe "\$DEP" >\/dev\/null 2>&1 \|\| gcloud iam service-accounts create/);
+  assert.doesNotMatch(rd, /^\s*gcloud iam service-accounts keys create/m, 'no key creation in script');
+  assert.match(rd, /JSON 키를 만들지 않습니다/); assert.match(rd, /다시 실행/);
+  assert.doesNotMatch(rd, /^set -e$/m, 'pasted into an interactive shell: set -e would close it');
   assert.ok(!fs.existsSync(path.join(ROOT, 'ai-config.json')), 'relay address not set yet');
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), /KLANT_AI_RELAY = /);
 });

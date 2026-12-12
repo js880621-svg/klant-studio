@@ -44,33 +44,44 @@
 
 **C. 계정과 GitHub 연동 (붙여넣기 한 번)**
 6. Cloud Shell 열기: https://console.cloud.google.com/home/dashboard?project=klant-studio&cloudshell=true → 아래 상자를 통째로 붙여 넣고 Enter(1–2분). 마지막 두 줄(`GCP_WIF_PROVIDER=…`, `GCP_DEPLOY_SA=…`)을 8번에서 씁니다(비밀 아님).
+   - **다시 실행:** 중간에 멈췄거나(권한·API 안내 등) 이 문서의 상자가 바뀌었으면 같은 상자를 그대로 다시 붙여 넣으면 됩니다. 이미 만든 것은 건너뛰고, GitHub 연동 조건은 최신으로 고칩니다.
+   - **키를 만들지 않습니다(원칙):** 실행 계정 `ai-relay-runtime`과 배포 계정 `github-deploy-ai-relay` 모두 **JSON 키를 만들지 않습니다**. 콘솔에서 "키 추가"를 누르지 마세요. 함수는 실행 계정으로 돌고(키 불필요), GitHub은 Workload Identity로 들어옵니다. 키가 하나라도 있으면 그 파일만으로 운영 함수·Firestore에 접근할 수 있게 됩니다. 실수 방지로 조직 정책 `iam.disableServiceAccountKeyCreation`을 켜 둘 수 있습니다(조직이 있을 때, 선택).
 ```bash
+# 다시 붙여 넣어도 된다(멱등): 이미 있는 계정·풀은 만들지 않고, 공급자 조건은 최신으로 고치며, 권한 추가는 같은 것을 두 번 넣어도 하나로 남는다.
 PROJECT=klant-studio
 REPO=js880621-svg/klant-studio
+REPO_ID=1490810883   # GitHub 저장소 숫자 id(GET /repos/js880621-svg/klant-studio → id). 저장소 이름이 바뀌거나 같은 이름으로 다시 만들어져도 이 id는 따라가지 않는다
 gcloud config set project "$PROJECT"
 NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
 # 1) 실행 계정(함수가 이 계정으로 돈다): Firestore 읽기·쓰기, 로그인 토큰 폐기 확인, OpenAI 키 읽기(이 비밀값 하나만)
-gcloud iam service-accounts create ai-relay-runtime --display-name="AI relay runtime"
 RUN="ai-relay-runtime@$PROJECT.iam.gserviceaccount.com"
+gcloud iam service-accounts describe "$RUN" >/dev/null 2>&1 || gcloud iam service-accounts create ai-relay-runtime --display-name="AI relay runtime"
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$RUN" --role=roles/datastore.user --condition=None
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$RUN" --role=roles/firebaseauth.viewer --condition=None
 gcloud secrets add-iam-policy-binding OPENAI_API_KEY --member="serviceAccount:$RUN" --role=roles/secretmanager.secretAccessor
 # 2) 배포 계정(GitHub Actions가 씀, 키 파일 없음)
-gcloud iam service-accounts create github-deploy-ai-relay --display-name="GitHub deploy AI relay"
 DEP="github-deploy-ai-relay@$PROJECT.iam.gserviceaccount.com"
+gcloud iam service-accounts describe "$DEP" >/dev/null 2>&1 || gcloud iam service-accounts create github-deploy-ai-relay --display-name="GitHub deploy AI relay"
 for R in roles/cloudfunctions.admin roles/firebase.viewer roles/serviceusage.serviceUsageConsumer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$DEP" --role="$R" --condition=None
 done
 gcloud iam service-accounts add-iam-policy-binding "$RUN" --member="serviceAccount:$DEP" --role=roles/iam.serviceAccountUser
 gcloud secrets add-iam-policy-binding OPENAI_API_KEY --member="serviceAccount:$DEP" --role=roles/secretmanager.viewer
-# 3) GitHub 연동(Workload Identity): 이 저장소의 main 가지에서 돈 작업만 배포 계정이 될 수 있다
-gcloud iam workload-identity-pools create github --location=global --display-name="GitHub"
-gcloud iam workload-identity-pools providers create-oidc klant-studio --location=global --workload-identity-pool=github \
-  --issuer-uri="https://token.actions.githubusercontent.com" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository=='$REPO' && assertion.ref=='refs/heads/main'"
+# 3) GitHub 연동(Workload Identity): 이 저장소(숫자 id)의 main 가지에서, GitHub 환경 production으로 돈 작업만 배포 계정이 될 수 있다
+gcloud iam workload-identity-pools describe github --location=global >/dev/null 2>&1 || gcloud iam workload-identity-pools create github --location=global --display-name="GitHub"
+MAP="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.environment=assertion.environment"
+COND="assertion.repository_id=='$REPO_ID' && assertion.repository=='$REPO' && assertion.ref=='refs/heads/main' && assertion.environment=='production'"
+if gcloud iam workload-identity-pools providers describe klant-studio --location=global --workload-identity-pool=github >/dev/null 2>&1; then
+  gcloud iam workload-identity-pools providers update-oidc klant-studio --location=global --workload-identity-pool=github --attribute-mapping="$MAP" --attribute-condition="$COND"
+else
+  gcloud iam workload-identity-pools providers create-oidc klant-studio --location=global --workload-identity-pool=github \
+    --issuer-uri="https://token.actions.githubusercontent.com" --attribute-mapping="$MAP" --attribute-condition="$COND"
+fi
 gcloud iam service-accounts add-iam-policy-binding "$DEP" --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
+  --member="principalSet://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID"
+# 예전 판(저장소 이름 기준) 연결이 있으면 지운다 — 없으면 오류를 무시
+gcloud iam service-accounts remove-iam-policy-binding "$DEP" --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$NUM/locations/global/workloadIdentityPools/github/attribute.repository/$REPO" >/dev/null 2>&1 || true
 echo "GCP_WIF_PROVIDER=projects/$NUM/locations/global/workloadIdentityPools/github/providers/klant-studio"
 echo "GCP_DEPLOY_SA=$DEP"
 ```
