@@ -18,6 +18,7 @@ on:
       - '.nojekyll'
       - 'firebase-config.json'
       - 'firestore.rules'
+      - 'functions/**'
       - 'package.json'
       - '.github/workflows/build.yml'
   workflow_dispatch:

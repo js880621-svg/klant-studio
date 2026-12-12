@@ -245,6 +245,20 @@ test('firestore-store: same counters through a Firestore-shaped transaction (fak
   const e = await get(s.relay, '/v1/estimate', {kind: 'photoreal'}, W); assert.equal(e.json.budget.uid_day_left, 28);
 });
 
+test('firestore-store retries contention (ABORTED / lock timeout) and gives up after the set tries; other errors are not retried', async () => {
+  let n = 0, mode = 'abort';
+  const db = {doc: p => ({path: p, get: async () => ({exists: false})}), runTransaction: async fn => {
+    n++; if(mode === 'abort' && n < 3) { const e = new Error('10 ABORTED: Transaction lock timeout.'); e.code = 10; throw e; }
+    if(mode === 'always') { const e = new Error('ABORTED'); e.code = 10; throw e; }
+    if(mode === 'other') throw new Error('permission denied');
+    return fn({get: async () => ({exists: false}), set: () => {}});
+  }};
+  const st = firestoreStore(db, {tries: 4, baseMs: 1}), fn = () => ({state: {global: {}, user: {}}, ok: true});
+  assert.equal((await st.transact('u', 0, fn)).ok, true); assert.equal(n, 3, 'two aborts then success');
+  n = 0; mode = 'always'; await assert.rejects(st.transact('u', 0, fn)); assert.equal(n, 4);
+  n = 0; mode = 'other'; await assert.rejects(st.transact('u', 0, fn), /permission/); assert.equal(n, 1);
+});
+
 test('client (src/c_ai.js) → relay-core through a fetch bridge: real multipart round trip, same validation table', async () => {
   const s = setup({config: {perMinute: 10}});
   const bridge = async (url, init) => {
