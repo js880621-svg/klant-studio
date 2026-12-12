@@ -207,6 +207,7 @@ function select(id, bay){
   if(V.ok) V.mark(); renderCtx(); renderPal(); redrawFlat(); drawNow(); renderInspector();
 }
 function renderTop(){
+  reviveCapture();
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
   const result = S.stage === 'studio' || S.stage === 'video', cap = !!(window.KS && window.KS.lastCapture);
   $('#stageName').textContent = S.stage === 'plan' ? '평면 · 2D' : S.stage === 'studio' ? 'Render' : S.stage === 'video' ? 'Video' : '정면 입면 · 2D';
@@ -237,6 +238,8 @@ function renderStage(){
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
+  /* 캡처 버튼 안내는 실제 캡처 크기(V.snapSize: 프리셋·기기 한도 폴백)로 만든다. 화각 40° 고정이라 화면과 구도가 조금 다를 수 있다는 것도 알린다 */
+  if(V.ok && st === 'render'){ const sz = V.snapSize(rd.size); $('#btnCapture').title = '현재 구도를 ' + sz.w + '×' + sz.h + ' PNG와 같은 크기의 부위 ID 맵으로 캡처해 Render 탭을 엽니다'; $('#captureNote').textContent = '캡처는 ' + sz.w + '×' + sz.h + ' PNG(' + sz.preset + (sz.fallback ? ', 이 기기는 작은 크기로 찍습니다' : '') + ') · 화각 40° 기준이라 지금 화면과 구도가 조금 다를 수 있습니다.'; }
   renderCtx();
 }
 /* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링,
@@ -255,6 +258,12 @@ function applyStage(m){
 const isResult = m => m === 'studio' || m === 'video' || m === 'vr';
 /* Render는 캡처(KS.lastCapture)가 있어야, VR은 아직 열리지 않는다 */
 const canStage = m => !isResult(m) || m === 'video' || (m === 'studio' && !!(typeof window !== 'undefined' && window.KS && window.KS.lastCapture));
+/* 공간 초기화가 치운 캡처(KS.captureUndo): 되돌리기로 장면이 초기화 전(같은 프로젝트·같은 sceneHash)으로 돌아오면 다시 살린다. renderTop이 그릴 때마다 확인한다 */
+function reviveCapture(){
+  const K = typeof window !== 'undefined' && window.KS, u = K && K.captureUndo; if(!u || !S.cur || K.lastCapture) return false;
+  if(S.cur.id !== u.projectId || typeof V.sceneHash !== 'function' || V.sceneHash(S.cur) !== u.hash) return false;
+  K.lastCapture = u.capture; K.captureUndo = null; return true;
+}
 function setStage(m){ if(!canStage(m)) return false; applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); return true; }
 /* ───────── 치수 입력칸: 치는 동안 바로 반영한다 ─────────
    범위를 벗어난 값은 반영하지 않고, 칸을 떠날 때 마지막으로 반영된 값으로 되돌린다. 위·아래 화살표는 10mm(Shift는 100mm)씩 바꾼다 */
@@ -664,20 +673,23 @@ function sendToRender(){
   try{ const sz = V.snapSize(S.cur.render.size); cap = V.snap(sz.w, sz.h, {mode: 'render', type: 'image/png', id: true, preset: sz.preset, fallback: sz.fallback}); }
   catch(e){ toast(e && e.message ? e.message : '캡처하지 못했습니다.'); return; }
   if(!cap || !cap.beauty) { toast('캡처하지 못했습니다.'); return; }
-  const K = window.KS; K.lastCapture = cap;
-  if(K.studio && typeof K.studio.open === 'function'){ K.studio.open(cap); setStage('studio'); }
-  else { renderTop(); toast('캡처를 보관했습니다(' + cap.meta.size.join('×') + ', 부위 ' + cap.map.entries.length + '개). Render 화면은 아직 연결되지 않았습니다.'); }
+  const K = window.KS; K.lastCapture = cap; K.captureUndo = null;
+  const skip = cap.meta.idSkipped, skipMsg = skip ? '부위가 ' + skip.count + '개라 부위 선택은 쓸 수 없습니다(한도 ' + skip.limit + '). 보정·저장은 됩니다.' : '';   /* map·id가 null인 캡처 */
+  if(K.studio && typeof K.studio.open === 'function'){ K.studio.open(cap); setStage('studio'); if(skipMsg) toast(skipMsg); }
+  else { renderTop(); toast('캡처를 보관했습니다(' + cap.meta.size.join('×') + (cap.map ? ', 부위 ' + cap.map.entries.length + '개' : '') + '). ' + (skipMsg || 'Render 화면은 아직 연결되지 않았습니다.')); }
 }
 /* 더보기 → "현재 공간 초기화": 공간 치수·벽·배치를 새 프로젝트 기본값(blankProject)으로 되돌린다. 이름·메모·사진·부속·저장 이력은 둔다. 되돌리기(↶)로 취소할 수 있다 */
 function resetRoom(){
   const p = S.cur; if(!p || !inWork()) return; $$('.toolbar-more[open]').forEach(d => { d.open = false; });
   const b = blankProject(), rm = b.room;
   const run = () => {
-    p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; S.sel = null; S.bay = null; S.editing = false;
+    const K = window.KS, before = V.sceneHash(p);   /* 되돌리기로 이 장면(해시)이 돌아오면 캡처도 되살린다(reviveCapture) */
+    p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; delete p.campath; S.sel = null; S.bay = null; S.editing = false;   /* campath = Video 카메라 경로(c_video.js) */
+    if(K.lastCapture){ K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }
     noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
-    closeDlg(); renderDesign(); drawNow(); toast('공간을 초기화했습니다. 되돌리기(↶)로 취소할 수 있습니다.');
+    closeDlg(); if(S.stage === 'studio') applyStage(S.stage3 || 'design'); renderDesign(); drawNow(); toast('공간을 초기화했습니다(치수·벽·배치·영상 경로·캡처). 되돌리기(↶)로 취소할 수 있습니다.');
   };
-  openDlg('현재 공간 초기화', [h('p', {text: '공간 치수·벽·배치가 지워지고 기본 공간 ' + fmt(rm.w) + '×' + fmt(rm.d) + '×' + fmt(rm.h) + 'mm으로 돌아갑니다. 부품 ' + p.parts.length + '개가 지워집니다. 되돌리기(↶)로 취소할 수 있습니다.'})],
+  openDlg('현재 공간 초기화', [h('p', {text: '공간 치수·벽·배치·영상 경로가 지워지고 기본 공간 ' + fmt(rm.w) + '×' + fmt(rm.d) + '×' + fmt(rm.h) + 'mm으로 돌아갑니다. 부품 ' + p.parts.length + '개가 지워지고 Render 캡처도 닫힙니다. 되돌리기(↶)로 취소할 수 있습니다.'})],
     [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), h('button', {type: 'button', class: 'btn danger', text: '초기화', onclick: run})]);
 }
 /* 입면에서 끌어 옮기기: 포스트는 좌우, 나머지는 위아래로 10mm씩(3D 화면에서 끌 때와 같은 규칙).
