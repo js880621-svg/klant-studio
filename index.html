@@ -188,6 +188,10 @@ body.locked .top, body.locked #main{display:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .gl-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+/* 결과 무대: Render(#stageStudio)는 3D 캔버스 자리를 통째로 쓰고, Video(#stageVideo)는 3D 캔버스를 위 58%로 줄인 뒤 아래 42%에 붙는다. 안쪽 내용은 c_studio.js·c_video.js가 그린다 */
+/* Render 결과 무대(studio): 부품 카탈로그(.pal)·속성(.inspector)을 숨기고 무대가 설계 화면 전체 폭을 쓴다. 안쪽 3열(원본 280 | 이미지 | 보정 320, 웹디자인팀 §1)은 c_studio.js가 #stageStudio 안에서 나눈다 */
+.design[data-stage="studio"]{grid-template-columns:minmax(0,1fr)}.design[data-stage="studio"] .pal,.design[data-stage="studio"] .inspector{display:none}.design[data-stage="studio"] .stage,.design[data-stage="studio"] .est,.design[data-stage="studio"] .draw{grid-column:1 / -1}
+.stage-mount{position:absolute;inset:0;z-index:3;background:var(--paper);overflow:auto}.stage-video{top:auto;height:42%;border-top:1px solid var(--ink)}.stage-body.video #gl{height:58%}.rpanel .btn.quiet{background:transparent;color:#fff;border-color:#9a9a9a}
 .ctx{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 250px);background:var(--paper);border:1px solid var(--ink);border-radius:19px;padding:5px 8px 5px 14px;font-size:var(--fs-small)} .ctx b{font-weight:800;white-space:nowrap} .ctx .chips button{height:26px;padding:0 10px} .ctx .sep{width:1px;height:18px;background:var(--line)}
 .ctx.wide{max-width:calc(100% - 24px)} @container (max-width:580px){.elev{padding-top:100px}} /* 입면에는 '현재 작업' 미리보기가 없어 막대를 넓게 쓰고, 좁은 무대에서는 막대가 두 줄이 되어도 도면을 가리지 않게 위를 비운다 */
 .now{position:absolute;right:12px;top:12px;width:224px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden} .now header{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-size:var(--fs-small);color:var(--mute)} .now header b{color:var(--ink);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .now canvas{display:block;width:100%;height:128px} .now p{padding:6px 10px 8px;font-size:var(--fs-small);color:var(--soft);line-height:1.4}
@@ -262,18 +266,22 @@ body.locked .top, body.locked #main{display:none}
       <div class="seg stage-tabs" id="stageTabs" aria-label="2D 도면 보기" hidden><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
       <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
+      <!-- 결과 묶음(웹디자인팀 §1): 설계 묶음(2D: #stageTabs 평면·입면 / 3D: #modeSeg 3D 작업·렌더링) 오른쪽. Render는 캡처가 있어야 열린다(c_ui.js renderTop) -->
+      <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
-      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button></div></details>
+      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button><button type="button" class="btn quiet" id="roomReset">현재 공간 초기화</button></div></details>
     </div>
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
       <div id="elev" class="elev" hidden></div>
       <div id="dims" class="dims" hidden></div>
       <div id="glMsg" class="gl-msg" hidden></div>
+      <section id="stageStudio" class="stage-mount" hidden aria-label="Render"></section>
+      <section id="stageVideo" class="stage-mount stage-video" hidden aria-label="Video"></section>
       <div class="ctx" id="ctx" hidden></div>
       <div class="now" id="now">
         <header><span>현재 작업</span><b id="nowTitle"></b></header>
@@ -285,7 +293,8 @@ body.locked .top, body.locked #main{display:none}
         <label><span>색온도 <b id="kVal">3000K</b></span><span class="range"><input type="range" id="kelvin" min="3000" max="6500" step="100" value="3000" aria-label="색온도"><b>6500K</b></span></label>
         <label><span>밝기 <b id="bVal">100%</b></span><span class="range"><input type="range" id="bright" min="50" max="160" step="5" value="100" aria-label="밝기"><b>160%</b></span></label>
         <label class="check"><input type="checkbox" id="edges"> 제품 외곽선 표시(펜으로 그은 듯한 선)</label>
-        <button type="button" class="btn" id="btnPng">렌더링 이미지 저장 (PNG)</button>
+        <button type="button" class="btn" id="btnCapture" title="현재 구도를 캡처해 Render 탭을 엽니다">Render로 보내기(캡처)</button><button type="button" class="btn quiet" id="btnPng">PNG 저장</button>
+        <p class="note" id="captureNote"></p>
         <p class="note">실시간 3D 검토용입니다. 실제 유리 반사·간접광을 계산하는 최종 CG 렌더링과 다를 수 있습니다.</p>
       </div>
     </div>
@@ -446,6 +455,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 <style>
 .validation{display:grid;gap:8px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f6f7f8;font-size:var(--fs-small);line-height:1.65}.validation b,.validation span{display:block}.validation .btn{white-space:normal;text-align:left;height:auto;min-height:36px}.inspector .note{font-size:var(--fs-small);line-height:1.6}.inspector .tabs{margin:12px -4px;padding:0;flex-wrap:wrap}.inspector .group>h3{font-size:var(--fs-small)}.proposal{line-height:1.75}.proposal>svg{display:block;width:100%;max-height:460px;border:1px solid var(--line);margin:12px 0 24px}.proposal table{width:100%;border-collapse:collapse;margin:12px 0 24px}.proposal th,.proposal td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:var(--fs-small)}.proposal .bigimg{max-height:600px;object-fit:contain}.proposal h3{margin-top:24px}
 </style>
+<script>window.KS = window.KS || {};</script><!-- 결과 무대(Render·VR·Video) 조각 사이의 연결점. c_ui.js가 KS.onStage(name)·KS.setStage(name)·KS.lastCapture를, c_studio.js가 KS.studio를, c_video.js가 KS.video를 붙인다 -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>
@@ -1785,7 +1795,8 @@ function initMain(){
   return true;
 }
 V.fit = function(){
-  if(!V.ok) return; const b = $('#stageBody'), w = b.clientWidth, hh = b.clientHeight; if(w < 2 || hh < 2) return;
+  if(!V.ok) return; let w = V.canvas.clientWidth, hh = V.canvas.clientHeight;   /* 캔버스 크기 기준(Video 무대에서는 #gl이 무대 위 58%만 쓴다). 캔버스가 안 보이면 무대 크기 */
+  if(w < 2 || hh < 2){ const b = $('#stageBody'); w = b.clientWidth; hh = b.clientHeight; } if(w < 2 || hh < 2) return;
   V.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix(); V.need = true;
   if(V.camPending){ const c = V.camPending; V.camPending = null; V.setCam(c); }
 };
@@ -1818,39 +1829,43 @@ V.buildRoom = function(){
   const source = V.wallSource(p), WB = source === 'imported' ? wallBoxes(p.walls) : null, customWalls = source === 'manual';
   let fx0 = 0, fx1 = W, fz0 = 0, fz1 = D;
   if(WB){ WB.forEach(b => { fx0 = Math.min(fx0, b.x0 * MM - .4); fx1 = Math.max(fx1, b.x1 * MM + .4); fz0 = Math.min(fz0, b.z0 * MM - .4); fz1 = Math.max(fz1, b.z1 * MM + .4); }); ft.repeat.set(Math.max(1, (fx1 - fx0) / 2.4), Math.max(1, (fz1 - fz0) / 2.4)); }
-  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); V.roomG.add(fl);
+  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); fl.userData.idKey = 'floor'; V.roomG.add(fl);   /* idKey: 캡처 부위 ID 맵의 면 이름(idEntries) */
   V.wallG = null;
   if(WB || customWalls){ V.wallG = new THREE.Group(); V.roomG.add(V.wallG); }
   if(WB){
-    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; V.wallG.add(me); });
+    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; me.userData.idKey = wallKey(me.userData.side, 'wall:inner'); V.wallG.add(me); });   /* 가져온 벽 조각(최대 4,000개)은 둘레 4면 외에는 'wall:inner' 하나로 묶는다 — 조각마다 id를 주면 ID 한도 128을 넘는다 */
   } else if(customWalls){
     rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
-      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; V.wallG.add(me); });
+      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; me.userData.idKey = wallKey(me.userData.side, 'wall:' + w.id); V.wallG.add(me); });
     });
   } else {
-    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; V.roomG.add(bw);
-    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; V.roomG.add(lw); }
-    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; V.roomG.add(rw); }
+    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; bw.userData.idKey = 'wall:far'; V.roomG.add(bw);
+    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; lw.userData.idKey = 'wall:left'; V.roomG.add(lw); }
+    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; rw.userData.idKey = 'wall:right'; V.roomG.add(rw); }
   }
-  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
+  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); ce.userData.idKey = 'ceiling'; V.roomG.add(ce); V.ceil = ce;
+  /* 빈 프로젝트에서 공간 치수를 치는 동안 크기가 바로 보이도록 공간 윤곽 상자(EdgesGeometry). 3D 작업 모드 + 부품 0개일 때만 보인다(V.applyMode). 캡처·ID 맵에는 들어가지 않는다(overlay) */
+  const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)), tmpMat(new THREE.LineBasicMaterial({color: col('#1a1a1a'), toneMapped: false, depthTest: false, transparent: true, opacity: .85})));
+  wire.position.set(W / 2, H / 2, D / 2); wire.renderOrder = 4; wire.raycast = function(){}; wire.userData.overlay = true; V.roomWire = wire; V.roomG.add(wire);
   const shell = new THREE.Group(), EXT = 9; V.shell = shell; V.roomG.add(shell);
   const stretch = (me,k) => { const uv=me.geometry.attributes.uv; for(let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*k); uv.needsUpdate=true; return me; };
   if(source === 'rectangular'){
-    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); shell.add(f2);
-    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); shell.add(c2);
-    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); shell.add(l2); }
-    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); shell.add(r2); }
+    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); f2.userData.idKey = 'floor'; shell.add(f2);
+    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); c2.userData.idKey = 'ceiling'; shell.add(c2);
+    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); l2.userData.idKey = 'wall:left'; shell.add(l2); }
+    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); r2.userData.idKey = 'wall:right'; shell.add(r2); }
   }
   const bb = num(rm.base,0);
   if(bb > 0 && source === 'rectangular'){
     const bm=tmpMat(new THREE.MeshStandardMaterial({color:col('#e2dfd9'),roughness:.7}));
-    V.roomG.add(box(rm.w,bb,10,bm,rm.w/2,bb/2,5));
-    if(rm.left !== false) V.roomG.add(box(10,bb,rm.d,bm,5,bb/2,rm.d/2));
-    if(rm.right !== false) V.roomG.add(box(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2));
+    const baseBox = (...a) => { const me = box(...a); me.userData.idKey = 'base'; V.roomG.add(me); };
+    baseBox(rm.w,bb,10,bm,rm.w/2,bb/2,5);
+    if(rm.left !== false) baseBox(10,bb,rm.d,bm,5,bb/2,rm.d/2);
+    if(rm.right !== false) baseBox(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2);
   }
   if(rm.plan) Store.getImage(rm.plan).then(u => {
     if(!u || S.cur !== p) return;
-    new THREE.TextureLoader().load(u, t => { if(S.cur !== p) return; t.encoding = THREE.sRGBEncoding; const pm = new THREE.Mesh(new THREE.PlaneGeometry(W, D), tmpMat(new THREE.MeshBasicMaterial({map: t, transparent: true, opacity: .55, toneMapped: false}))); pm.rotation.x = -Math.PI / 2; pm.position.set(W / 2, .003, D / 2); V.roomG.add(pm); V.need = true; });
+    new THREE.TextureLoader().load(u, t => { if(S.cur !== p) return; t.encoding = THREE.sRGBEncoding; const pm = new THREE.Mesh(new THREE.PlaneGeometry(W, D), tmpMat(new THREE.MeshBasicMaterial({map: t, transparent: true, opacity: .55, toneMapped: false}))); pm.rotation.x = -Math.PI / 2; pm.position.set(W / 2, .003, D / 2); pm.userData.overlay = true; V.roomG.add(pm); V.need = true; });
   });
   const n = rm.w > 3600 ? 4 : (rm.w > 2000 ? 3 : 2);
   for(let i = 0; i < n; i++){
@@ -1900,7 +1915,9 @@ V.applyMode = function(){
   if(!V.ok) return; const rm = V.mode === 'render';
   if(V.ceil) V.ceil.visible = rm; if(V.shell) V.shell.visible = rm; V.spots.forEach(s => { s.visible = rm; }); V.discs.forEach(d => { d.visible = rm; }); V.leds.forEach(l => { l.visible = rm; });
   V.key.intensity = rm ? LOOK.fill : LOOK.keyD; V.key.castShadow = !rm; V.hemi.intensity = rm ? LOOK.hemiR : LOOK.hemiD; if(V.roomLight) V.roomLight.visible = rm; (V.roomMats || []).forEach(m => { m[0].envMapIntensity = rm ? m[1] * LOOK.envR : m[1]; }); V.markG.visible = !rm; V.selObjs.forEach(o => { o.visible = !rm; }); V.scene.background = rm ? col('#050505') : col('#f4f3f1');
-  V.r.toneMappingExposure = rm ? LOOK.expR * clamp(num(S.cur && S.cur.render && S.cur.render.bright, 100), 50, 160) / 100 : LOOK.expD; V.need = true;
+  V.r.toneMappingExposure = rm ? LOOK.expR * clamp(num(S.cur && S.cur.render && S.cur.render.bright, 100), 50, 160) / 100 : LOOK.expD;
+  if(V.roomWire) V.roomWire.visible = !rm && !!(S.cur && S.cur.parts && !S.cur.parts.length);   /* 공간 윤곽 상자: 3D 작업 모드의 빈 프로젝트에서만 */
+  V.need = true;
 };
 V.setCam = function(name){
   if(!V.ok || !S.cur) return; const rm = S.cur.room, W = rm.w * MM, D = rm.d * MM, H = rm.h * MM, cam = V.cam, low = V.mode === 'render';
@@ -1933,21 +1950,113 @@ V.renderStats = function(){
   return {method:'WebGL 실시간 검토',ledTotal,liveLedCount:V.leds.length,ledLimit:V.maxLiveLeds,approximation:ledTotal > V.maxLiveLeds,models:parts.map(p => Object.assign({partId:p.id},V.modelStatus(p))),message:ledTotal > V.maxLiveLeds ? '발광 표시는 전체 적용, 공간 조도 계산은 처음 ' + V.maxLiveLeds + '개 선반으로 제한됩니다.' : '실시간 조명·그림자 근사 표현이며 최종 물리 렌더링과 다를 수 있습니다.'};
 };
 V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); const c = S.cur.render && S.cur.render.camera; if(c && V.putCam(c)){ V.camPending = null; } else { V.setCam('home'); V.camPending = 'home'; } };
-/* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
-V.snap = function(w, hh, o){
-  if(!V.ok || !S.cur) return ''; o = o || {};
-  if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
-  const size = V.r.getSize(new THREE.Vector2()), pr = V.r.getPixelRatio(), keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark:V.markG.visible, selection:V.selObjs.map(x => [x,x.visible])};
+/* 캡처 크기 프리셋(3D디자인1팀 render-room §1): 모두 16의 배수, 긴 변 ≤ 2048. 기본 4:3 2048×1536. 저사양(maxTextureSize < 4096)·실패 시 1536×1152 폴백 */
+const SNAP_SIZES = {'4:3': [2048, 1536], '3:2': [2048, 1360], '16:10': [2048, 1280], '16:9': [2048, 1152], 'portrait': [1536, 2048]}, SNAP_FALLBACK = [1536, 1152], SNAP_LONG = 2048;
+V.snapSizes = SNAP_SIZES; V.snapFallback = SNAP_FALLBACK;
+V.snapSize = function(preset, maxTex){
+  const key = SNAP_SIZES[preset] ? preset : '4:3', cap = Number.isFinite(maxTex) ? maxTex : (V.ok && V.r.capabilities ? num(V.r.capabilities.maxTextureSize, 0) : 0);
+  const low = cap > 0 && cap < 4096, s = low ? SNAP_FALLBACK : SNAP_SIZES[key];
+  return {w: s[0], h: s[1], preset: key, fallback: low};
+};
+/* ───────── 캡처(Render로 보내기) 규격 — 3D디자인1팀 render-room-2026-12-11 §1·§3·§8 ─────────
+   V.snap(w, h, o): o = {mode, cam, type, q, id, fov, preset, fallback}. 기존처럼 dataURL 문자열을 돌려주고(썸네일 호출 호환, 기본 jpeg),
+   o.id가 참이면 캡처 규격으로 찍는다: PNG 기본, 16배수·긴 변 ≤ 2048, FOV 기본 40°(20–65°), 평면도 오버레이·공간 윤곽·외곽선·LED 디스크·선택 표시 숨김,
+   바깥 배경 중성 회색 #8a8a8a, 같은 카메라로 부위 ID 맵 1회 더 → {beauty, id, map, cam, meta}. 큰 크기가 실패하면 1536×1152로 한 번 다시 찍고, 부위가 128개를 넘으면 ID 맵만 생략한다(id·map null, meta.idSkipped) */
+const ID_LIMIT = 128, ID_HUE = 137.508, ID_L = [50, 32, 68];
+function hslHex(h, s, l){
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const rgb = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return '#' + rgb.map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+}
+/* 부위 ID 팔레트: i번째 → HSL(hue = i·137.508° mod 360, S 100%, L 50/32/68% 순환). 검정 #000000은 배경 전용. 한도 128(N ≤ 128에서 두 색의 RGB 최대 채널 차 ≥ 11) */
+function idColor(i){ return hslHex((i * ID_HUE) % 360, 100, ID_L[i % 3]); }
+/* 장면 해시: 공간 치수 + 부품(id·종류·위치·치수, 순서 무관)의 FNV-1a 32비트, 8자리 hex. 캡처가 어느 장면에서 나왔는지 대조하는 용도 */
+function sceneHash(p){
+  const rm = (p && p.room) || {}, parts = ((p && p.parts) || []).map(x => [x.id, x.type, x.x, x.y, x.w, x.h, x.d].map(v => v == null ? '' : v).join(',')).sort();
+  const s = [rm.w, rm.d, rm.h].join('x') + '|' + parts.join(';'); let hsh = 0x811c9dc5;
+  for(let i = 0; i < s.length; i++){ hsh ^= s.charCodeAt(i); hsh = Math.imul(hsh, 0x01000193) >>> 0; }
+  return hsh.toString(16).padStart(8, '0');
+}
+const wallKey = (side, alt) => side && side.far ? 'wall:far' : side && side.near ? 'wall:near' : side && side.left ? 'wall:left' : side && side.right ? 'wall:right' : alt;
+const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽', 'wall:inner': '안쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
+/* 캡처 부위 목록(색 순서): 공간 면(바닥·천장·벽·걸레받이, roomG의 idKey) → 부품(p.parts 순서, 1색 = 1부품 = userData.partId). 개구부는 벽에 뚫린 구멍이라 따로 메쉬가 없다 */
+function idEntries(p){
+  const list = [], seen = new Set(), add = (id, kind, name) => { if(id == null || seen.has(String(id))) return; seen.add(String(id)); list.push({id: String(id), kind, name}); };
+  if(V.ok) V.roomG.traverse(o => { if(o.isMesh && o.userData.idKey){ const k = o.userData.idKey; add(k, k.indexOf('wall:') === 0 ? 'wall' : k, ROOM_KO[k] || ('벽 ' + k.slice(5))); } });
+  const n = {}; ((p && p.parts) || []).forEach(x => { n[x.type] = (n[x.type] || 0) + 1; add(x.id, 'part', (PART_KO[x.type] || x.type || '부품') + ' ' + n[x.type]); });
+  return list;
+}
+V.idColor = idColor; V.idLimit = ID_LIMIT; V.sceneHash = sceneHash; V.idEntries = idEntries; V.hslHex = hslHex;
+/* 부위 ID 맵: beauty 직후 같은 카메라·같은 벽 숨김 상태로 1회 더 그린다. AA 없는 렌더타깃(Nearest·RGBA8·Linear), 톤매핑 끔, 배경 #000,
+   roomG·partsG의 메쉬 재질을 부위별 단색 MeshBasicMaterial(toneMapped:false)로 바꾸고 Line·Sprite·부위 없는 메쉬(디스크·오버레이)는 숨긴다 → readRenderTargetPixels → Y 뒤집기 → PNG. finally로 모두 복원 */
+function renderIdMap(w, hh, entries){
+  const r = V.r, index = new Map(entries.map((e, i) => [e.id, i])), mats = entries.map((e, i) => new THREE.MeshBasicMaterial({color: new THREE.Color(idColor(i)), toneMapped: false, fog: false}));
+  const swapped = [], hidden = [], keep = {bg: V.scene.background, tone: r.toneMapping, target: r.getRenderTarget()};
+  const keyOf = o => { let n = o; while(n && n !== V.partsG && n !== V.roomG){ if(n.userData.partId != null) return String(n.userData.partId); if(n.userData.idKey) return n.userData.idKey; n = n.parent; } return null; };
+  let rt = null;
   try{
-    V.r.setPixelRatio(1); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
+    [V.roomG, V.partsG].forEach(g => g.traverse(o => {
+      if(o === g || !o.visible) return;
+      if(o.isMesh){ const k = keyOf(o), i = k == null ? undefined : index.get(k); if(i === undefined){ hidden.push(o); o.visible = false; } else { swapped.push([o, o.material]); o.material = mats[i]; } }
+      else if(o.isLine || o.isSprite || o.isPoints){ hidden.push(o); o.visible = false; }
+    }));
+    rt = new THREE.WebGLRenderTarget(w, hh, {minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, encoding: THREE.LinearEncoding, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false});
+    V.scene.background = new THREE.Color(0, 0, 0); r.toneMapping = THREE.NoToneMapping;
+    r.setRenderTarget(rt); r.render(V.scene, V.cam);
+    const buf = new Uint8Array(w * hh * 4); r.readRenderTargetPixels(rt, 0, 0, w, hh, buf);
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = hh; const cx = cv.getContext('2d'), img = cx.createImageData(w, hh), row = w * 4;
+    for(let y = 0; y < hh; y++) img.data.set(buf.subarray((hh - 1 - y) * row, (hh - y) * row), y * row);   /* WebGL은 아래 줄부터 → 위 줄부터로 */
+    for(let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+    cx.putImageData(img, 0, 0);
+    return {png: cv.toDataURL('image/png'), entries: entries.map((e, i) => ({hex: idColor(i), id: e.id, kind: e.kind, name: e.name}))};
+  } finally {
+    r.setRenderTarget(keep.target); r.toneMapping = keep.tone; V.scene.background = keep.bg;
+    swapped.forEach(x => { x[0].material = x[1]; }); hidden.forEach(o => { o.visible = true; }); mats.forEach(m => m.dispose()); if(rt) rt.dispose();
+  }
+}
+/* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
+function snapOnce(w, hh, o, entries, skip){
+  const r = V.r, size = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio();
+  const keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark: V.markG.visible, selection: V.selObjs.map(x => [x, x.visible]), bg: entries ? V.scene.background : null, hidden: []};
+  const hide = obj => { if(obj && obj.visible){ keep.hidden.push(obj); obj.visible = false; } };
+  try{
+    r.setPixelRatio(1); r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
     if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
     if(o.cam){ if(typeof o.cam === 'string') V.setCam(o.cam); else if(!V.putCam(o.cam)) throw new Error('저장 카메라 정보를 확인하세요.'); }
+    if(entries){
+      V.cam.fov = clamp(num(o.fov, num(S.cur.render && S.cur.render.fov, 40)), 20, 65); V.cam.updateProjectionMatrix();   /* 캡처 FOV 기본 40°(수직), 허용 20–65° */
+      /* 캡처에는 평면도 오버레이·공간 윤곽·외곽선(render.edges)·LED 디스크를 넣지 않고, 바깥 배경은 중성 회색(검정은 AI가 '공간 없음'으로 읽을 위험) */
+      V.discs.forEach(hide); V.roomG.traverse(x => { if(x.userData.overlay) hide(x); }); V.partsG.traverse(x => { if(x.isLine || x.isSprite) hide(x); });
+      V.scene.background = new THREE.Color(0x8a8a8a);   /* r147은 clear 색을 인코딩 없이 그대로 쓰므로(WebGLBackground.setClear) 변환하지 않아야 PNG에 #8a8a8a로 남는다 */
+    }
     V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
-    V.cullWalls(); V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
+    V.cullWalls(); r.render(V.scene, V.cam);
+    const beauty = V.canvas.toDataURL(o.type || (entries ? 'image/png' : 'image/jpeg'), o.q || .8);
+    if(!entries) return beauty;
+    const idm = skip ? null : renderIdMap(w, hh, entries), cam = V.cameraSnapshot();   /* 부위가 한도를 넘으면(skip) ID 맵만 생략한다 */
+    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback};
+    if(skip) meta.idSkipped = skip;
+    return {beauty, id: idm ? idm.png : null, map: idm ? {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries} : null, cam, meta};
   } finally {
+    keep.hidden.forEach(x => { x.visible = true; });   /* applyMode보다 먼저: 모드 복원이 디스크·윤곽 상자의 보임 여부를 다시 정한다 */
     if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
-    V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
+    if(entries) V.scene.background = keep.bg;
+    r.setPixelRatio(pr); r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
     keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.cullWalls(); V.need = true;
+  }
+}
+V.snap = function(w, hh, o){
+  o = o || {}; if(!V.ok || !S.cur) return o.id ? null : '';
+  if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
+  if(!o.id) return snapOnce(w, hh, o);
+  if(w % 16 || hh % 16 || Math.max(w, hh) > SNAP_LONG) throw new Error('캡처 크기는 16의 배수, 긴 변 ' + SNAP_LONG + 'px 이하여야 합니다.');
+  /* 부위가 한도(128)를 넘어도 캡처는 한다: id·map은 null, meta.idSkipped = {count, limit} (Render 쪽은 부위 선택 도구만 숨긴다) */
+  const entries = idEntries(S.cur), skip = entries.length > ID_LIMIT ? {count: entries.length, limit: ID_LIMIT} : null;
+  try{ return snapOnce(w, hh, o, entries, skip); }
+  catch(e){
+    if(w === SNAP_FALLBACK[0] && hh === SNAP_FALLBACK[1]) throw e;
+    return snapOnce(SNAP_FALLBACK[0], SNAP_FALLBACK[1], Object.assign({}, o, {fallback: true}), entries, skip);   /* 큰 크기 실패(메모리·컨텍스트) → 1536×1152로 한 번만 다시 */
   }
 };
 
@@ -3511,6 +3620,12 @@ function renderPlug(){
     });
   });
 }
+/* ───────── 브라우저 보정(노출·대비·색온도 …) — KS.adjust ───────── */
+/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
+/* ───────── Render 무대(#stageStudio: 캡처 원본·부위 선택·보정·AI 수정) — KS.studio = {open(capture)} ───────── */
+/* 개발2팀 B 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
+/* ───────── Video 무대(#stageVideo: 평면 카메라 경로 → WebM 영상) — KS.video ───────── */
+/* 개발2팀 C 담당. 연결점(c_ui.js): window.KS — KS.onStage(name) 알림(무대가 바뀔 때마다), KS.setStage(name), KS.lastCapture = {beauty, id, map, cam, meta}. 이 파일은 자리만 잡아 둔 빈 조각이다 */
 
 /* ───────── 공통 UI ───────── */
 let toastTimer = null;
@@ -3720,12 +3835,16 @@ function select(id, bay){
   if(V.ok) V.mark(); renderCtx(); renderPal(); redrawFlat(); drawNow(); renderInspector();
 }
 function renderTop(){
+  reviveCapture();
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
-  $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
+  const result = S.stage === 'studio' || S.stage === 'video', cap = !!(window.KS && window.KS.lastCapture);
+  $('#stageName').textContent = S.stage === 'plan' ? '평면 · 2D' : S.stage === 'studio' ? 'Render' : S.stage === 'video' ? 'Video' : '정면 입면 · 2D';
   $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
   /* 평면·입면 탭은 2D 도면을 연 동안에만 보인다. 3D로 가는 길은 '3D로 돌아가기' 하나(탭의 3D 버튼은 숨김) */
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
-  $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
+  $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
+  /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
@@ -3736,24 +3855,44 @@ function renderTop(){
   const tag = $('#curTag'); tag.textContent = p.example ? '예시 · 저장 전' : (p.line || ''); tag.hidden = !tag.textContent;
 }
 function renderStage(){
-  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
-  $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen', studio = st === 'studio', video = st === 'video', K = window.KS || {};
+  $('#gl').hidden = elev || !V.ok || studio; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
+  /* 결과 무대 마운트: 안쪽은 c_studio.js(KS.studio)·c_video.js(KS.video)가 그린다. Render 조각이 아직 없으면 빈 흰 화면 대신 안내만 */
+  $('#stageStudio').hidden = !studio || !K.studio; $('#stageVideo').hidden = !video; $('#stageBody').classList.toggle('video', video);
+  const dz = $('#v-design'); if(dz) dz.dataset.stage = st;   /* .design[data-stage="studio"]: 왼쪽·오른쪽 패널을 숨기고 무대가 전체 폭 */
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.";
+  const msg = $('#glMsg'); msg.hidden = elev || (V.ok && !(studio && !K.studio));
+  if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다."; else if(studio) msg.textContent = 'Render 화면이 아직 연결되지 않았습니다. 캡처는 보관되어 있습니다.';
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
+  /* 캡처 버튼 안내는 실제 캡처 크기(V.snapSize: 프리셋·기기 한도 폴백)로 만든다. 화각 40° 고정이라 화면과 구도가 조금 다를 수 있다는 것도 알린다 */
+  if(V.ok && st === 'render'){ const sz = V.snapSize(rd.size); $('#btnCapture').title = '현재 구도를 ' + sz.w + '×' + sz.h + ' PNG와 같은 크기의 부위 ID 맵으로 캡처해 Render 탭을 엽니다'; $('#captureNote').textContent = '캡처는 ' + sz.w + '×' + sz.h + ' PNG(' + sz.preset + (sz.fallback ? ', 이 기기는 작은 크기로 찍습니다' : '') + ') · 화각 40° 기준이라 지금 화면과 구도가 조금 다를 수 있습니다.'; }
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링 */
+/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링,
+   studio = Render 결과(캡처 보정·AI 수정, c_studio.js가 #stageStudio에 그린다), video = Video(c_video.js, 3D 화면은 그대로 두고 아래 #stageVideo), vr = 준비 중.
+   결과 무대(studio·video·vr)는 3D 상태(V.mode·카메라)를 바꾸지 않고, 결과 무대에서 3D·2D로 돌아갈 때는 직전 3D 무대(S.stage3)에서 온 것으로 본다.
+   무대가 바뀔 때마다 window.KS.onStage(name)을 부른다(결과 조각이 받는 알림). 무대는 저장 값(S.cur)에 넣지 않는다 */
 function applyStage(m){
-  const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
-  if(!V.ok) return;
-  if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
-  if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
-  if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  const was = isResult(S.stage) ? (S.stage3 || 'design') : S.stage; S.stage = m; if(m === 'design' || m === 'render') S.stage3 = m;
+  if(V.ok && !isResult(m)){
+    if(m !== 'elev' && m !== 'plan'){ V.mode = m === 'render' ? 'render' : 'design'; V.applyMode(); V.applyLight(); }
+    if(m === 'render' && was !== 'render'){ S.camDesign = V.getCam(); V.camPending = null; }
+    if(m !== 'render' && was === 'render' && S.camDesign){ V.putCam(S.camDesign); S.camDesign = null; }
+  }
+  const K = typeof window !== 'undefined' && window.KS; if(K && typeof K.onStage === 'function') K.onStage(m);
 }
-function setStage(m){ applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); }
+const isResult = m => m === 'studio' || m === 'video' || m === 'vr';
+/* Render는 캡처(KS.lastCapture)가 있어야, VR은 아직 열리지 않는다 */
+const canStage = m => !isResult(m) || m === 'video' || (m === 'studio' && !!(typeof window !== 'undefined' && window.KS && window.KS.lastCapture));
+/* 공간 초기화가 치운 캡처(KS.captureUndo): 되돌리기로 장면이 초기화 전(같은 프로젝트·같은 sceneHash)으로 돌아오면 다시 살린다. renderTop이 그릴 때마다 확인한다 */
+function reviveCapture(){
+  const K = typeof window !== 'undefined' && window.KS, u = K && K.captureUndo; if(!u || !S.cur || K.lastCapture) return false;
+  if(S.cur.id !== u.projectId || typeof V.sceneHash !== 'function' || V.sceneHash(S.cur) !== u.hash) return false;
+  K.lastCapture = u.capture; K.captureUndo = null; return true;
+}
+function setStage(m){ if(!canStage(m)) return false; applyStage(m); renderTop(); renderStage(); renderBar(); if(m !== 'elev' && m !== 'plan') requestAnimationFrame(() => V.fit()); return true; }
 /* ───────── 치수 입력칸: 치는 동안 바로 반영한다 ─────────
    범위를 벗어난 값은 반영하지 않고, 칸을 떠날 때 마지막으로 반영된 값으로 되돌린다. 위·아래 화살표는 10mm(Shift는 100mm)씩 바꾼다 */
 const ROOMDIM = {w: {lo: 600, hi: 8000, label: '가로 폭'}, d: {lo: 600, hi: 6000, label: '깊이'}, h: {lo: 1800, hi: 3500, label: '천장 높이'}};
@@ -3802,7 +3941,7 @@ function roomSettled(){
 }
 const roomDim = k => ({lo: ROOMDIM[k].lo, hi: ROOMDIM[k].hi, label: ROOMDIM[k].label, apply: v => setRoomDim(k, v), done: roomSettled});
 function renderBar(){
-  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan';
+  const p = S.cur, rm = p.room, flat = S.stage === 'elev' || S.stage === 'plan' || S.stage === 'studio';   /* Render 결과 무대에도 벽 색상·카메라는 숨긴다(3D 화면이 없다) */
   dimShow($('#rmW'), rm.w); dimShow($('#rmD'), rm.d); dimShow($('#rmH'), rm.h);
   const w = $('#walls'); w.textContent = ''; w.hidden = flat; w.append(h('span', {class: 'note', text: '벽 색상'}));
   Object.keys(WALLS).forEach(k => w.append(h('button', {type: 'button', title: WALLS[k][0], 'aria-label': '벽 색상 ' + WALLS[k][0], 'aria-pressed': p.wall === k ? 'true' : 'false', style: 'background:' + WALLS[k][1], onclick: () => { p.wall = k; noteEdit(); if(V.ok){ V.buildRoom(); V.need = true; } renderBar(); }})));
@@ -4048,7 +4187,7 @@ function renderForm(body){
 /* 3D 위 상황 막대: 고른 대상에 맞는 빠른 조절 */
 function renderCtx(){
   const c = $('#ctx'), p = S.cur, part = partById(S.sel); c.textContent = ''; c.classList.toggle('wide', S.stage === 'elev');
-  if(S.stage === 'render'){ c.hidden = true; return; }
+  if(S.stage === 'render' || isResult(S.stage)){ c.hidden = true; return; }
   if(part){
     c.hidden = false; c.append(h('b', {text: TYPE[part.type] + (part.code ? ' · ' + part.code : '')}));
     if(part.type === 'post') c.append(chipset('높이', [2000, 2200, 2300, 2400].filter(v => v <= p.room.h), part.h, v => quickPartPatch(part.id, {h:v})));
@@ -4154,6 +4293,32 @@ async function savePng(){
     catch(e){ if(e && e.code === 'declined') return; }
   }
   openDlg('렌더링 이미지', [h('img', {class: 'bigimg', src: u, alt: '렌더링 결과'}), h('p', {class: 'note', text: '이미지를 마우스 오른쪽 버튼으로 눌러 저장하세요.'})]);
+}
+/* "Render로 보내기(캡처)": 현재 구도를 캡처 규격(V.snap, 기본 4:3 2048×1536 PNG + 같은 크기 부위 ID 맵)으로 찍어 KS.lastCapture에 두고 Render 무대를 연다.
+   결과 화면은 c_studio.js(KS.studio.open)가 그린다. 그 조각이 없으면 캡처만 보관하고 안내한다 */
+function sendToRender(){
+  if(!V.ok || !S.cur) return; let cap = null;
+  try{ const sz = V.snapSize(S.cur.render.size); cap = V.snap(sz.w, sz.h, {mode: 'render', type: 'image/png', id: true, preset: sz.preset, fallback: sz.fallback}); }
+  catch(e){ toast(e && e.message ? e.message : '캡처하지 못했습니다.'); return; }
+  if(!cap || !cap.beauty) { toast('캡처하지 못했습니다.'); return; }
+  const K = window.KS; K.lastCapture = cap; K.captureUndo = null;
+  const skip = cap.meta.idSkipped, skipMsg = skip ? '부위가 ' + skip.count + '개라 부위 선택은 쓸 수 없습니다(한도 ' + skip.limit + '). 보정·저장은 됩니다.' : '';   /* map·id가 null인 캡처 */
+  if(K.studio && typeof K.studio.open === 'function'){ K.studio.open(cap); setStage('studio'); if(skipMsg) toast(skipMsg); }
+  else { renderTop(); toast('캡처를 보관했습니다(' + cap.meta.size.join('×') + (cap.map ? ', 부위 ' + cap.map.entries.length + '개' : '') + '). ' + (skipMsg || 'Render 화면은 아직 연결되지 않았습니다.')); }
+}
+/* 더보기 → "현재 공간 초기화": 공간 치수·벽·배치를 새 프로젝트 기본값(blankProject)으로 되돌린다. 이름·메모·사진·부속·저장 이력은 둔다. 되돌리기(↶)로 취소할 수 있다 */
+function resetRoom(){
+  const p = S.cur; if(!p || !inWork()) return; $$('.toolbar-more[open]').forEach(d => { d.open = false; });
+  const b = blankProject(), rm = b.room;
+  const run = () => {
+    const K = window.KS, before = V.sceneHash(p);   /* 되돌리기로 이 장면(해시)이 돌아오면 캡처도 되살린다(reviveCapture) */
+    p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; delete p.campath; S.sel = null; S.bay = null; S.editing = false;   /* campath = Video 카메라 경로(c_video.js) */
+    if(K.lastCapture){ K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }
+    noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
+    closeDlg(); if(S.stage === 'studio') applyStage(S.stage3 || 'design'); renderDesign(); drawNow(); toast('공간을 초기화했습니다(치수·벽·배치·영상 경로·캡처). 되돌리기(↶)로 취소할 수 있습니다.');
+  };
+  openDlg('현재 공간 초기화', [h('p', {text: '공간 치수·벽·배치·영상 경로가 지워지고 기본 공간 ' + fmt(rm.w) + '×' + fmt(rm.d) + '×' + fmt(rm.h) + 'mm으로 돌아갑니다. 부품 ' + p.parts.length + '개가 지워지고 Render 캡처도 닫힙니다. 되돌리기(↶)로 취소할 수 있습니다.'})],
+    [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), h('button', {type: 'button', class: 'btn danger', text: '초기화', onclick: run})]);
 }
 /* 입면에서 끌어 옮기기: 포스트는 좌우, 나머지는 위아래로 10mm씩(3D 화면에서 끌 때와 같은 규칙).
    끄는 동안 도면을 다시 그리므로 움직임은 창(window)에서 듣는다 */
@@ -4784,6 +4949,9 @@ function wire(){
   });
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
+  $$('#resultTabs [data-stage]').forEach(b => b.addEventListener('click', () => { if(!b.disabled) setStage(b.dataset.stage); }));
+  $('#btnCapture').addEventListener('click', sendToRender); $('#roomReset').addEventListener('click', resetRoom);
+  window.KS.setStage = m => !!(S.cur && inWork() && setStage(m));   /* 결과 조각(c_studio.js·c_video.js)이 무대를 바꿀 때 쓴다 */
   $('#plugAdd').addEventListener('click', plugAdd);
   /* 3D와 2D 도면 사이: 같은 화면 안에서 무대만 바꾼다(주소·메뉴는 그대로). 2D에서는 직전 3D 무대(3D 작업/렌더링)로 돌아간다 */
   $('#btnSwap').addEventListener('click', () => setStage(S.stage === 'elev' || S.stage === 'plan' ? (S.stage3 || 'design') : 'elev'));

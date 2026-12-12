@@ -188,6 +188,10 @@ body.locked .top, body.locked #main{display:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 .elev{position:absolute;inset:0;background:var(--paper);overflow:hidden;padding:56px 8px 8px} .elev svg{width:100%;height:100%;display:block;user-select:none;-webkit-user-select:none}
 .gl-msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--mute)}
+/* 결과 무대: Render(#stageStudio)는 3D 캔버스 자리를 통째로 쓰고, Video(#stageVideo)는 3D 캔버스를 위 58%로 줄인 뒤 아래 42%에 붙는다. 안쪽 내용은 c_studio.js·c_video.js가 그린다 */
+/* Render 결과 무대(studio): 부품 카탈로그(.pal)·속성(.inspector)을 숨기고 무대가 설계 화면 전체 폭을 쓴다. 안쪽 3열(원본 280 | 이미지 | 보정 320, 웹디자인팀 §1)은 c_studio.js가 #stageStudio 안에서 나눈다 */
+.design[data-stage="studio"]{grid-template-columns:minmax(0,1fr)}.design[data-stage="studio"] .pal,.design[data-stage="studio"] .inspector{display:none}.design[data-stage="studio"] .stage,.design[data-stage="studio"] .est,.design[data-stage="studio"] .draw{grid-column:1 / -1}
+.stage-mount{position:absolute;inset:0;z-index:3;background:var(--paper);overflow:auto}.stage-video{top:auto;height:42%;border-top:1px solid var(--ink)}.stage-body.video #gl{height:58%}.rpanel .btn.quiet{background:transparent;color:#fff;border-color:#9a9a9a}
 .ctx{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100% - 250px);background:var(--paper);border:1px solid var(--ink);border-radius:19px;padding:5px 8px 5px 14px;font-size:var(--fs-small)} .ctx b{font-weight:800;white-space:nowrap} .ctx .chips button{height:26px;padding:0 10px} .ctx .sep{width:1px;height:18px;background:var(--line)}
 .ctx.wide{max-width:calc(100% - 24px)} @container (max-width:580px){.elev{padding-top:100px}} /* 입면에는 '현재 작업' 미리보기가 없어 막대를 넓게 쓰고, 좁은 무대에서는 막대가 두 줄이 되어도 도면을 가리지 않게 위를 비운다 */
 .now{position:absolute;right:12px;top:12px;width:224px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden} .now header{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;font-size:var(--fs-small);color:var(--mute)} .now header b{color:var(--ink);font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .now canvas{display:block;width:100%;height:128px} .now p{padding:6px 10px 8px;font-size:var(--fs-small);color:var(--soft);line-height:1.4}
@@ -262,18 +266,22 @@ body.locked .top, body.locked #main{display:none}
       <div class="seg stage-tabs" id="stageTabs" aria-label="2D 도면 보기" hidden><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
       <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
+      <!-- 결과 묶음(웹디자인팀 §1): 설계 묶음(2D: #stageTabs 평면·입면 / 3D: #modeSeg 3D 작업·렌더링) 오른쪽. Render는 캡처가 있어야 열린다(c_ui.js renderTop) -->
+      <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
-      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button></div></details>
+      <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button><button type="button" class="btn quiet" id="roomReset">현재 공간 초기화</button></div></details>
     </div>
     <div class="stage-body" id="stageBody">
       <canvas id="gl" aria-label="드레스룸 3D 화면. 부품을 누르면 선택되고, 선택한 부품을 끌면 위치가 바뀝니다."></canvas>
       <div id="elev" class="elev" hidden></div>
       <div id="dims" class="dims" hidden></div>
       <div id="glMsg" class="gl-msg" hidden></div>
+      <section id="stageStudio" class="stage-mount" hidden aria-label="Render"></section>
+      <section id="stageVideo" class="stage-mount stage-video" hidden aria-label="Video"></section>
       <div class="ctx" id="ctx" hidden></div>
       <div class="now" id="now">
         <header><span>현재 작업</span><b id="nowTitle"></b></header>
@@ -285,7 +293,8 @@ body.locked .top, body.locked #main{display:none}
         <label><span>색온도 <b id="kVal">3000K</b></span><span class="range"><input type="range" id="kelvin" min="3000" max="6500" step="100" value="3000" aria-label="색온도"><b>6500K</b></span></label>
         <label><span>밝기 <b id="bVal">100%</b></span><span class="range"><input type="range" id="bright" min="50" max="160" step="5" value="100" aria-label="밝기"><b>160%</b></span></label>
         <label class="check"><input type="checkbox" id="edges"> 제품 외곽선 표시(펜으로 그은 듯한 선)</label>
-        <button type="button" class="btn" id="btnPng">렌더링 이미지 저장 (PNG)</button>
+        <button type="button" class="btn" id="btnCapture" title="현재 구도를 캡처해 Render 탭을 엽니다">Render로 보내기(캡처)</button><button type="button" class="btn quiet" id="btnPng">PNG 저장</button>
+        <p class="note" id="captureNote"></p>
         <p class="note">실시간 3D 검토용입니다. 실제 유리 반사·간접광을 계산하는 최종 CG 렌더링과 다를 수 있습니다.</p>
       </div>
     </div>
@@ -443,6 +452,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 <style>
 .validation{display:grid;gap:8px;margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#f6f7f8;font-size:var(--fs-small);line-height:1.65}.validation b,.validation span{display:block}.validation .btn{white-space:normal;text-align:left;height:auto;min-height:36px}.inspector .note{font-size:var(--fs-small);line-height:1.6}.inspector .tabs{margin:12px -4px;padding:0;flex-wrap:wrap}.inspector .group>h3{font-size:var(--fs-small)}.proposal{line-height:1.75}.proposal>svg{display:block;width:100%;max-height:460px;border:1px solid var(--line);margin:12px 0 24px}.proposal table{width:100%;border-collapse:collapse;margin:12px 0 24px}.proposal th,.proposal td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:var(--fs-small)}.proposal .bigimg{max-height:600px;object-fit:contain}.proposal h3{margin-top:24px}
 </style>
+<script>window.KS = window.KS || {};</script><!-- 결과 무대(Render·VR·Video) 조각 사이의 연결점. c_ui.js가 KS.onStage(name)·KS.setStage(name)·KS.lastCapture를, c_studio.js가 KS.studio를, c_video.js가 KS.video를 붙인다 -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/environments/RoomEnvironment.js"></script>

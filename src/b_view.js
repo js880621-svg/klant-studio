@@ -303,7 +303,8 @@ function initMain(){
   return true;
 }
 V.fit = function(){
-  if(!V.ok) return; const b = $('#stageBody'), w = b.clientWidth, hh = b.clientHeight; if(w < 2 || hh < 2) return;
+  if(!V.ok) return; let w = V.canvas.clientWidth, hh = V.canvas.clientHeight;   /* 캔버스 크기 기준(Video 무대에서는 #gl이 무대 위 58%만 쓴다). 캔버스가 안 보이면 무대 크기 */
+  if(w < 2 || hh < 2){ const b = $('#stageBody'); w = b.clientWidth; hh = b.clientHeight; } if(w < 2 || hh < 2) return;
   V.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix(); V.need = true;
   if(V.camPending){ const c = V.camPending; V.camPending = null; V.setCam(c); }
 };
@@ -336,39 +337,43 @@ V.buildRoom = function(){
   const source = V.wallSource(p), WB = source === 'imported' ? wallBoxes(p.walls) : null, customWalls = source === 'manual';
   let fx0 = 0, fx1 = W, fz0 = 0, fz1 = D;
   if(WB){ WB.forEach(b => { fx0 = Math.min(fx0, b.x0 * MM - .4); fx1 = Math.max(fx1, b.x1 * MM + .4); fz0 = Math.min(fz0, b.z0 * MM - .4); fz1 = Math.max(fz1, b.z1 * MM + .4); }); ft.repeat.set(Math.max(1, (fx1 - fx0) / 2.4), Math.max(1, (fz1 - fz0) / 2.4)); }
-  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); V.roomG.add(fl);
+  const fl = plane(fx1 - fx0, fz1 - fz0, floorM); fl.rotation.x = -Math.PI / 2; fl.position.set((fx0 + fx1) / 2, 0, (fz0 + fz1) / 2); fl.userData.idKey = 'floor'; V.roomG.add(fl);   /* idKey: 캡처 부위 ID 맵의 면 이름(idEntries) */
   V.wallG = null;
   if(WB || customWalls){ V.wallG = new THREE.Group(); V.roomG.add(V.wallG); }
   if(WB){
-    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; V.wallG.add(me); });
+    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; me.userData.idKey = wallKey(me.userData.side, 'wall:inner'); V.wallG.add(me); });   /* 가져온 벽 조각(최대 4,000개)은 둘레 4면 외에는 'wall:inner' 하나로 묶는다 — 조각마다 id를 주면 ID 한도 128을 넘는다 */
   } else if(customWalls){
     rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
-      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; V.wallG.add(me); });
+      wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; me.userData.idKey = wallKey(me.userData.side, 'wall:' + w.id); V.wallG.add(me); });
     });
   } else {
-    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; V.roomG.add(bw);
-    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; V.roomG.add(lw); }
-    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; V.roomG.add(rw); }
+    const bw = plane(W, H, wallM); bw.position.set(W / 2, H / 2, 0); bw.userData.kind = 'wall'; bw.userData.idKey = 'wall:far'; V.roomG.add(bw);
+    if(rm.left !== false){ const lw = plane(D, H, wallM); lw.rotation.y = Math.PI / 2; lw.position.set(0, H / 2, D / 2); lw.userData.kind = 'wall'; lw.userData.idKey = 'wall:left'; V.roomG.add(lw); }
+    if(rm.right !== false){ const rw = plane(D, H, wallM); rw.rotation.y = -Math.PI / 2; rw.position.set(W, H / 2, D / 2); rw.userData.kind = 'wall'; rw.userData.idKey = 'wall:right'; V.roomG.add(rw); }
   }
-  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); V.roomG.add(ce); V.ceil = ce;
+  const ce = plane(W, D, tmpMat(new THREE.MeshStandardMaterial({color:col('#f4f3f0'),roughness:.95,metalness:0,envMapIntensity:.2}))); ce.rotation.x = Math.PI / 2; ce.position.set(W / 2, H, D / 2); ce.userData.idKey = 'ceiling'; V.roomG.add(ce); V.ceil = ce;
+  /* 빈 프로젝트에서 공간 치수를 치는 동안 크기가 바로 보이도록 공간 윤곽 상자(EdgesGeometry). 3D 작업 모드 + 부품 0개일 때만 보인다(V.applyMode). 캡처·ID 맵에는 들어가지 않는다(overlay) */
+  const wire = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)), tmpMat(new THREE.LineBasicMaterial({color: col('#1a1a1a'), toneMapped: false, depthTest: false, transparent: true, opacity: .85})));
+  wire.position.set(W / 2, H / 2, D / 2); wire.renderOrder = 4; wire.raycast = function(){}; wire.userData.overlay = true; V.roomWire = wire; V.roomG.add(wire);
   const shell = new THREE.Group(), EXT = 9; V.shell = shell; V.roomG.add(shell);
   const stretch = (me,k) => { const uv=me.geometry.attributes.uv; for(let i=0;i<uv.count;i++) uv.setY(i,uv.getY(i)*k); uv.needsUpdate=true; return me; };
   if(source === 'rectangular'){
-    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); shell.add(f2);
-    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); shell.add(c2);
-    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); shell.add(l2); }
-    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); shell.add(r2); }
+    const f2 = stretch(plane(W,EXT,floorM),EXT/D); f2.rotation.x=-Math.PI/2; f2.position.set(W/2,0,D+EXT/2); f2.userData.idKey = 'floor'; shell.add(f2);
+    const c2 = plane(W,EXT,ce.material); c2.rotation.x=Math.PI/2; c2.position.set(W/2,H,D+EXT/2); c2.userData.idKey = 'ceiling'; shell.add(c2);
+    if(rm.left !== false){ const l2=plane(EXT,H,wallM); l2.rotation.y=Math.PI/2; l2.position.set(0,H/2,D+EXT/2); l2.userData.idKey = 'wall:left'; shell.add(l2); }
+    if(rm.right !== false){ const r2=plane(EXT,H,wallM); r2.rotation.y=-Math.PI/2; r2.position.set(W,H/2,D+EXT/2); r2.userData.idKey = 'wall:right'; shell.add(r2); }
   }
   const bb = num(rm.base,0);
   if(bb > 0 && source === 'rectangular'){
     const bm=tmpMat(new THREE.MeshStandardMaterial({color:col('#e2dfd9'),roughness:.7}));
-    V.roomG.add(box(rm.w,bb,10,bm,rm.w/2,bb/2,5));
-    if(rm.left !== false) V.roomG.add(box(10,bb,rm.d,bm,5,bb/2,rm.d/2));
-    if(rm.right !== false) V.roomG.add(box(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2));
+    const baseBox = (...a) => { const me = box(...a); me.userData.idKey = 'base'; V.roomG.add(me); };
+    baseBox(rm.w,bb,10,bm,rm.w/2,bb/2,5);
+    if(rm.left !== false) baseBox(10,bb,rm.d,bm,5,bb/2,rm.d/2);
+    if(rm.right !== false) baseBox(10,bb,rm.d,bm,rm.w-5,bb/2,rm.d/2);
   }
   if(rm.plan) Store.getImage(rm.plan).then(u => {
     if(!u || S.cur !== p) return;
-    new THREE.TextureLoader().load(u, t => { if(S.cur !== p) return; t.encoding = THREE.sRGBEncoding; const pm = new THREE.Mesh(new THREE.PlaneGeometry(W, D), tmpMat(new THREE.MeshBasicMaterial({map: t, transparent: true, opacity: .55, toneMapped: false}))); pm.rotation.x = -Math.PI / 2; pm.position.set(W / 2, .003, D / 2); V.roomG.add(pm); V.need = true; });
+    new THREE.TextureLoader().load(u, t => { if(S.cur !== p) return; t.encoding = THREE.sRGBEncoding; const pm = new THREE.Mesh(new THREE.PlaneGeometry(W, D), tmpMat(new THREE.MeshBasicMaterial({map: t, transparent: true, opacity: .55, toneMapped: false}))); pm.rotation.x = -Math.PI / 2; pm.position.set(W / 2, .003, D / 2); pm.userData.overlay = true; V.roomG.add(pm); V.need = true; });
   });
   const n = rm.w > 3600 ? 4 : (rm.w > 2000 ? 3 : 2);
   for(let i = 0; i < n; i++){
@@ -418,7 +423,9 @@ V.applyMode = function(){
   if(!V.ok) return; const rm = V.mode === 'render';
   if(V.ceil) V.ceil.visible = rm; if(V.shell) V.shell.visible = rm; V.spots.forEach(s => { s.visible = rm; }); V.discs.forEach(d => { d.visible = rm; }); V.leds.forEach(l => { l.visible = rm; });
   V.key.intensity = rm ? LOOK.fill : LOOK.keyD; V.key.castShadow = !rm; V.hemi.intensity = rm ? LOOK.hemiR : LOOK.hemiD; if(V.roomLight) V.roomLight.visible = rm; (V.roomMats || []).forEach(m => { m[0].envMapIntensity = rm ? m[1] * LOOK.envR : m[1]; }); V.markG.visible = !rm; V.selObjs.forEach(o => { o.visible = !rm; }); V.scene.background = rm ? col('#050505') : col('#f4f3f1');
-  V.r.toneMappingExposure = rm ? LOOK.expR * clamp(num(S.cur && S.cur.render && S.cur.render.bright, 100), 50, 160) / 100 : LOOK.expD; V.need = true;
+  V.r.toneMappingExposure = rm ? LOOK.expR * clamp(num(S.cur && S.cur.render && S.cur.render.bright, 100), 50, 160) / 100 : LOOK.expD;
+  if(V.roomWire) V.roomWire.visible = !rm && !!(S.cur && S.cur.parts && !S.cur.parts.length);   /* 공간 윤곽 상자: 3D 작업 모드의 빈 프로젝트에서만 */
+  V.need = true;
 };
 V.setCam = function(name){
   if(!V.ok || !S.cur) return; const rm = S.cur.room, W = rm.w * MM, D = rm.d * MM, H = rm.h * MM, cam = V.cam, low = V.mode === 'render';
@@ -451,21 +458,113 @@ V.renderStats = function(){
   return {method:'WebGL 실시간 검토',ledTotal,liveLedCount:V.leds.length,ledLimit:V.maxLiveLeds,approximation:ledTotal > V.maxLiveLeds,models:parts.map(p => Object.assign({partId:p.id},V.modelStatus(p))),message:ledTotal > V.maxLiveLeds ? '발광 표시는 전체 적용, 공간 조도 계산은 처음 ' + V.maxLiveLeds + '개 선반으로 제한됩니다.' : '실시간 조명·그림자 근사 표현이며 최종 물리 렌더링과 다를 수 있습니다.'};
 };
 V.load = function(){ if(!V.ok || !S.cur) return; V.buildRoom(); V.rebuild(); const c = S.cur.render && S.cur.render.camera; if(c && V.putCam(c)){ V.camPending = null; } else { V.setCam('home'); V.camPending = 'home'; } };
-/* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
-V.snap = function(w, hh, o){
-  if(!V.ok || !S.cur) return ''; o = o || {};
-  if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
-  const size = V.r.getSize(new THREE.Vector2()), pr = V.r.getPixelRatio(), keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark:V.markG.visible, selection:V.selObjs.map(x => [x,x.visible])};
+/* 캡처 크기 프리셋(3D디자인1팀 render-room §1): 모두 16의 배수, 긴 변 ≤ 2048. 기본 4:3 2048×1536. 저사양(maxTextureSize < 4096)·실패 시 1536×1152 폴백 */
+const SNAP_SIZES = {'4:3': [2048, 1536], '3:2': [2048, 1360], '16:10': [2048, 1280], '16:9': [2048, 1152], 'portrait': [1536, 2048]}, SNAP_FALLBACK = [1536, 1152], SNAP_LONG = 2048;
+V.snapSizes = SNAP_SIZES; V.snapFallback = SNAP_FALLBACK;
+V.snapSize = function(preset, maxTex){
+  const key = SNAP_SIZES[preset] ? preset : '4:3', cap = Number.isFinite(maxTex) ? maxTex : (V.ok && V.r.capabilities ? num(V.r.capabilities.maxTextureSize, 0) : 0);
+  const low = cap > 0 && cap < 4096, s = low ? SNAP_FALLBACK : SNAP_SIZES[key];
+  return {w: s[0], h: s[1], preset: key, fallback: low};
+};
+/* ───────── 캡처(Render로 보내기) 규격 — 3D디자인1팀 render-room-2026-12-11 §1·§3·§8 ─────────
+   V.snap(w, h, o): o = {mode, cam, type, q, id, fov, preset, fallback}. 기존처럼 dataURL 문자열을 돌려주고(썸네일 호출 호환, 기본 jpeg),
+   o.id가 참이면 캡처 규격으로 찍는다: PNG 기본, 16배수·긴 변 ≤ 2048, FOV 기본 40°(20–65°), 평면도 오버레이·공간 윤곽·외곽선·LED 디스크·선택 표시 숨김,
+   바깥 배경 중성 회색 #8a8a8a, 같은 카메라로 부위 ID 맵 1회 더 → {beauty, id, map, cam, meta}. 큰 크기가 실패하면 1536×1152로 한 번 다시 찍고, 부위가 128개를 넘으면 ID 맵만 생략한다(id·map null, meta.idSkipped) */
+const ID_LIMIT = 128, ID_HUE = 137.508, ID_L = [50, 32, 68];
+function hslHex(h, s, l){
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const rgb = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return '#' + rgb.map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+}
+/* 부위 ID 팔레트: i번째 → HSL(hue = i·137.508° mod 360, S 100%, L 50/32/68% 순환). 검정 #000000은 배경 전용. 한도 128(N ≤ 128에서 두 색의 RGB 최대 채널 차 ≥ 11) */
+function idColor(i){ return hslHex((i * ID_HUE) % 360, 100, ID_L[i % 3]); }
+/* 장면 해시: 공간 치수 + 부품(id·종류·위치·치수, 순서 무관)의 FNV-1a 32비트, 8자리 hex. 캡처가 어느 장면에서 나왔는지 대조하는 용도 */
+function sceneHash(p){
+  const rm = (p && p.room) || {}, parts = ((p && p.parts) || []).map(x => [x.id, x.type, x.x, x.y, x.w, x.h, x.d].map(v => v == null ? '' : v).join(',')).sort();
+  const s = [rm.w, rm.d, rm.h].join('x') + '|' + parts.join(';'); let hsh = 0x811c9dc5;
+  for(let i = 0; i < s.length; i++){ hsh ^= s.charCodeAt(i); hsh = Math.imul(hsh, 0x01000193) >>> 0; }
+  return hsh.toString(16).padStart(8, '0');
+}
+const wallKey = (side, alt) => side && side.far ? 'wall:far' : side && side.near ? 'wall:near' : side && side.left ? 'wall:left' : side && side.right ? 'wall:right' : alt;
+const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽', 'wall:inner': '안쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
+/* 캡처 부위 목록(색 순서): 공간 면(바닥·천장·벽·걸레받이, roomG의 idKey) → 부품(p.parts 순서, 1색 = 1부품 = userData.partId). 개구부는 벽에 뚫린 구멍이라 따로 메쉬가 없다 */
+function idEntries(p){
+  const list = [], seen = new Set(), add = (id, kind, name) => { if(id == null || seen.has(String(id))) return; seen.add(String(id)); list.push({id: String(id), kind, name}); };
+  if(V.ok) V.roomG.traverse(o => { if(o.isMesh && o.userData.idKey){ const k = o.userData.idKey; add(k, k.indexOf('wall:') === 0 ? 'wall' : k, ROOM_KO[k] || ('벽 ' + k.slice(5))); } });
+  const n = {}; ((p && p.parts) || []).forEach(x => { n[x.type] = (n[x.type] || 0) + 1; add(x.id, 'part', (PART_KO[x.type] || x.type || '부품') + ' ' + n[x.type]); });
+  return list;
+}
+V.idColor = idColor; V.idLimit = ID_LIMIT; V.sceneHash = sceneHash; V.idEntries = idEntries; V.hslHex = hslHex;
+/* 부위 ID 맵: beauty 직후 같은 카메라·같은 벽 숨김 상태로 1회 더 그린다. AA 없는 렌더타깃(Nearest·RGBA8·Linear), 톤매핑 끔, 배경 #000,
+   roomG·partsG의 메쉬 재질을 부위별 단색 MeshBasicMaterial(toneMapped:false)로 바꾸고 Line·Sprite·부위 없는 메쉬(디스크·오버레이)는 숨긴다 → readRenderTargetPixels → Y 뒤집기 → PNG. finally로 모두 복원 */
+function renderIdMap(w, hh, entries){
+  const r = V.r, index = new Map(entries.map((e, i) => [e.id, i])), mats = entries.map((e, i) => new THREE.MeshBasicMaterial({color: new THREE.Color(idColor(i)), toneMapped: false, fog: false}));
+  const swapped = [], hidden = [], keep = {bg: V.scene.background, tone: r.toneMapping, target: r.getRenderTarget()};
+  const keyOf = o => { let n = o; while(n && n !== V.partsG && n !== V.roomG){ if(n.userData.partId != null) return String(n.userData.partId); if(n.userData.idKey) return n.userData.idKey; n = n.parent; } return null; };
+  let rt = null;
   try{
-    V.r.setPixelRatio(1); V.r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
+    [V.roomG, V.partsG].forEach(g => g.traverse(o => {
+      if(o === g || !o.visible) return;
+      if(o.isMesh){ const k = keyOf(o), i = k == null ? undefined : index.get(k); if(i === undefined){ hidden.push(o); o.visible = false; } else { swapped.push([o, o.material]); o.material = mats[i]; } }
+      else if(o.isLine || o.isSprite || o.isPoints){ hidden.push(o); o.visible = false; }
+    }));
+    rt = new THREE.WebGLRenderTarget(w, hh, {minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, encoding: THREE.LinearEncoding, depthBuffer: true, stencilBuffer: false, samples: 0, generateMipmaps: false});
+    V.scene.background = new THREE.Color(0, 0, 0); r.toneMapping = THREE.NoToneMapping;
+    r.setRenderTarget(rt); r.render(V.scene, V.cam);
+    const buf = new Uint8Array(w * hh * 4); r.readRenderTargetPixels(rt, 0, 0, w, hh, buf);
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = hh; const cx = cv.getContext('2d'), img = cx.createImageData(w, hh), row = w * 4;
+    for(let y = 0; y < hh; y++) img.data.set(buf.subarray((hh - 1 - y) * row, (hh - y) * row), y * row);   /* WebGL은 아래 줄부터 → 위 줄부터로 */
+    for(let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+    cx.putImageData(img, 0, 0);
+    return {png: cv.toDataURL('image/png'), entries: entries.map((e, i) => ({hex: idColor(i), id: e.id, kind: e.kind, name: e.name}))};
+  } finally {
+    r.setRenderTarget(keep.target); r.toneMapping = keep.tone; V.scene.background = keep.bg;
+    swapped.forEach(x => { x[0].material = x[1]; }); hidden.forEach(o => { o.visible = true; }); mats.forEach(m => m.dispose()); if(rt) rt.dispose();
+  }
+}
+/* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
+function snapOnce(w, hh, o, entries, skip){
+  const r = V.r, size = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio();
+  const keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark: V.markG.visible, selection: V.selObjs.map(x => [x, x.visible]), bg: entries ? V.scene.background : null, hidden: []};
+  const hide = obj => { if(obj && obj.visible){ keep.hidden.push(obj); obj.visible = false; } };
+  try{
+    r.setPixelRatio(1); r.setSize(w, hh, false); V.cam.aspect = w / hh; V.cam.updateProjectionMatrix();
     if(o.mode && o.mode !== V.mode){ V.mode = o.mode; V.applyMode(); }
     if(o.cam){ if(typeof o.cam === 'string') V.setCam(o.cam); else if(!V.putCam(o.cam)) throw new Error('저장 카메라 정보를 확인하세요.'); }
+    if(entries){
+      V.cam.fov = clamp(num(o.fov, num(S.cur.render && S.cur.render.fov, 40)), 20, 65); V.cam.updateProjectionMatrix();   /* 캡처 FOV 기본 40°(수직), 허용 20–65° */
+      /* 캡처에는 평면도 오버레이·공간 윤곽·외곽선(render.edges)·LED 디스크를 넣지 않고, 바깥 배경은 중성 회색(검정은 AI가 '공간 없음'으로 읽을 위험) */
+      V.discs.forEach(hide); V.roomG.traverse(x => { if(x.userData.overlay) hide(x); }); V.partsG.traverse(x => { if(x.isLine || x.isSprite) hide(x); });
+      V.scene.background = new THREE.Color(0x8a8a8a);   /* r147은 clear 색을 인코딩 없이 그대로 쓰므로(WebGLBackground.setClear) 변환하지 않아야 PNG에 #8a8a8a로 남는다 */
+    }
     V.selObjs.forEach(x => { x.visible = false; }); V.markG.visible = false;
-    V.cullWalls(); V.r.render(V.scene, V.cam); return V.canvas.toDataURL(o.type || 'image/jpeg', o.q || .8);
+    V.cullWalls(); r.render(V.scene, V.cam);
+    const beauty = V.canvas.toDataURL(o.type || (entries ? 'image/png' : 'image/jpeg'), o.q || .8);
+    if(!entries) return beauty;
+    const idm = skip ? null : renderIdMap(w, hh, entries), cam = V.cameraSnapshot();   /* 부위가 한도를 넘으면(skip) ID 맵만 생략한다 */
+    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback};
+    if(skip) meta.idSkipped = skip;
+    return {beauty, id: idm ? idm.png : null, map: idm ? {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries} : null, cam, meta};
   } finally {
+    keep.hidden.forEach(x => { x.visible = true; });   /* applyMode보다 먼저: 모드 복원이 디스크·윤곽 상자의 보임 여부를 다시 정한다 */
     if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
-    V.r.setPixelRatio(pr); V.r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
+    if(entries) V.scene.background = keep.bg;
+    r.setPixelRatio(pr); r.setSize(size.x, size.y, false); V.cam.aspect = keep.aspect; V.cam.fov = keep.fov; V.cam.updateProjectionMatrix(); V.putCam(keep.cam);
     keep.selection.forEach(x => { x[0].visible = x[1]; }); V.markG.visible = keep.mark; V.cullWalls(); V.need = true;
+  }
+}
+V.snap = function(w, hh, o){
+  o = o || {}; if(!V.ok || !S.cur) return o.id ? null : '';
+  if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
+  if(!o.id) return snapOnce(w, hh, o);
+  if(w % 16 || hh % 16 || Math.max(w, hh) > SNAP_LONG) throw new Error('캡처 크기는 16의 배수, 긴 변 ' + SNAP_LONG + 'px 이하여야 합니다.');
+  /* 부위가 한도(128)를 넘어도 캡처는 한다: id·map은 null, meta.idSkipped = {count, limit} (Render 쪽은 부위 선택 도구만 숨긴다) */
+  const entries = idEntries(S.cur), skip = entries.length > ID_LIMIT ? {count: entries.length, limit: ID_LIMIT} : null;
+  try{ return snapOnce(w, hh, o, entries, skip); }
+  catch(e){
+    if(w === SNAP_FALLBACK[0] && hh === SNAP_FALLBACK[1]) throw e;
+    return snapOnce(SNAP_FALLBACK[0], SNAP_FALLBACK[1], Object.assign({}, o, {fallback: true}), entries, skip);   /* 큰 크기 실패(메모리·컨텍스트) → 1536×1152로 한 번만 다시 */
   }
 };
 
