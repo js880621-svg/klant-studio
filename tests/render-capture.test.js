@@ -268,6 +268,27 @@ test('공간 초기화: 치수·벽·배치·campath를 비우고 캡처를 닫�
   assert.equal(ctx.reviveCapture(), false, '두 번 살리지 않는다');
 });
 
+test('프로젝트를 열면 다른 프로젝트의 캡처(lastCapture)·초기화 보관본(captureUndo)을 비운다(meta.projectId 기준), 초기화는 같은 프로젝트 캡처만 보관한다', () => {
+  const ctx = {window: {KS: {}}};
+  vm.createContext(ctx);
+  vm.runInContext(sourceBetween(ui, 'function dropOtherCapture(id){', 'function openProject(p)') + '\nthis.drop = dropOtherCapture;', ctx);
+  const K = ctx.window.KS, a = {beauty: 'data:image/png;base64,a', meta: {projectId: 'A'}};
+  K.lastCapture = a; K.captureUndo = {capture: a, hash: 'h', projectId: 'A'};
+  ctx.drop('A'); assert.equal(K.lastCapture, a, '같은 프로젝트를 다시 열면 둔다'); assert.ok(K.captureUndo);
+  ctx.drop('B'); assert.equal(K.lastCapture, null, 'B를 열면 A 캡처를 닫는다'); assert.equal(K.captureUndo, null, 'A 보관본도 버린다(B에서 되살아나지 않게)');
+  K.lastCapture = {beauty: 'x'}; ctx.drop('B'); assert.equal(K.lastCapture, null, 'projectId 없는 캡처도 비운다');
+  /* setCur가 실제로 부른다 */
+  assert.match(sourceBetween(ui, 'function setCur(p){', 'function dropOtherCapture'), /dropOtherCapture\(S\.cur\.id\)/);
+  /* 초기화: 다른 프로젝트의 캡처가 남아 있으면 닫기만 하고 보관하지 않는다 */
+  const ctx2 = {S: {stage: 'design', cur: {id: 'B', room: {}, parts: [], render: {cams: []}}}, V: {ok: false, sceneHash: () => 'h'}, window: {KS: {lastCapture: a}},
+    $$: () => [], inWork: () => true, blankProject: () => ({room: {w: 3200, d: 2000, h: 2400}, wall: 'white'}), fmt: String, h: (tag, x) => x,
+    openDlg(t, b, f){ ctx2.dlg = {f}; }, closeDlg(){}, noteEdit(){}, renderDesign(){}, drawNow(){}, toast(){}, renderTop(){}, applyStage(){}};
+  vm.createContext(ctx2);
+  vm.runInContext(sourceBetween(ui, 'function resetRoom(){', '/* 입면에서 끌어 옮기기') + '\nthis.resetRoom = resetRoom;', ctx2);
+  ctx2.resetRoom(); ctx2.dlg.f.find(b => b.text === '초기화').onclick();
+  assert.equal(ctx2.window.KS.lastCapture, null); assert.equal(ctx2.window.KS.captureUndo, undefined, '다른 프로젝트 캡처는 되살릴 보관본을 만들지 않는다');
+});
+
 test('WebGL이 없어도 결과 무대 전환은 터지지 않고 KS.onStage는 불린다', () => {
   const a = stageHarness(); a.V.ok = false; a.window.KS.lastCapture = {};
   a.show('design'); assert.equal(a.S.stage, 'elev');
