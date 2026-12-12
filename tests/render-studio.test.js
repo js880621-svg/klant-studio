@@ -160,3 +160,11 @@ test('stage notifications: open capture → space reset → plan → undo restor
   // 목록에서 고른 이전 캡처는 다른 무대를 다녀와도 유지
   cur = 'data:old'; assert.equal(step(cap, 'design'), 'keep'); assert.equal(step(cap, 'studio'), 'keep'); assert.equal(cur, 'data:old');
 });
+
+test('render.bytes = dataURL 실제 바이트(base64 글자 수 × 3/4 − 채움), 글자 수가 아님', () => {
+  const raw = Buffer.from('abcdefghij'), u = 'data:image/webp;base64,' + raw.toString('base64');
+  assert.equal(R.dataUrlBytes(u), 10); assert.notEqual(R.dataUrlBytes(u), u.length);
+  for(const n of [0, 1, 2, 3, 1000, 716799]) assert.equal(R.dataUrlBytes('data:image/jpeg;base64,' + Buffer.alloc(n).toString('base64')), n, n + '바이트');
+  assert.equal(R.dataUrlBytes(''), 0); assert.equal(R.dataUrlBytes('없음'), 0);
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8'); assert.match(src, /bytes: dataUrlBytes\(fit\.out\)/);
+});

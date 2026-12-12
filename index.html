@@ -3924,7 +3924,7 @@ if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.adjust
               cam: V.cameraSnapshot(), meta: {projectId, projectName, capturedAt(ISO), camera, size:[w,h], sceneHash}}
    1단계: 유료 AI 호출 없음("AI 수정" 탭은 안내만). 보정은 c_adjust.js(KS.adjust) 엔진이 미리보기(≤1100px)와 Save PNG(원본 크기)를 같은 수식으로 만든다.
    마스크 2장(보호 = 검정 45% + 흰 1px 테두리, 수정 = --danger 40%)은 이미지 해상도 캔버스. 겹치면 보호 우선. 보호 픽셀은 보정에서도 원본을 유지한다.
-   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 Store.putImage 로 저장하고 S.cur.renders 에 참조를 둔다. 제안서(proposal)에는 넣지 않는다(사장 결정 전).
+   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 S.cur.renders 에 참조를 두고, 이미지는 프로젝트를 저장할 때 Store.keepImage 로 올린다(flushPending). 제안서(proposal)에는 넣지 않는다(사장 결정 전).
    앞부분(순수 로직)은 DOM 없이 node 시험(tests/render-studio.test.js)으로 검증하고, 뒷부분이 화면이다. 전역은 RenderStudio 와 window.KS.studio 만 만든다. */
 const RenderStudio = (() => {
 'use strict';
@@ -4034,6 +4034,12 @@ function fitUnder(encode, o){
   }
   return null;
 }
+/* dataURL(base64)의 실제 바이너리 바이트 수(글자 수의 약 3/4). render.bytes 는 이 값이다. ATTACH_MAX 는 Firestore 문서 한도 때문에 글자 수 기준 그대로 */
+function dataUrlBytes(u){
+  const s = String(u || ''), i = s.indexOf(','); if(i < 0) return 0;
+  const b = s.slice(i + 1), pad = b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0;
+  return /;base64$/.test(s.slice(0, i)) ? Math.max(0, Math.floor(b.length * 3 / 4) - pad) : b.length;
+}
 /* 되돌리기 ≤ 6: push(바꾸기 전 상태) → undo() 가 되돌릴 상태를 준다 */
 function createHistory(cap){
   const st = []; cap = cap || MAX_UNDO;
@@ -4072,7 +4078,7 @@ function captureStep(seen, last, curBeauty, isStudio){
   if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
   return {act, seen: last && last.beauty || null};
 }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -4552,15 +4558,22 @@ async function attach(st){
     const full = renderFull(st), webp = supportsWebp(), type = webp ? 'image/webp' : 'image/jpeg';
     const enc = (side, q) => { const p = shrinkPlan(full.width, full.height, side), c = cvs(p.w, p.h), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, p.w, p.h); x.drawImage(full, 0, 0, p.w, p.h); return c.toDataURL(type, q); };
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
-    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = await Store.putImage(fit.out);
+    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: fit.out.length,
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: dataUrlBytes(fit.out),
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(fit.out.length / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
+/* 첨부 이미지는 "프로젝트 저장" 때 저장소에 올린다(c_draw.js dwgFlush와 같은 방식). 저장하지 않고 닫으면 메모리(IMG)에만 있다가 사라져 고아 이미지 문서가 남지 않는다 */
+const PEND = new Set();
+async function flushPending(p, owner){
+  const refs = (p && Array.isArray(p.renders) ? p.renders : []).map(r => r && r.imageRef).filter(id => PEND.has(id));
+  for(const id of refs){ if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'}; if(IMG.has(id)){ await Store.keepImage(id, IMG.get(id)); PEND.delete(id); } }
+}
+function dropAttached(id){ if(PEND.has(id)){ PEND.delete(id); IMG.delete(id); } else Store.dropImage(id); }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
 function markEdited(){ if(typeof S !== 'undefined') S.dirty = true; if(typeof noteEdit === 'function') noteEdit(); if(typeof updateSaveStatus === 'function') updateSaveStatus(); }
 function renderAttachList(){
@@ -4570,7 +4583,7 @@ function renderAttachList(){
   list.slice().reverse().forEach(r => {
     const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
-      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); Store.dropImage(r.imageRef); renderAttachList(); }})));
+      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
 }
 /* ── 공개 API ── */
@@ -4620,7 +4633,7 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, flushPending, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
 /* ───────── Video 탭 (개발2팀 작업자 C): 평면 미니맵에 카메라 지점 2–8개 → three.js 미리보기 재생 → WebM 녹화. 비용 0, 외부 호출 없음.
@@ -5957,7 +5970,7 @@ async function saveCurrent(){
   try{
     snapshot.cat=catOf(snapshot);snapshot.total=estimate(snapshot).total;snapshot.count=snapshot.parts.length;if(V.ok)snapshot.render.camera=V.getCam();
     if(V.ok){ try{snapshot.thumb=V.snap(640,400,{cam:'front',mode:'render',q:.72});}catch(_){} }
-    await dwgFlush(snapshot,owner);if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
+    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending)await RenderStudio.flushPending(snapshot,owner);if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
     if(S.cur===p){p.revision=result.revision;p.updatedAt=result.updatedAt;p.versions=result.versions;p.thumb=result.thumb;S.dirty=HISTORY.edit!==edit;HISTORY.last=JSON.stringify(historyValue(p));if(!S.dirty)Store.clearDraft(p.id);else Store.saveDraft(p);S.pSel=p.id;S.pcat=p.cat;S.seg=p.seg;LS.set('klant.lastProject.'+Store.ownerKey(),p.id);}
     toast('v'+result.revision+' 저장 완료'+(S.dirty?' · 이후 변경은 아직 저장되지 않았습니다.':''));
   }catch(e){
