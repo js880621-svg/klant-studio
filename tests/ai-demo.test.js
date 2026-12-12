@@ -67,11 +67,12 @@ test('proposal refs: only AI renders, "가구·소품 추가" excluded, labelled
   const {f, L} = workflowRefs();
   assert.equal(L, '참고(AI 실사화 · 실제 제품과 다를 수 있음)');
   const R = [{imageRef: 'i0', ai: false}, {imageRef: 'i1', ai: true, aiTask: 'photoreal', size: [1600, 1200]}, {imageRef: 'i2', ai: true, aiTask: 'add', noProposal: true},
-    {imageRef: 'i3', ai: true, aiTask: 'add'}, {imageRef: 'i4', ai: true, noProposal: true}, {imageRef: 'i5', ai: true}, {imageRef: '', ai: true}, {imageRef: 'i6', ai: true, aiTask: 'material', demo: true}];
-  const out = f(R); assert.deepEqual(out.map(x => x.imageRef), ['i1', 'i5', 'i6']); assert.ok(out.every(x => x.label === L));
-  assert.equal(out[2].demo, true); assert.deepEqual(out[0].size, [1600, 1200]);
+    {imageRef: 'i3', ai: true, aiTask: 'add'}, {imageRef: 'i4', ai: true, noProposal: true}, {imageRef: 'i5', ai: true}, {imageRef: '', ai: true, aiTask: 'photoreal'}, {imageRef: 'i6', ai: true, aiTask: 'material', demo: true},
+    {imageRef: 'i7', ai: true, aiTask: null, noProposal: true}, {imageRef: 'i8', ai: true, aiTask: 'external'}];
+  const out = f(R); assert.deepEqual(out.map(x => x.imageRef), ['i1', 'i6', 'i8'], 'unknown task (imported / legacy) excluded, explicit external included'); assert.ok(out.every(x => x.label === L));
+  assert.equal(out[1].demo, true); assert.deepEqual(out[0].size, [1600, 1200]);
   assert.deepEqual(f(undefined).length, 0);
-  assert.equal(f(Array.from({length: 7}, (_, i) => ({imageRef: 'x' + i, ai: true}))).length, 4);
+  assert.equal(f(Array.from({length: 7}, (_, i) => ({imageRef: 'x' + i, ai: true, aiTask: 'photoreal'}))).length, 4);
   const src = fs.readFileSync(path.join(ROOT, 'src/c_workflow.js'), 'utf8');
   assert.match(src, /quote:clone\(q\),camera:[^;]*refs:proposalRefs\(p\.renders\)/);
 });

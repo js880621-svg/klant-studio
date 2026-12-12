@@ -191,7 +191,14 @@ async function pruneMissing(p){
   const n = p.renders.length - keep.length; p.renders = keep; return n;
 }
 function dropAttached(id){ const M = memImg(); if(PEND.has(id)){ PEND.delete(id); if(M) M.delete(id); } else Store.dropImage(id); }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, PEND, stripPending, flushPending, pruneMissing, lruGet, lruSet, capsLimit};
+/* 첨부 기록의 AI 표시(개발3팀 N3): "완성 이미지 불러오기"로 가져온 외부 이미지는 무엇을 한 결과인지 모르므로 기본으로 제안서 참고에서 뺀다.
+   사람이 "제안서 참고로 넣기"를 체크했을 때만 aiTask 'external'로 넣는다. 앱 안 AI 결과는 작업 종류를 그대로(가구·소품 추가는 noProposal) */
+function aiAttachFlags(ai, includeExternal){
+  if(!ai) return {ai: false, aiTask: null, noProposal: false, demo: false};
+  if(ai.external) return {ai: true, aiTask: includeExternal ? 'external' : null, noProposal: !includeExternal, demo: false};
+  return {ai: true, aiTask: ai.task || null, noProposal: !!ai.noProposal || ai.task === 'add', demo: !!ai.demo};
+}
+const API = {MAX_UNDO, aiAttachFlags, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, PEND, stripPending, flushPending, pruneMissing, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -359,6 +366,9 @@ function mount(el){
   ui.capList = h('select', {'aria-label': '캡처 목록', onchange: e => { const st = CAPS[Number(e.target.value)]; if(st) activate(st).catch(() => say('캡처 이미지를 읽지 못했습니다.')); }});
   ui.fileIn = h('input', {type: 'file', id: 'stImport', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(cur && f) importFile(cur, f); }});
   ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
+  ui.refChk = h('input', {type: 'checkbox', id: 'stRefExternal'});
+  ui.refRow = h('div', {class: 'st-refrow', hidden: true}, h('label', {class: 'check', for: 'stRefExternal'}, ui.refChk, h('span', {text: '불러온 이미지를 제안서 참고로 넣기'})),
+    h('p', {class: 'note', text: '불러온 외부 이미지는 기본으로 제안서에 넣지 않습니다. 가구·소품을 추가한 결과가 아닐 때만 체크하세요. 넣으면 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 표시됩니다.'}));
   ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
   const left = h('aside', {class: 'st-left', 'aria-label': '원본과 주고받기'},
     h('div', {class: 'st-srcbox'}, h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
@@ -369,7 +379,7 @@ function mount(el){
     ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
     h('button', {type: 'button', class: 'btn sm', text: '완성 이미지 불러오기', onclick: () => { if(cur) ui.fileIn.click(); }}), ui.fileIn,
     h('p', {class: 'note', text: 'PNG·JPG·WEBP, 12MiB 이하, 원본과 같은 픽셀 크기만 받습니다. 불러온 이미지는 After에 놓이고 AI 배지가 붙습니다.'}),
-    h('h2', {text: '프로젝트 첨부'}), ui.attach,
+    h('h2', {text: '프로젝트 첨부'}), ui.refRow, ui.attach,
     h('p', {class: 'note', text: '긴 변 1600px·0.7MB 이하 축소본만 프로젝트에 저장합니다. 원본 PNG는 Save PNG로 내려받습니다. 제안서에는 넣지 않습니다.'}),
     ui.attachList);
   /* 가운데: 보기 전환 · 도구 · 이미지 · 비교 · 아래 줄 */
@@ -517,7 +527,7 @@ function showEmpty(on){ if(!ui) return; ui.view.hidden = on; ui.empty.hidden = !
 function clearCurrent(){
   cur = null; drag = null; CAPS.length = 0; if(!ui) return;
   showEmpty(true); ui.thumb.removeAttribute('src'); ui.srcName.textContent = '캡처 없음'; ui.srcInfo.textContent = ''; ui.idNote.hidden = true; ui.idNote.textContent = '';
-  ui.badge.hidden = true; ui.cmpRow.hidden = true; ui.footNote.textContent = ''; ui.exportNote.textContent = EXPORT_NOTE(true); renderCapList();
+  ui.badge.hidden = true; ui.refRow.hidden = true; ui.refChk.checked = false; ui.cmpRow.hidden = true; ui.footNote.textContent = ''; ui.exportNote.textContent = EXPORT_NOTE(true); renderCapList();
 }
 function renderCapList(){ if(!ui) return; ui.capList.textContent = ''; CAPS.forEach((st, i) => ui.capList.append(h('option', {value: String(i), text: '캡처 ' + (i + 1) + ' · ' + st.W + '×' + st.H + (st.cap.meta.capturedAt ? ' · ' + String(st.cap.meta.capturedAt).replace('T', ' ').slice(5, 16) : ''), selected: st === cur}))); if(!CAPS.length) ui.capList.append(h('option', {value: '', text: '3D에서 캡처하면 열립니다'})); }
 function syncPanel(st){
@@ -530,6 +540,7 @@ function syncPanel(st){
   ui.view.dataset.tool = st.tool; ui.view.dataset.view = st.view; ui.cmpRow.hidden = st.view !== 'compare'; ui.cmp.value = Math.round(st.cmp * 1000);
   ui.badge.hidden = !st.ai; ui.undo.textContent = '되돌리기 ' + st.hist.size + '/' + MAX_UNDO; ui.undo.disabled = !st.hist.size;
   if(st.ai) ui.badge.textContent = badgeText(st.ai);
+  const ext = !!(st.ai && st.ai.external); if(ui.refRow.hidden === ext){ ui.refRow.hidden = !ext; ui.refChk.checked = false; }
   ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + badgeText(st.ai) + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
   const hasRegion = maskU8(st, 'edit').count > 0, lab = scopeLabel(st.sel, st.entries, hasRegion), canSel = lab !== '전체';
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
@@ -672,7 +683,7 @@ async function importFile(st, file){
   let img = null; const url = URL.createObjectURL(file); try{ img = await loadImg(url); }catch(e){ img = null; } finally { URL.revokeObjectURL(url); }
   if(!img){ say('이미지를 읽지 못했습니다.'); return; }
   const sz = checkImportSize({w: img.naturalWidth, h: img.naturalHeight}, {w: st.W, h: st.H}); if(!sz.ok){ say(sz.reason); return; }
-  const before = snapshot(st); st.ai = {img, name: file.name, size: file.size, at: Date.now()}; buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
+  const before = snapshot(st); st.ai = {img, name: file.name, size: file.size, at: Date.now(), task: null, external: true, noProposal: true}; buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
   say('완성 이미지를 After로 불러왔습니다. 원본과 대조해 가구 형상이 유지됐는지 확인하세요.');
 }
 async function attach(st){
@@ -685,11 +696,11 @@ async function attach(st){
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
     const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, aiTask: st.ai && st.ai.task || null, noProposal: !!(st.ai && st.ai.noProposal), demo: !!(st.ai && st.ai.demo), size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), model: null, ...aiAttachFlags(st.ai, ui.refChk.checked), size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. ' + (!st.ai ? '제안서에는 넣지 않습니다.' : st.ai.noProposal ? '가구·소품 추가 결과라 제안서에는 넣지 않습니다.' : '다음 고객 제안부터 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 들어갑니다.'));
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. ' + (!st.ai ? '제안서에는 넣지 않습니다.' : S.cur.renders[S.cur.renders.length - 1].noProposal ? (st.ai.external ? '불러온 이미지라 제안서에는 넣지 않습니다.' : '가구·소품 추가 결과라 제안서에는 넣지 않습니다.') : '다음 고객 제안부터 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 들어갑니다.'));
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
@@ -700,7 +711,7 @@ function renderAttachList(){
   if(!list.length){ ul.append(h('li', {class: 'note', text: '첨부한 이미지가 없습니다.'})); return; }
   list.slice().reverse().forEach(r => {
     const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
-    ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
+    ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' + (r.noProposal || !r.aiTask || r.aiTask === 'add' ? ' · 제안서 제외' : ' · 제안서 참고') : '')})),
       h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
 }
