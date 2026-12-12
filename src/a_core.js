@@ -880,6 +880,18 @@ const Store = {
     if(u) IMG.set(key, u);
     return u;
   },
+  /* 이미지 문서가 있는지: true(있음) · false(문서가 확실히 없음) · null(읽기 오류·권한 등으로 모름). getImage와 달리 오류를 "없음"으로 삼키지 않는다(Render 첨부 정리용) */
+  async imageExists(id, ownerUid){
+    if(!id) return false;
+    const owner = ownerUid || (this.mode === 'account' && S.cur && S.cur.ownerUid) || this.uid;
+    if(this.mode === 'account' && owner !== this.uid && !S.admin) return null;
+    const key = this.mode === 'account' && owner !== this.uid ? owner + '::' + id : id;
+    if(IMG.has(key)) return true;
+    try{
+      if(this.mode === 'account'){ const s = await this.db.collection('data/users/' + owner + '/lists/images').doc(id).get(); return s.exists ? true : false; }
+      const raw = localStorage.getItem('klant.images.v1'); if(raw == null) return false; const im = JSON.parse(raw); return !!(im && im[id]);
+    }catch(e){ return null; }
+  },
   dropImage(id){
     /* 저장 이력·제안·휴지통에서 참조하는 원본은 보존한다. */
     const known = [].concat(S.projects || [], S.trashProjects || [], S.cur ? [S.cur] : []);

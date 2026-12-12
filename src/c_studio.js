@@ -167,19 +167,24 @@ const PEND = new Set();
 const memImg = () => typeof IMG !== 'undefined' ? IMG : null;
 function stripPending(p){ if(p && Array.isArray(p.renders)) p.renders = p.renders.filter(r => !(r && PEND.has(r.imageRef))); return p; }
 async function flushPending(p, owner){
-  if(!p || !Array.isArray(p.renders)) return 0; const M = memImg(); let dropped = 0;
+  const dropped = []; if(!p || !Array.isArray(p.renders)) return dropped; const M = memImg();
   for(const r of p.renders.slice()){
     const id = r && r.imageRef; if(!PEND.has(id)) continue;
     if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'};
     if(M && M.has(id)){ await Store.keepImage(id, M.get(id)); PEND.delete(id); }
-    else { PEND.delete(id); p.renders = p.renders.filter(x => x !== r); dropped++; }   /* 이미지가 사라진 보류 첨부(로그아웃 등)는 참조째 뺀다 */
+    else { PEND.delete(id); p.renders = p.renders.filter(x => x !== r); dropped.push(id); }   /* 이미지가 사라진 보류 첨부(로그아웃 등)는 참조째 뺀다 */
   }
   return dropped;
 }
-/* 임시 저장본 복원 등으로 들어온 첨부 가운데 이미지가 어디에도 없는 것(보류도 아니고 저장소에도 없음)을 뺀다. 뺀 개수를 돌려준다 */
+/* flushPending 은 뺀 imageRef 목록을 돌려준다.
+   임시 저장본 복원 등으로 들어온 첨부 가운데 이미지가 어디에도 없는 것(보류도 아니고 저장소에도 없음)을 뺀다. 뺀 개수를 돌려준다 */
 async function pruneMissing(p){
   if(!p || !Array.isArray(p.renders) || !p.renders.length) return 0; const keep = [];
-  for(const r of p.renders){ const id = r && r.imageRef; let u = null; if(id && PEND.has(id)) u = 1; else if(id){ try{ u = await Store.getImage(id); }catch(e){ u = null; } } if(u) keep.push(r); }
+  for(const r of p.renders){   /* 문서가 확실히 없을 때(false)만 뺀다. 읽기 오류·권한 등으로 모르면(null) 남긴다 → 오프라인에서 정상 첨부를 지우지 않음 */
+    const id = r && r.imageRef; let ex = false;
+    if(id && PEND.has(id)) ex = true; else if(id){ try{ ex = await Store.imageExists(id, p.ownerUid); }catch(e){ ex = null; } }
+    if(ex !== false) keep.push(r);
+  }
   const n = p.renders.length - keep.length; p.renders = keep; return n;
 }
 function dropAttached(id){ const M = memImg(); if(PEND.has(id)){ PEND.delete(id); if(M) M.delete(id); } else Store.dropImage(id); }

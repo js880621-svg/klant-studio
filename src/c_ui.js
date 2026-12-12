@@ -921,7 +921,7 @@ async function saveCurrent(){
   try{
     snapshot.cat=catOf(snapshot);snapshot.total=estimate(snapshot).total;snapshot.count=snapshot.parts.length;if(V.ok)snapshot.render.camera=V.getCam();
     if(V.ok){ try{snapshot.thumb=V.snap(640,400,{cam:'front',mode:'render',q:.72});}catch(_){} }
-    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending&&await RenderStudio.flushPending(snapshot,owner)&&S.cur===p)p.renders=(p.renders||[]).filter(r=>(snapshot.renders||[]).some(x=>x.id===r.id));if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
+    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending){const gone=await RenderStudio.flushPending(snapshot,owner);if(gone.length&&S.cur===p)p.renders=(p.renders||[]).filter(r=>!gone.includes(r.imageRef));}if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
     if(S.cur===p){p.revision=result.revision;p.updatedAt=result.updatedAt;p.versions=result.versions;p.thumb=result.thumb;S.dirty=HISTORY.edit!==edit;HISTORY.last=JSON.stringify(historyValue(p));if(!S.dirty)Store.clearDraft(p.id);else Store.saveDraft(p);S.pSel=p.id;S.pcat=p.cat;S.seg=p.seg;LS.set('klant.lastProject.'+Store.ownerKey(),p.id);}
     toast('v'+result.revision+' 저장 완료'+(S.dirty?' · 이후 변경은 아직 저장되지 않았습니다.':''));
   }catch(e){

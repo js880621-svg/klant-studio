@@ -195,7 +195,7 @@ test('Save PNG 파일 이름 = <프로젝트 이름>-yymmdd-HHMM-render.png(내�
 /* 보류 첨부(PEND)·임시 저장본·저장: Store·IMG를 가짜로 둔 영역에서 실제 함수를 돌린다 */
 function pendCtx(stored){
   const ctx = {Math, Number, String, Array, Object, Set, Map, Uint8Array, Uint8ClampedArray, Float32Array, Date, parseInt, isNaN, console, Promise, IMG: new Map(), kept: [],
-    Store: {ownerKey: () => 'u1', keepImage: async (id, u) => { ctx.kept.push(id); stored[id] = u; }, getImage: async id => stored[id] || null, dropImage(){}}};
+    Store: {ownerKey: () => 'u1', keepImage: async (id, u) => { ctx.kept.push(id); stored[id] = u; }, getImage: async id => stored[id] || null, imageExists: async id => ctx.readError ? (() => { throw new Error('offline'); })() : ctx.unknown ? null : !!stored[id], dropImage(){}}};
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8') + '\nthis.api = RenderStudio;', ctx); return ctx;
 }
 test('임시 저장본에는 아직 안 올라간 첨부를 넣지 않고(a_core saveDraft → stripPending), 복원 때 이미지 없는 첨부는 빼며, 없는 이미지를 가리키는 참조는 저장되지 않는다', async () => {
@@ -211,7 +211,23 @@ test('임시 저장본에는 아직 안 올라간 첨부를 넣지 않고(a_core
   assert.match(fs.readFileSync(path.join(__dirname, '../src/c_ui.js'), 'utf8'), /async function restoreDraft[\s\S]*?pruneMissing\(p\)[\s\S]*?사라졌습니다/, '복원 경로가 pruneMissing과 안내 한 줄을 쓴다');
   /* 저장: 보류 첨부는 올리고, 메모리에서도 사라진 보류 첨부는 참조째 뺀다 → 저장본의 모든 참조가 저장소에 있다 */
   R2.PEND.add('iLost'); const snap = {renders: [{id: 'r1', imageRef: 'iOld'}, {id: 'r2', imageRef: 'iNew'}, {id: 'r4', imageRef: 'iLost'}]};
-  assert.equal(await R2.flushPending(snap, 'u1'), 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(await R2.flushPending(snap, 'u1'))), ['iLost'], '뺀 imageRef 목록');
   assert.deepEqual(JSON.parse(JSON.stringify(snap.renders.map(r => r.id))), ['r1', 'r2']); assert.deepEqual(JSON.parse(JSON.stringify(ctx.kept)), ['iNew']); assert.equal(R2.PEND.size, 0);
   for(const r of snap.renders) assert.ok(stored[r.imageRef], r.imageRef + ' 저장소에 있음');
+});
+
+test('첨부 정리는 문서가 확실히 없을 때만 뺀다: 읽기 오류(오프라인)·권한 모름(null)이면 정상 첨부를 남긴다', async () => {
+  const ctx = pendCtx({iOk: 'data:x'}), R2 = ctx.api, mk = () => ({ownerUid: 'u1', renders: [{id: 'a', imageRef: 'iOk'}, {id: 'b', imageRef: 'iMissing'}]});
+  ctx.readError = true; let p = mk(); assert.equal(await R2.pruneMissing(p), 0, '읽기 예외'); assert.equal(p.renders.length, 2);
+  ctx.readError = false; ctx.unknown = true; p = mk(); assert.equal(await R2.pruneMissing(p), 0, '모름(null)'); assert.equal(p.renders.length, 2);
+  ctx.unknown = false; p = mk(); assert.equal(await R2.pruneMissing(p), 1, '문서 없음(false)만 뺀다'); assert.equal(p.renders[0].id, 'a');
+  /* a_core Store.imageExists: 계정 모드 읽기 예외는 null, 문서 없음은 false, 있음은 true (실제 함수를 가짜 db로) */
+  const core = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8'), a = core.indexOf('  async imageExists(id, ownerUid){'), b = core.indexOf('  dropImage(id){', a);
+  const c2 = {IMG: new Map(), S: {cur: {ownerUid: 'u1'}, admin: false}, localStorage: {getItem: () => null}, JSON};
+  vm.createContext(c2); vm.runInContext('this.St = {' + core.slice(a, b) + '};', c2); const St = c2.St;
+  Object.assign(St, {mode: 'account', uid: 'u1', db: {collection: () => ({doc: id => ({get: async () => { if(id === 'boom') throw new Error('unavailable'); return {exists: id === 'yes'}; }})})}});
+  assert.equal(await St.imageExists('yes'), true); assert.equal(await St.imageExists('no'), false); assert.equal(await St.imageExists('boom'), null, '읽기 오류는 모름');
+  St.mode = 'local'; assert.equal(await St.imageExists('x'), false, '로컬 저장소가 비면 없음');
+  c2.localStorage.getItem = () => '{"x":"data:y"}'; assert.equal(await St.imageExists('x'), true);
+  c2.localStorage.getItem = () => { throw new Error('denied'); }; assert.equal(await St.imageExists('x'), null, '로컬 읽기 오류도 모름');
 });
