@@ -259,7 +259,7 @@ test('공간 초기화: 치수·벽·배치·campath를 비우고 캡처를 닫�
   const p = ctx.S.cur;
   assert.deepEqual(plain(p.room), {w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}); assert.equal(p.wall, 'white'); assert.ok(!('walls' in p)); assert.deepEqual(plain(p.parts), []); assert.deepEqual(plain(p.render.cams), []);
   assert.ok(!('campath' in p), 'Video 카메라 경로도 비운다'); assert.deepEqual(plain(p.acc), [{ref: 'x'}], '부속·이름은 둔다'); assert.equal(p.name, '이름');
-  assert.equal(ctx.window.KS.lastCapture, null, '캡처는 닫힌다'); assert.deepEqual(ctx.window.KS.captureUndo, {capture: cap, hash: hashBefore, projectId: 'p1'});
+  assert.equal(ctx.window.KS.lastCapture, null, '캡처는 닫힌다'); assert.equal(ctx.window.KS.captureUndo.capture, cap); assert.deepEqual(plain(ctx.window.KS.captureUndo), {capture: plain(cap), hash: hashBefore, projectId: 'p1'});
   assert.equal(ctx.S.stage, 'render', 'Render 무대에 있었으면 직전 3D 무대로'); assert.ok(calls.includes('noteEdit') && calls.includes('renderDesign') && calls.includes('closeDlg')); assert.match(toasts[0], /초기화했습니다/);
   /* 다른 장면에서는 되살지 않고, 되돌리기로 초기화 전 장면이 돌아오면 되살아난다 */
   assert.equal(ctx.reviveCapture(), false); assert.equal(ctx.window.KS.lastCapture, null);
