@@ -4059,7 +4059,14 @@ function idInfo(cap){
 /* Render 무대와 KS.lastCapture 맞추기: 캡처가 닫혔으면(공간 초기화 등) 비우고, 새 캡처가 들어왔으면(지난번 본 것과 다르면) 연다.
    같은 lastCapture면 사용자가 목록에서 고른 이전 캡처를 그대로 둔다 */
 const captureSync = (last, seen, curBeauty) => !last || !last.beauty ? (curBeauty ? 'clear' : 'keep') : last.beauty !== seen && last.beauty !== curBeauty ? 'open' : 'keep';
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, scopeMaskFeathered, lruGet, lruSet, capsLimit};
+/* 무대 알림 1회의 처리: 'seen'(본 lastCapture)은 Render 무대에서 실제로 맞췄을 때만 갱신한다.
+   다른 무대에서는 닫힘(clear)만 처리하고 open은 미룬다 → 초기화 → 되돌리기 → 3D → Render 순서에서도 캡처가 열린다 */
+function captureStep(seen, last, curBeauty, isStudio){
+  const act = captureSync(last, seen, curBeauty);
+  if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
+  return {act, seen: last && last.beauty || null};
+}
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -4583,17 +4590,17 @@ async function openNow(capture){
 }
 let seenCapture = null;
 const lastCap = () => typeof window !== 'undefined' && window.KS ? window.KS.lastCapture : null;
-function capSync(){
-  const last = lastCap(), act = captureSync(last, seenCapture, cur && cur.cap.beauty);
-  seenCapture = last && last.beauty || null; return {act, last};
+function capSync(isStudio){
+  const last = lastCap(), r = captureStep(seenCapture, last, cur && cur.cap.beauty, isStudio);
+  seenCapture = r.seen; return {act: r.act, last};
 }
 async function syncCapture(){
-  const {act, last} = capSync();
+  const {act, last} = capSync(true);
   if(act === 'clear') clearCurrent(); else if(act === 'open') await open(last);
   return act;
 }
 function onStage(name){
-  const {act, last} = capSync();
+  const {act, last} = capSync(name === 'studio');
   if(act === 'clear') clearCurrent();
   if(name !== 'studio'){ releasePreview(); return; }
   ensureMounted(); renderAttachList();

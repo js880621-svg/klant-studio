@@ -148,3 +148,15 @@ test('renders attached in Render stay out of the issued proposal and the quote (
   assert.equal(issued.design.renders, undefined); assert.equal('renders' in issued.design, false);
   assert.ok(!text.includes('img1') && !text.includes('"r1"'), 'no render reference anywhere in the proposal (design + quote)');
 });
+test('stage notifications: open capture → space reset → plan → undo restores capture → 3D → Render opens it again (seen updated only on Render)', () => {
+  let seen = null, cur = null; const cap = {beauty: 'data:a'};
+  const step = (last, stage) => { const r = R.captureStep(seen, last, cur, stage === 'studio'); seen = r.seen; if(r.act === 'clear') cur = null; if(r.act === 'open') cur = last.beauty; return r.act; };
+  cur = 'data:a'; assert.equal(step(cap, 'studio'), 'keep', 'capture opened by sendToRender');
+  assert.equal(step(null, 'design'), 'clear', 'space reset closes lastCapture → stage cleared even off Render');
+  assert.equal(step(null, 'plan'), 'keep');
+  assert.equal(step(cap, 'design'), 'keep', 'undo restored lastCapture; 3D notice must not mark it seen');
+  assert.equal(step(cap, 'studio'), 'open', 'Render opens the restored capture'); assert.equal(cur, 'data:a');
+  assert.equal(step(cap, 'studio'), 'keep');
+  // 목록에서 고른 이전 캡처는 다른 무대를 다녀와도 유지
+  cur = 'data:old'; assert.equal(step(cap, 'design'), 'keep'); assert.equal(step(cap, 'studio'), 'keep'); assert.equal(cur, 'data:old');
+});
