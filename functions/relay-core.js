@@ -179,23 +179,29 @@ function fresh(state, k){
   return {global: g, user: u};
 }
 function secondsToNextDay(now, tzOffsetMin){ const local = now + tzOffsetMin * 60000; return Math.max(1, Math.ceil((86400000 - (local % 86400000)) / 1000)); }
-function reserve(state, now, costMicro, cfg){
+function reserve(state, now, costMicro, cfg, ticketId){
   const k = keys(now, cfg.tzOffsetMin), s = fresh(state, k), g = s.global, u = s.user;
   if(u.inflight && now - u.inflightAt < cfg.inflightStaleMs) return {ok: false, code: 'busy', state: s};
   if(u.minuteCount >= cfg.perMinute) return {ok: false, code: 'rate_limited', retryAfter: Math.max(1, 60 - Math.floor((now % 60000) / 1000)), state: s};
   if(u.dayCount >= cfg.perDay || g.dayCount >= cfg.globalPerDay) return {ok: false, code: 'rate_limited', retryAfter: secondsToNextDay(now, cfg.tzOffsetMin), state: s};
   if(g.used + g.reserved + costMicro > toMicro(cfg.monthCapUsd)) return {ok: false, code: 'budget_exhausted', state: s};
-  g.reserved += costMicro; g.dayCount++; u.dayCount++; u.minuteCount++; u.inflight = 1; u.inflightAt = now;
-  return {ok: true, state: s, ticket: {month: g.month, cost: costMicro}};
+  g.reserved += costMicro; g.dayCount++; u.dayCount++; u.minuteCount++; u.inflight = 1; u.inflightAt = now; u.inflightTicket = ticketId || null;
+  return {ok: true, state: s, ticket: {month: g.month, cost: costMicro, id: ticketId || null}};
 }
 /* 정산: 예약을 풀고 실제 비용을 더한다. refund면 비용 0(공급사 오류·시간 초과). 달이 바뀌었으면 예약은 이미 없어졌다 */
+/* 멱등(개발3팀 A2): 커밋 결과가 불확실한 오류 뒤 재시도로 같은 정산이 두 번 들어와도 한 번만 반영한다(사용자 문서에 최근 정산 티켓 id 20개).
+   진행 중 표시는 이 티켓이 건 것일 때만 푼다(그 사이 다른 요청이 건 표시를 풀지 않음) */
 function settle(state, now, ticket, actualMicro, cfg){
-  const s = fresh(state, keys(now, cfg.tzOffsetMin)), g = s.global;
+  const s = fresh(state, keys(now, cfg.tzOffsetMin)), g = s.global, u = s.user;
+  const done = Array.isArray(u.settled) ? u.settled : [];
+  if(ticket.id && done.includes(ticket.id)) return s;
   if(g.month === ticket.month){ g.reserved = Math.max(0, g.reserved - ticket.cost); g.used += Math.max(0, actualMicro); }
   else g.used += Math.max(0, actualMicro);
-  s.user.inflight = 0; s.user.inflightAt = 0;
+  if(!ticket.id || !u.inflightTicket || u.inflightTicket === ticket.id){ u.inflight = 0; u.inflightAt = 0; u.inflightTicket = null; }
+  if(ticket.id) u.settled = done.concat(ticket.id).slice(-20);
   return s;
 }
+const newTicket = () => { const b = new Uint8Array(9); globalThis.crypto.getRandomValues(b); return 't' + Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); };
 function budgetView(state, now, cfg){
   const s = fresh(state, keys(now, cfg.tzOffsetMin));
   return {month_used_usd: toUsd(s.global.used + s.global.reserved), month_cap_usd: cfg.monthCapUsd,
@@ -272,7 +278,7 @@ function createRelay(deps, config){
     entry.width = input.width; entry.height = input.height; entry.bytes = req.body.length;
     const est = estimateMicro(cfg, kind, input.quality, input.width, input.height); if(est == null) throw err('maintenance');
     const t0 = now();
-    let r; try{ r = await deps.store.transact(uid, t0, st => reserve(st, t0, est, cfg)); }catch(e){ entry.store = 'reserve_failed'; throw err('maintenance'); }
+    const tid = newTicket(); let r; try{ r = await deps.store.transact(uid, t0, st => reserve(st, t0, est, cfg, tid)); }catch(e){ entry.store = 'reserve_failed'; throw err('maintenance'); }
     if(!r.ok) throw err(r.code, r.retryAfter ? {retryAfter: r.retryAfter} : null);
     if(input.jobId) jobs.put(uid, input.jobId, {status: 'running'}, now(), cfg.jobTtlMs);
     /* 청구 규칙(개발3팀 M1): 공급사에 요청을 보내기 전 실패, 또는 공급사가 "청구 안 됨"을 분명히 알린 실패(제공자가 noCharge:true, 예: 4xx)만 0.

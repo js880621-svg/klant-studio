@@ -19,6 +19,8 @@ on:
       - 'firebase-config.json'
       - 'firestore.rules'
       - 'functions/**'
+      - 'ai-config.json'
+      - 'firebase.json'
       - 'package.json'
       - '.github/workflows/build.yml'
   workflow_dispatch:

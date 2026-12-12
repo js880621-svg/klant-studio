@@ -120,4 +120,7 @@ test('preview workflow reads the target repo from the PREVIEW_REPO variable (fal
   assert.match(y, /PREVIEW_REPO: \$\{\{ vars\.PREVIEW_REPO \|\| format\('\{0\}\/studio-preview-part1', github\.repository_owner\) \}\}/);
   assert.doesNotMatch(y, /PREVIEW_URL: https:\/\/\$\{\{ github\.repository_owner \}\}/, 'URL no longer hard-coded');
   assert.match(y, /echo "PREVIEW_URL=\$url" >> "\$GITHUB_ENV"/);
+  assert.match(y, /grep -qxE '\[A-Za-z0-9-\]\+\/\[A-Za-z0-9\._-\]\+'/, 'whole-line match (A4)'); assert.match(y, /PREVIEW_REPO에 줄바꿈이 있습니다/);
+  assert.match(y, /KLANT_FIREBASE \*=\|vendor\/firebase-\|KLANT_AI_RELAY \*=/, 'preview safety grep includes the relay address (A6)');
+  const b = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf8'); assert.match(b, /- 'ai-config\.json'/);
 });

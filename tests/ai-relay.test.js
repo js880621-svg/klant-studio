@@ -178,6 +178,18 @@ test('settle failure (M3): result is still returned, settle retried, store failu
   const r3 = await post(s3.relay, 'photoreal', {image: IMG}, W); assert.equal(r3.status, 503); assert.equal(r3.json.error.code, 'maintenance'); assert.equal(s3.provider.calls.length, 0); assert.equal(s3.logs[0].store, 'reserve_failed');
 });
 
+test('settle is idempotent per ticket (A2) and only clears its own in-flight mark', () => {
+  const cfg = Object.assign({}, core.DEFAULTS), t = Date.UTC(2026, 11, 12, 3);
+  let r = core.reserve(null, t, 200000, cfg, 'tA'); assert.equal(r.ok, true); assert.equal(r.ticket.id, 'tA');
+  let s1 = core.settle(r.state, t + 1000, r.ticket, 200000, cfg); assert.equal(s1.global.used, 200000); assert.equal(s1.global.reserved, 0); assert.equal(s1.user.inflight, 0);
+  const s2 = core.settle(s1, t + 2000, r.ticket, 200000, cfg); assert.equal(s2.global.used, 200000, 'second settle ignored'); assert.equal(s2.global.reserved, 0);
+  // 다른 요청(tB)이 진행 중일 때 늦게 온 tA 정산은 tB의 표시를 풀지 않는다
+  const rB = core.reserve({global: s1.global, user: Object.assign({}, s1.user, {inflight: 0})}, t + 60000 * 2, 100000, cfg, 'tB'); assert.equal(rB.ok, true);
+  const late = core.settle(rB.state, t + 60000 * 2 + 10, {month: r.ticket.month, cost: 0, id: 'tC'}, 0, cfg);
+  assert.equal(late.user.inflight, 1, 'tB still in flight'); assert.equal(late.user.inflightTicket, 'tB');
+  assert.ok(late.user.settled.length <= 20);
+});
+
 test('read limit (R3): estimate and jobs share a per-uid per-minute limit', async () => {
   const s = setup({config: {readPerMinute: 3}});
   for(let i = 0; i < 3; i++) assert.equal((await get(s.relay, '/v1/estimate', {kind: 'photoreal'}, W)).status, 200);

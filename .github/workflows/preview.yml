@@ -38,7 +38,9 @@ jobs:
     steps:
       - name: 미리보기 주소 정하기(PREVIEW_REPO)
         run: |
-          if ! printf '%s' "$PREVIEW_REPO" | grep -qE '^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$'; then
+          # 한 줄 전체가 형식에 맞아야 한다(줄바꿈이 섞이면 GITHUB_ENV에 변수를 끼워 넣을 수 있음 — 개발3팀 A4)
+          case "$PREVIEW_REPO" in *$'\n'*|*$'\r'*) echo "::error::PREVIEW_REPO에 줄바꿈이 있습니다."; exit 1;; esac
+          if ! printf '%s' "$PREVIEW_REPO" | grep -qxE '[A-Za-z0-9-]+/[A-Za-z0-9._-]+'; then
             echo "::error::PREVIEW_REPO 형식이 '<소유자>/<저장소>'가 아닙니다: $PREVIEW_REPO"; exit 1
           fi
           owner="${PREVIEW_REPO%%/*}"; name="${PREVIEW_REPO#*/}"; host="$(printf '%s' "$owner" | tr 'A-Z' 'a-z').github.io"
@@ -88,7 +90,7 @@ jobs:
           mkdir -p "$out/vendor"
           find vendor -maxdepth 1 -type f ! -name 'firebase-*' -exec cp {} "$out/vendor/" \;
           # 안전 확인: 서버 설정·SDK가 들어가면 게시하지 않는다.
-          if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-' "$out/index.html"; then
+          if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-|KLANT_AI_RELAY *=' "$out/index.html"; then
             echo "::error::미리보기판에 서버 설정이 들어 있습니다. 게시하지 않습니다."; exit 1
           fi
           ls -la "$out" "$out/vendor"

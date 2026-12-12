@@ -7,7 +7,7 @@
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const aborted = e => !!e && (e.code === 10 || e.code === 'aborted' || e.code === 'ABORTED' || /ABORTED|lock timeout|contention/i.test(String(e.message)));
 function firestoreStore(db, options){
-  const opt = Object.assign({tries: 8, baseMs: 150}, options);
+  const opt = Object.assign({tries: 10, baseMs: 150, maxWaitMs: 2000}, options);
   const gRef = () => db.doc('ai_usage/global'), uRef = uid => db.doc('ai_usage/global/users/' + uid);
   const data = snap => (snap && snap.exists ? snap.data() : null);
   return {
@@ -25,7 +25,8 @@ function firestoreStore(db, options){
           });
         }catch(e){
           if(i >= opt.tries || !aborted(e)) throw e;
-          await sleep(Math.round((opt.baseMs + Math.random() * opt.baseMs) * i));
+          // 지수 대기 + 흔들기(개발3팀 A1): 150·300·600·1200·2000ms… × (0.5–1.5), 한 번에 최대 2초
+          await sleep(Math.round(Math.min(opt.maxWaitMs, opt.baseMs * 2 ** (i - 1)) * (0.5 + Math.random())));
         }
       }
     }
