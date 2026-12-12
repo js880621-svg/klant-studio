@@ -3973,13 +3973,16 @@ function scopeMaskU8(scope, parts, edit, protect, n){
   }
   return out;
 }
-/* 실제 보정에 쓰는 범위: 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
+/* 실제 보정에 쓰는 범위: 수정·보호 마스크를 ≥128 이진으로 바꾼 뒤, 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
    보호 ≥128(내보내기와 같은 기준)은 0 → 보호 픽셀은 절대 바뀌지 않는다. 선택 바깥 r px는 부드럽게 섞인다(안내문에 명시) */
+/* 경계 규칙 하나(내보내기와 같음): 마스크 알파 ≥ 128 = 칠해짐, 그 아래 = 안 칠해짐. 보정 범위·% 표시·내보내기가 모두 이 규칙을 쓴다(겹침 표시만 원래 알파로 부드럽게 그림) */
+const ON = 128, binMask = u8 => u8 ? Uint8Array.from(u8, v => v >= ON ? 255 : 0) : null, onCount = u8 => { let c = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i] >= ON) c++; return c; };
 function scopeMaskFeathered(scope, parts, edit, protect, w, h, r, feather){
+  edit = binMask(edit); protect = binMask(protect);   /* ≥128 이진 → 선택에만 페더 → 보호 빼기 */
   const n = w * h, sel = scope === 'sel' && (parts || edit) ? scopeMaskU8('sel', parts, edit, null, n) : null;
   if(!sel && !protect) return null;
   const out = sel ? (r > 0 && typeof feather === 'function' ? feather(sel, w, h, r) : sel) : new Uint8Array(n).fill(255);
-  if(protect) for(let i = 0; i < n; i++){ const pv = protect[i]; if(pv >= 128) out[i] = 0; else if(pv) out[i] = Math.min(out[i], 255 - pv); }
+  if(protect) for(let i = 0; i < n; i++) if(protect[i]) out[i] = 0;
   return out;
 }
 /* 작은 LRU(Map 순서 = 최근 사용 순). 부위 윤곽 캔버스 캐시에 쓴다 */
@@ -4078,7 +4081,7 @@ function captureStep(seen, last, curBeauty, isStudio){
   if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
   return {act, seen: last && last.beauty || null};
 }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -4164,16 +4167,23 @@ function buildPreview(st){
 function maskU8(st, type){
   const key = type === 'protect' ? 'p' : 'e', rev = type === 'protect' ? st.pRev : st.eRev, c = st.snapCache;
   if(c[key] && c[key].rev === rev) return c[key];
-  let u8 = null, count = 0;
-  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) count++; } if(!count) u8 = null; }
-  return (c[key] = {rev, u8, count});
+  let u8 = null, any = 0;
+  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) any++; } if(!any) u8 = null; }
+  return (c[key] = {rev, u8, any, count: onCount(u8)});   /* any = 조금이라도 칠한 픽셀(그리기·보관용), count = ≥128(경계 규칙: 범위·%·내보내기) */
+}
+/* 내보내기 마스크의 수정(투명) 픽셀 수 = 수정 ≥128 − 보호 ≥128 − 16px 정렬 여백. % 표시용, 두 마스크 rev로 캐시 */
+function exportEditCount(st){
+  const k = st.pRev + ':' + st.eRev; if(st.expEdit && st.expEdit.k === k) return st.expEdit.n;
+  const e = maskU8(st, 'edit'); let n = 0;
+  if(e.count){ const a = exportMaskAlpha(e.u8, maskU8(st, 'protect').u8, st.W, st.H); for(let i = 0; i < a.length; i++) if(!a[i]) n++; }
+  st.expEdit = {k, n}; return n;
 }
 function restoreMask(st, type, u8){
   const x = type === 'protect' ? st.pctx : st.ectx; x.clearRect(0, 0, st.W, st.H);
   if(u8){ const im = x.createImageData(st.W, st.H), d = im.data; for(let i = 0; i < u8.length; i++){ if(u8[i]){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; } } x.putImageData(im, 0, 0); }
   if(type === 'protect') st.pRev++; else st.eRev++;
-  let count = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) count++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
-  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: count ? u8 : null, count};
+  let any = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) any++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
+  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: any ? u8 : null, any, count: onCount(u8)};
 }
 const snapshot = st => { const p = maskU8(st, 'protect'), e = maskU8(st, 'edit'); return {P: clone(st.P), en: Object.assign({}, st.en), scope: st.scope, sel: Array.from(st.sel), sameKind: st.sameKind, protect: p.u8, edit: e.u8, ai: st.ai, view: st.view}; };
 function commit(st, before){ if(before) st.hist.push(before); }
@@ -4360,7 +4370,7 @@ function curveEditor(){
    (되돌리기 기록은 마스크 배열을 들고 있어 함께 비운다) */
 function releaseFull(st){
   if(!st.img) return;
-  const keep = t => maskU8(st, t).count ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
+  const keep = t => maskU8(st, t).any ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
   st.saved = {p: keep('protect'), e: keep('edit')};
   st.img = st.idImg = st.idFull = st.mProtect = st.mEdit = st.pctx = st.ectx = st.prevOrig = st.prevBase = st.idDispData = null;
   st.dispCache = new Map(); st.dispKey = ''; st.snapCache = {}; st.hist = createHistory(MAX_UNDO); st.pending = null; st.hover = null; Poly.escape(st.poly);
@@ -4410,7 +4420,7 @@ function syncPanel(st){
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
   ui.rows.forEach(r => r._sync && r._sync(st));
   const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.';
-  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(maskU8(st, 'edit').count, n) + '% (내보내기 마스크 기준)';
+  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(exportEditCount(st), n) + '% (내보내기 마스크 기준)';
 }
 function renderAll(st){ if(!ui || st !== cur || !st.prevOrig) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
 function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur && st.prevOrig) renderImage(st); }); }
@@ -4449,7 +4459,7 @@ function redrawOverlay(st){
   if(!tmp || tmp.width !== w || tmp.height !== hh) tmp = cvs(w, hh); const t = tmp.getContext('2d'), dpr = w / Math.max(1, o.clientWidth || w);
   const paint = (mask, color) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
   const ring = (mask, color, px) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); OFFS.forEach(([dx, dy]) => t.drawImage(mask, dx * px, dy * px, w, hh)); t.globalCompositeOperation = 'destination-out'; t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
-  const pOn = maskU8(st, 'protect').count > 0, eOn = maskU8(st, 'edit').count > 0;
+  const pOn = maskU8(st, 'protect').any > 0, eOn = maskU8(st, 'edit').any > 0;
   if(eOn) paint(st.mEdit, 'rgba(179,38,30,.4)');
   if(pOn){ x.globalCompositeOperation = 'destination-out'; x.drawImage(st.mProtect, 0, 0, w, hh); x.globalCompositeOperation = 'source-over'; paint(st.mProtect, 'rgba(0,0,0,.45)'); }   /* 겹치면 보호 우선 */
   if(eOn) ring(st.mEdit, '#b3261e', dpr);

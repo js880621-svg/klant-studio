@@ -168,3 +168,17 @@ test('render.bytes = dataURL 실제 바이트(base64 글자 수 × 3/4 − 채�
   assert.equal(R.dataUrlBytes(''), 0); assert.equal(R.dataUrlBytes('없음'), 0);
   const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8'); assert.match(src, /bytes: dataUrlBytes\(fit\.out\)/);
 });
+
+test('경계 규칙 하나(≥128): 보정 범위는 수정·보호를 ≥128 이진으로 바꾼 뒤 계산, % 표시 개수(onCount)도 같은 규칙', () => {
+  const arr = a => Array.from(a);
+  assert.deepEqual(arr(R.binMask(Uint8Array.from([0, 1, 127, 128, 200, 255]))), [0, 0, 0, 255, 255, 255]);
+  assert.equal(R.binMask(null), null); assert.equal(R.onCount(Uint8Array.from([0, 127, 128, 255])), 2); assert.equal(R.onCount(null), 0);
+  const prot = Uint8Array.from([0, 100, 128, 255, 0, 0]), edit = Uint8Array.from([255, 255, 255, 255, 127, 128]);
+  /* 페더 없이(r 0): 선택 = 수정 ≥128, 보호 ≥128은 0, 보호 100(<128)은 보호 아님 */
+  assert.deepEqual(arr(R.scopeMaskFeathered('sel', null, edit, prot, 6, 1, 0)), [255, 255, 0, 0, 0, 255]);
+  assert.deepEqual(arr(R.scopeMaskFeathered('all', null, null, prot, 6, 1, 0)), [255, 255, 0, 0, 255, 255]);
+  /* 내보내기 마스크와 같은 판정: 수정(투명) = 보정 범위 255인 곳(16px 여백 없는 16×1 크기로 비교) */
+  const w = 16, n = w * w, p16 = new Uint8Array(n), e16 = new Uint8Array(n); for(let i = 0; i < n; i++){ p16[i] = (i * 37) & 255; e16[i] = (i * 91) & 255; }
+  const ex = R.exportMaskAlpha(e16, p16, w, w), sc = R.scopeMaskFeathered('sel', null, e16, p16, w, w, 0);
+  for(let i = 0; i < n; i++) assert.equal(ex[i] === 0, sc[i] === 255, 'px ' + i);
+});
