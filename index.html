@@ -39,11 +39,12 @@ textarea.area{border:1px solid var(--line);border-radius:6px;padding:8px 10px;wi
 @media (max-width:900px){.brand span{display:none}} /* 메뉴가 좁아지면 이름 옆 설명부터 숨기고, 그래도 넘치면 메뉴가 옆으로 밀린다 */
 @media (max-width:820px){.top{gap:12px;padding:0 14px}.status .chip:not(.on){display:none}.nav a{padding:0 8px}}
 </style>
-<!-- 머리띠의 글자는 영어로 쓴다. Design = 제품군 고르기 → B2C/B2B → 프로젝트 → 2D 설계, 3D Render = 3D 작업과 렌더링 -->
+<!-- 머리띠의 글자는 영어로 쓴다. Projects = 제품군 고르기 → B2C/B2B → 프로젝트 → 설계(3D 기본, '2D 도면 보기'로 입면·평면), 3D Render = 3D 작업과 렌더링.
+     메뉴 이름은 2026-12-11 Design → Projects로 바꿨다. 주소(#design)·data-nav·내부 id는 링크와 시험을 지키려고 그대로 둔다. -->
 <header class="top">
   <a class="brand" href="#design" aria-label="KLANT home"><b>KLANT</b><span>Design &amp; Estimating Software</span></a>
   <nav class="nav" aria-label="Main menu">
-    <a href="#design" data-nav="design">Design</a>
+    <a href="#design" data-nav="design">Projects</a>
     <a href="#render" data-nav="render">3D Render</a>
     <a href="#products" data-nav="products">Products</a>
     <a href="#library" data-nav="library">Library</a>
@@ -85,7 +86,7 @@ body.locked .top, body.locked #main{display:none}
 <main id="main">
 
 <style>
-/* Design 첫 화면: 제품군 두 가지를 세로 선으로 나누고, 각 제품군 안에서 B2C / B2B로 들어간다 */
+/* Projects 첫 화면: 제품군 두 가지를 세로 선으로 나누고, 각 제품군 안에서 B2C / B2B로 들어간다 */
 .hub{padding:32px;max-width:1200px} .hub h1{margin-bottom:8px}
 .doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--ink);border-bottom:1px solid var(--line)}
 .door{display:flex;flex-direction:column;padding:36px 40px 40px 0} .door+.door{padding-left:40px;padding-right:0;border-left:1px solid var(--line)}
@@ -98,7 +99,7 @@ body.locked .top, body.locked #main{display:none}
 @media (max-width:820px){.hub{padding:20px 16px}.doors{grid-template-columns:minmax(0,1fr)}.door{padding:22px 0 24px}.door+.door{padding-left:0;border-left:0;border-top:1px solid var(--line)}.door h2{font-size:var(--fs-big)}.door p{margin-bottom:20px}}
 </style>
 <section id="v-hub" class="view hub">
-  <h1>Design</h1>
+  <h1>Projects</h1>
   <p class="page-note">제품군을 고르고 B2C 또는 B2B로 들어가면 그 구분의 프로젝트가 나옵니다.</p>
   <div class="doors" id="doors"></div>
   <div class="resume" id="resume" hidden></div>
@@ -132,7 +133,7 @@ body.locked .top, body.locked #main{display:none}
 </style>
 <section id="v-projects" class="view projects" hidden>
   <div class="p-list">
-    <a class="crumb" href="#design">← Design</a>
+    <a class="crumb" href="#design">← Projects</a>
     <div class="p-head">
       <h1 id="pTitle">Walk-In &amp; Wardrobe</h1>
       <div class="seg" id="segSeg" aria-label="프로젝트 구분"><button type="button" data-seg="B2C">B2C</button><button type="button" data-seg="B2B">B2B</button></div>
@@ -226,7 +227,7 @@ body.locked .top, body.locked #main{display:none}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:var(--fs-big);font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:1350px){.design{grid-template-columns:248px minmax(0,1fr) 290px}.stage-top{gap:8px}.stage-top #stageName{flex-basis:100%}.stage-top .pill{margin-right:0}.ctx{max-width:calc(100% - 24px)}.now{top:auto;bottom:58px;width:160px}.now canvas{height:90px}}
 @media (max-width:1099px){.design{grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(560px,75dvh) auto auto auto}.stage{grid-column:2;grid-row:1}.pal{grid-column:1;grid-row:1/5}.inspector{grid-column:2;grid-row:2;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.inspector .scroll{max-height:440px}.est{grid-column:2;grid-row:3}.draw{grid-column:2;grid-row:4}}
-@media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;width:100%;height:72dvh;min-height:500px}.pal,.inspector,.est,.draw{position:static;width:100%;height:auto;border:0;border-top:1px solid var(--line)}.pal .scroll,.inspector .scroll{max-height:50dvh;overflow:auto}.pal-head{padding-bottom:10px}.panel-content{overflow:visible}.now{display:none}.ctx{max-width:calc(100% - 24px);border-radius:8px;padding:6px 8px}.ctx .chips{gap:4px}.stage-top{padding:10px 12px;gap:8px}.stage-top #btnSwap{display:none}.stage-top .pill{margin-left:auto}.stage-tabs button{padding:0 12px}.stage-bar{padding:10px 12px;gap:8px}.stage-bar .cams{max-width:100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.rpanel{left:8px;right:8px;bottom:8px;max-height:45%;overflow:auto}.rpanel label>span{margin-bottom:0}.rpanel .note{font-size:var(--fs-small)}.quote-details>summary{flex-wrap:wrap;padding:12px 16px}.quote-meta{flex-basis:100%}.quote-details .total{margin-right:auto}.quote-details>summary::after{margin-left:0}.quote-details .est-foot .two{grid-template-columns:1fr}.rooms{gap:4px}.rooms .dimin{width:58px}.hint{font-size:var(--fs-small);left:8px;max-width:calc(100% - 16px)}}
+@media (max-width:759px){.design{display:flex;flex-direction:column;min-height:0}.stage{order:-1;flex:none;width:100%;height:72dvh;min-height:500px}.pal,.inspector,.est,.draw{position:static;width:100%;height:auto;border:0;border-top:1px solid var(--line)}.pal .scroll,.inspector .scroll{max-height:50dvh;overflow:auto}.pal-head{padding-bottom:10px}.panel-content{overflow:visible}.now{display:none}.ctx{max-width:calc(100% - 24px);border-radius:8px;padding:6px 8px}.ctx .chips{gap:4px}.stage-top{padding:10px 12px;gap:8px}.stage-top #btnSwap{flex:none}.stage{grid-template-columns:minmax(0,1fr)}.stage-top .pill{margin-left:auto}.stage-tabs button{padding:0 12px}.stage-bar{padding:10px 12px;gap:8px}.stage-bar .cams{max-width:100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.rpanel{left:8px;right:8px;bottom:8px;max-height:45%;overflow:auto}.rpanel label>span{margin-bottom:0}.rpanel .note{font-size:var(--fs-small)}.quote-details>summary{flex-wrap:wrap;padding:12px 16px}.quote-meta{flex-basis:100%}.quote-details .total{margin-right:auto}.quote-details>summary::after{margin-left:0}.quote-details .est-foot .two{grid-template-columns:1fr}.rooms{gap:4px}.rooms .dimin{width:58px}.hint{font-size:var(--fs-small);left:8px;max-width:calc(100% - 16px)}}
 @media (pointer:coarse){.btn,.btn.sm,.seg button,.seg.sm button,.chips button,.tabs button,.step button{min-height:44px}.check{min-height:44px}.check input{width:20px;height:20px}.inp{height:44px}.dimin{min-height:36px}.walls button{width:32px;height:32px}.who{min-height:36px}.photos button{width:28px;height:28px}.sw button{min-height:68px}}
 </style>
 <style>
@@ -258,11 +259,11 @@ body.locked .top, body.locked #main{display:none}
   <div class="stage">
     <div class="stage-top">
       <b class="stage-name" id="stageName">정면 입면 · 2D</b>
-      <div class="seg stage-tabs" id="stageTabs" aria-label="설계 보기"><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
+      <div class="seg stage-tabs" id="stageTabs" aria-label="2D 도면 보기" hidden><button type="button" data-stage="plan">평면</button><button type="button" data-stage="elev" aria-pressed="true">입면</button><button type="button" data-stage="design">3D</button></div>
       <div class="history-actions" aria-label="편집 기록"><button type="button" class="btn sm quiet" id="historyUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" disabled>↶</button><button type="button" class="btn sm quiet" id="historyRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행" disabled>↷</button></div>
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <div class="pill" id="pill"></div>
-      <button type="button" class="btn sm quiet" id="btnSwap">3D Render로 보기</button>
+      <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
@@ -363,6 +364,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 .filecard{width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:6px;background:var(--mist);display:grid;place-content:center;justify-items:center;gap:2px;padding:8px;cursor:pointer} .filecard:hover{border-color:var(--ink)} .filecard b{font-size:var(--fs-big);font-weight:800;letter-spacing:.04em} .filecard span{font-size:var(--fs-small);color:var(--mute)}
 .gridimg{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;align-items:start} .gridimg figure{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;min-width:0} .gridimg img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--mist);display:block} .gridimg figcaption{display:flex;gap:8px;align-items:center;font-size:var(--fs-small)} .gridimg figcaption span{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .gridimg .note{grid-column:1/-1}
 #prodTable td,#prodTable th{padding-left:6px;padding-right:6px} #prodTable .areatog button{padding:0 8px}
+#prodTable input.pname{min-width:122px;text-overflow:ellipsis} #prodTable td select{min-width:100px} /* 제품명 칸을 넓히고(긴 이름은 말줄임 + 마우스를 올리면 전체 이름) 종류·모델 라인 칸을 줄여 1280·1440에서 표 끝 버튼이 밀리지 않게 */
 .rowtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px} .misstag{cursor:pointer} td.rowacts{position:sticky;right:0;background:var(--paper);white-space:nowrap;box-shadow:-1px 0 0 var(--line)} .pcard.just{outline:2px solid var(--ink);outline-offset:4px} .inp:has(input[aria-invalid="true"]){border-color:var(--danger)} .findbar input.inp{height:34px} @media (pointer:coarse){.findbar input.inp{height:44px}} @media (max-width:600px){.grid2.specpair{grid-template-columns:minmax(0,1fr)}}
 .findbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 14px} .findbar input{min-height:34px;padding:0 10px;width:min(320px,100%);font:inherit;font-size:var(--fs-small)}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px 20px} .pcard{display:grid;gap:4px;align-content:start;min-width:0}
@@ -429,6 +431,7 @@ td input,td select{border:1px solid transparent;border-radius:5px;background:non
 .dlg .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .dlg .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .dlg h3{font-size:var(--fs-small);font-weight:800;margin-bottom:6px}
 .photos{display:flex;gap:8px;flex-wrap:wrap} .photos figure{position:relative} .photos img{width:84px;height:64px;object-fit:cover;border-radius:5px;display:block;border:1px solid var(--line)} .photos button{position:absolute;right:-6px;top:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#000;color:#fff;cursor:pointer;line-height:1;font-size:var(--fs-small)}
 .err{color:var(--danger);font-size:var(--fs-small)}
+.unitask{margin-top:8px;font-size:var(--fs-small)} .unitask .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px} @media (max-width:600px){.unitask .btn{min-height:44px}} /* GLB 단위 확인 줄: 검정 글자, 버튼 한 줄 */
 .bigimg{max-width:100%;max-height:70vh;display:block;margin:auto;border-radius:6px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#000;color:#fff;border-radius:8px;padding:10px 14px;display:flex;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 32px);font-size:var(--fs-small)} .toast button{border:0;background:none;color:#fff;font-weight:800;text-decoration:underline;cursor:pointer;white-space:nowrap;flex:none}
 @media (max-width:560px){.dlg .g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -516,7 +519,7 @@ const withArea = (list, area, on) => { const raw = Array.isArray(list) ? list : 
 const GROUPS = [['base', '기본 구성', ['post']], ['mod', '모듈', ['shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer']], ['led', '조명', ['led']], ['acc', '부속', ['acc']]];
 const WALLS = {white: ['화이트', '#efede9'], warm: ['웜그레이', '#d6d0c5'], charcoal: ['차콜', '#3b3a38']};
 const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
-/* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
+/* 제품군: Projects(#design)에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
 /* 설계 화면에서 거를 때 쓸 규칙(다음 단계): kitchen 프로젝트 = kitchen 제품, wardrobe 프로젝트 = walkin·wardrobe 제품. 파트 미지정 제품은 늘 보인다 */
@@ -2183,7 +2186,7 @@ function openPw(){
 /* 계정 관리(관리자): 작업자·관리자 계정을 만들고, 역할을 바꾸고, 사용을 중지한다 */
 function renderAccounts(){
   const t = $('#accTable'); if(!t || !Site.me) return; t.textContent = '';
-  $('#accNote').textContent = '작업자는 Design과 3D Render를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정 보관은 사용을 중지하며 로그인 기록과 프로젝트는 보존합니다. 다시 사용으로 복구할 수 있습니다. Auth 계정의 영구 삭제는 서버 관리자 작업입니다.';
+  $('#accNote').textContent = '작업자는 Projects와 3D Render를 쓰고, Products와 Library는 보기만 합니다. 관리자는 Products와 Library를 고치고 여기서 계정을 관리합니다. 비밀번호는 각자 들어온 뒤 오른쪽 위 자기 이름을 눌러 바꿉니다. 계정 보관은 사용을 중지하며 로그인 기록과 프로젝트는 보존합니다. 다시 사용으로 복구할 수 있습니다. Auth 계정의 영구 삭제는 서버 관리자 작업입니다.';
   t.append(h('thead', null, h('tr', null, ['아이디', '이름', '역할', '상태', '만든 날', ''].map(x => h('th', {text: x})))));
   const tb = h('tbody'), day = n => { const d = new Date(num(n)); return n ? d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.' : ''; };
   Site.users.slice().sort((a, b) => num(a.at) - num(b.at)).forEach(u => {
@@ -3257,19 +3260,22 @@ function accessoryEditor(d){
   draw();
   return {el:wrap,check:()=>{for(const l of links){const acc=find(l.ref);const why=acc?qtyIssue(l,acc)||accessoryLinkIssue(d,l):'연결한 부속이 삭제되었습니다. ×로 빼세요.';if(why)return {message:'추가 부속: '+why,field:fields.get(l.ref)||null};}return null;}};
 }
-/* GLB 단위 확인: 읽은 크기를 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다 */
+/* GLB 단위 확인: 읽은 크기(폭×높이×깊이)와 다음 행동을 보여 주고 '이대로 등록'/'취소'를 고르게 한다. 고르기 전에는 모델을 저장하지 않는다.
+   잘못된 단위일 가능성이 큰 상황이라 포커스는 등록하지 않는 쪽('취소')에 둔다. 글자는 검정(빨강은 삭제 확인 전용) */
 function unitAsk(box,n,unit){
   return new Promise(done=>{
     const mm=x=>(Math.round(x*10)/10).toLocaleString('ko-KR'),pick=v=>{box.textContent='';box.hidden=true;done(v);};
+    const read=unit==='mm'?'밀리미터':'미터',other=unit==='mm'?'미터':'밀리미터';
+    const no=h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)});
     box.textContent='';box.hidden=false;
-    box.append(h('span',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm입니다('+(unit==='mm'?'밀리미터':'미터')+'로 읽음). 모델 크기 단위가 맞는지 확인하세요. '}),
-      h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),' ',
-      h('button',{type:'button',class:'btn sm',id:'unitNo',text:'취소',onclick:()=>pick(false)}));
+    box.append(h('p',{text:'읽은 크기가 '+mm(n.w)+'×'+mm(n.h)+'×'+mm(n.d)+'mm(폭×높이×깊이)입니다. '+read+'로 읽었습니다. '+other+"로 만든 모델이면 '취소'를 누르고 단위를 '"+other+"'로 바꿔 다시 등록하세요."}),
+      h('div',{class:'acts'},h('button',{type:'button',class:'btn sm',id:'unitOk',text:'이대로 등록',onclick:()=>pick(true)}),no));
+    no.focus();
   });
 }
 function catalogueSpecs(it){
   if(!S.admin) return;
-  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('p',{class:'err',id:'unitAsk',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
+  const d=clone(it), rules=d.constraints||{}, err=h('p',{class:'err',role:'alert'}),unitBox=h('div',{class:'unitask',id:'unitAsk',role:'alert',hidden:true});let uploading=false; /* 단위 확인은 err와 다른 칸: 다른 안내가 확인 버튼을 지우지 않게 */
   const field=(key,title)=>h('label',{class:'fld'},h('span',{text:title}),h('span',{class:'inp'},h('input',{value:d[key]||'',onchange:e=>{d[key]=e.target.value.trim();}})));
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
@@ -3376,7 +3382,7 @@ function workflowWire(){
    기본 목록(PLUG_BASE)은 사이트를 고칠 때 함께 갱신한다. 관리자가 고친 목록은 서버의 plugins/list 에 따로 저장하고,
    기본 목록에 새로 생긴 항목은 저장된 목록에 없을 때(지운 적도 없을 때) 뒤에 덧붙여 보여 준다. */
 const PLUG_KIND = [['site', '사이트 안에서 도는 것'], ['build', '만들 때 쓴 것']];
-const PLUG_GO = [['', '가는 곳 없음'], ['#design', 'Design'], ['#render', '3D Render'], ['#products', 'Products'], ['#library', 'Library'], ['#accounts', 'Accounts'], ['#plugin', 'Plug-in']];
+const PLUG_GO = [['', '가는 곳 없음'], ['#design', 'Projects'], ['#render', '3D Render'], ['#products', 'Products'], ['#library', 'Library'], ['#accounts', 'Accounts'], ['#plugin', 'Plug-in']];
 const PLUG_BASE = [
   {id: 'firebase', kind: 'site', name: 'Firebase (Authentication · Firestore)', what: '로그인과 저장을 맡는 Google 서비스. 무료 요금제 안에서 씁니다.', uses: [
     {where: '로그인', note: '아이디·비밀번호 로그인, 작업자와 관리자 역할 구분', go: ''},
@@ -3547,7 +3553,7 @@ function closeDlg(){ const v = $('#veil'); dlgBye(v); v.hidden = true; v.textCon
 function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bigimg', src: u, alt: title || ''})]); }
 
 /* ───────── 화면 전환 ─────────
-   hub = Design 첫 화면(제품군 고르기), projects = 고른 제품군·구분의 프로젝트 목록,
+   hub = Projects 첫 화면(제품군 고르기, 주소는 #design 그대로), projects = 고른 제품군·구분의 프로젝트 목록,
    design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
    주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안 */
 const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts', 'plugin'];
@@ -3586,7 +3592,8 @@ function show(v){
   $$('[data-nav]').forEach(a => { if(a.dataset.nav === NAV[v]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if(v === 'hub') renderHub();
   if(v === 'projects') renderProjects();
-  if(work){ applyStage(v === 'design' ? 'elev' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
+  /* 설계 화면은 3D가 기본이다(2026-12-11 2D 숨기기). WebGL을 못 쓰면 2D 입면을 자동으로 보여 준다 */
+  if(work){ applyStage(!V.ok ? 'elev' : v === 'design' ? 'design' : (S.stage3 === 'render' ? 'render' : 'design')); renderDesign(); requestAnimationFrame(() => { V.fit(); drawNow(); }); }
   if(v === 'products') renderProducts();
   if(v === 'library') renderLibrary();
   if(v === 'accounts') renderAccounts();
@@ -3600,7 +3607,7 @@ function tidy(p){
   reconcileAssembly(p); return p;
 }
 function setCur(p){
-  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
+  S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = typeof V !== 'undefined' && V.ok ? 'design' : 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   historyBegin(); if(V.ok){ V.mode = 'design'; V.load(); }
   if(!S.cur.example && Store.mode!=='pending')LS.set('klant.lastProject.'+Store.ownerKey(),S.cur.id);
 }
@@ -3610,7 +3617,7 @@ function openProject(p){
   if(S.dirty && S.cur) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
 }
 
-/* ───────── Design 첫 화면: 제품군 → B2C / B2B ───────── */
+/* ───────── Projects 첫 화면: 제품군 → B2C / B2B ───────── */
 const countOf = (cat, seg) => S.projects.filter(p => catOf(p) === cat && (p.seg || 'B2C') === seg).length;
 function renderHub(){
   const box = $('#doors'); box.textContent = '';
@@ -3621,12 +3628,12 @@ function renderHub(){
   if(p){ const who = p.ownerName || boardMe();   /* 프로젝트 현황과 같은 줄 모양: 이름 · 담당 · 마지막 수정일 */
     r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: p.name || '이름 없는 프로젝트'}),
       h('span', {class: 'who', text: [who ? '담당 ' + who : '', S.dirty ? '저장하지 않은 변경 있음' : ''].filter(Boolean).join(' · ')}), h('span', {class: 'when', text: p.updatedAt && !p.example ? day(p.updatedAt) : '저장 전'}),
-      h('button', {type: 'button', class: 'btn sm', text: 'Design 이어서', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
+      h('button', {type: 'button', class: 'btn sm', text: '이어서 작업', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
   renderBoard();
 }
 
 /* ───────── 프로젝트 현황 ─────────
-   Design 첫 화면의 목록: 프로젝트 이름 · 담당(저장한 계정 이름) · 마지막 수정일, 최근에 고친 순서.
+   Projects 첫 화면의 목록: 프로젝트 이름 · 담당(저장한 계정 이름) · 마지막 수정일, 최근에 고친 순서.
    작업자는 자기 것만 본다. 관리자는 서버 규칙이 허용하면 모든 담당자의 것을 본다(읽기만). */
 const BOARD = {run: 0, key: '', at: 0, busy: false, others: [], state: ''};
 function boardMe(){ return Site.on && Site.me ? (Site.me.name || Site.me.loginId || '') : ''; }
@@ -3715,9 +3722,11 @@ function renderTop(){
   const p = S.cur, bs = bays(p), ps = posts(p), cat = catOf(p), seg = p.seg || 'B2C', flat = S.stage === 'elev' || S.stage === 'plan';
   $('#stageName').textContent=S.stage==='plan'?'평면 · 2D':'정면 입면 · 2D';
   $$('#stageTabs [data-stage]').forEach(b=>press(b,b.dataset.stage===S.stage || (S.stage==='render'&&b.dataset.stage==='design'))); historyButtons();
+  /* 평면·입면 탭은 2D 도면을 연 동안에만 보인다. 3D로 가는 길은 '3D로 돌아가기' 하나(탭의 3D 버튼은 숨김) */
+  $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
   $('#stageName').hidden = !flat; $('#modeSeg').hidden = flat;
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
-  $('#btnSwap').textContent = flat ? '3D Render로 보기' : '2D Design으로 돌아가기';
+  $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
   if(bs.length) pill.append('칸 ', h('b', {text: bs.length + '개'}), ' · 전체 폭 ', h('b', {text: fmt(ps[ps.length - 1].x - ps[0].x + POST.w) + 'mm'}), ' · 포스트 높이 ', h('b', {text: fmt(Math.max.apply(null, ps.map(q => q.h)))}), ' · ', h('b', {text: finName(ps[0])}));
   else pill.append(cat === 'kitchen' ? 'Kitchen 설계 부품은 준비 중입니다.' : '아직 칸이 없습니다. 왼쪽에서 칸 추가를 누르세요.');
@@ -3729,13 +3738,13 @@ function renderStage(){
   const st = S.stage, elev = st === 'elev' || st === 'plan', kit = catOf(S.cur) === 'kitchen';
   $('#gl').hidden = elev || !V.ok; $('#elev').hidden = !elev; $('#dims').hidden = !elev; $('#rpanel').hidden = st !== 'render' || !V.ok; $('#now').hidden = st !== 'design' || !PV.ok || kit;
   $('#hint').hidden = st !== 'design' || !V.ok || kit; $('#tip2d').hidden = !elev || kit;
-  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = '3D 화면을 불러오지 못했습니다. 2D Design에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.';
+  const msg = $('#glMsg'); msg.hidden = elev || V.ok; if(!V.ok) msg.textContent = "3D 화면을 불러오지 못했습니다. 위의 '2D 도면 보기'에서 부품 추가, 입면, 견적은 그대로 쓸 수 있습니다.";
   if(elev) redrawFlat();
   let ri=$('#renderInfo');if(!ri){ri=h('p',{class:'note',id:'renderInfo'});$('#rpanel').append(ri);}ri.textContent=V.ok&&V.renderStats?V.renderStats().message:'';
   const rd = S.cur.render; $('#kelvin').value = rd.kelvin; $('#kVal').textContent = rd.kelvin + 'K'; $('#bright').value = rd.bright; $('#bVal').textContent = rd.bright + '%'; $('#edges').checked = !!rd.edges;
   renderCtx();
 }
-/* 무대 종류: elev = 2D 입면(Design), design = 3D 작업, render = 렌더링(둘 다 3D Render) */
+/* 무대 종류: elev = 2D 입면, plan = 2D 평면('2D 도면 보기'로 연다), design = 3D 작업(기본), render = 렌더링 */
 function applyStage(m){
   const was = S.stage; S.stage = m; if(m !== 'elev' && m !== 'plan') S.stage3 = m;
   if(!V.ok) return;
@@ -4423,7 +4432,7 @@ function renderProducts(){
     /* 칸 저장은 마지막으로 저장된 행에서 시작한다. 표를 다시 그리기 전에 같은 줄의 칸을 이어서 고쳐도 앞에서 고친 값이 되돌아가지 않는다 */
     const latest = () => (S.catalogDb || []).find(x => x && x.id === it.id) || it;
     const save = (k, v) => { const b = Object.assign({}, latest()); b[k] = v; return Store.saveItem(b).catch(e => { toast(saveError(e)); throw e; }); };
-    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, value: v, onchange: e => { if(k === 'code'){ const own = codeOwner(e.target.value, S.catalog, it.id); if(own){ e.target.value = v; toast("이미 '" + (own.name || own.code) + "'에 쓰는 코드입니다."); return; } } save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim()).catch(() => {}); }}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
+    const txt = (k, label, o) => { o = o || {}; const v = it[k] == null ? '' : String(it[k]); return h('td', {class: o.cls === 'price' ? 'num' : null}, admin ? h('input', {type: o.num ? 'number' : 'text', class: o.cls || null, min: o.num ? 0 : null, step: o.num ? (o.step || 1) : null, maxlength: o.num ? null : 40, 'aria-label': label, title: o.tip ? v : null, value: v, onchange: e => { if(k === 'code'){ const own = codeOwner(e.target.value, S.catalog, it.id); if(own){ e.target.value = v; toast("이미 '" + (own.name || own.code) + "'에 쓰는 코드입니다."); return; } } save(k, o.num ? (e.target.value===''?null:Math.max(0,num(e.target.value))) : e.target.value.trim()).catch(() => {}); }}) : (o.cls === 'price' ? h('b', {text: it[k]==null?'미등록':fmt(it[k])}) : v)); };
     const pick = (k, label, opts) => h('td', null, admin ? h('select', {'aria-label': label, value: String(it[k] || opts[0][0]), onchange: e => save(k, e.target.value).catch(() => {})}, opts.map(o => h('option', {value: o[0], text: o[1]}))) : ((opts.find(o => o[0] === it[k]) || [0, it[k] || ''])[1]));
     /* 쓰는 파트: 토글 세 개, 누르면 바로 저장. 보고 있는 탭의 파트를 끄면 다음에 다시 그릴 때 이 줄이 탭에서 빠지므로 되돌리기를 띄운다 */
     let now = Array.isArray(it.areas) ? it.areas.slice() : [];
@@ -4440,7 +4449,7 @@ function renderProducts(){
     /* 꼬리표는 제품명 칸 둘째 줄에 둔다(끝 칸이 넓어져 버튼이 화면 밖으로 밀리지 않게). 파트 미지정은 표 보기에서는 쓰는 파트 칸이 이미 보여 주므로 단가표에서만 */
     const tags = h('div', {class: 'rowtags'}, it.sample ? h('span', {class: 'tag', text: '예시', title: admin ? "예시 값입니다. '사양·3D'에서 제품을 저장하면 실제 제품이 됩니다." : '예시 값입니다.'}) : null,
       items ? null : untag, admin ? missTag(it) : null);
-    const nameCell = items ? txt('name', '제품명') : h('td', null, it.name || '');
+    const nameCell = items ? txt('name', '제품명', {cls: 'pname', tip: true}) : h('td', null, it.name || '');
     if(Array.from(tags.children).some(c => !c.hidden)) nameCell.append(tags);
     const tail = h('td', {class: 'rowacts'}, admin ? h('button',{class:'btn sm',text:'사양·3D',onclick:()=>catalogueSpecs(currentItem(it))}) : null,' ', admin ? h('button',{class:'btn sm',text:'복사 등록',onclick:()=>copyDialog(currentItem(it))}) : null,' ', admin ? delBtn(() => Store.deleteItem(it.id), null, usedBy(it)) : null);
     /* 추가 부속 요약(읽기 전용). 고치는 곳은 사양 창 하나뿐이다 */
@@ -4775,7 +4784,8 @@ function wire(){
   $$('#palTabs button').forEach(b => b.addEventListener('click', () => { S.ptab = b.dataset.ptab; renderPal(); }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setStage(b.dataset.mode)));
   $('#plugAdd').addEventListener('click', plugAdd);
-  $('#btnSwap').addEventListener('click', () => go(S.view === 'render' ? 'design' : 'render'));
+  /* 3D와 2D 도면 사이: 같은 화면 안에서 무대만 바꾼다(주소·메뉴는 그대로). 2D에서는 직전 3D 무대(3D 작업/렌더링)로 돌아간다 */
+  $('#btnSwap').addEventListener('click', () => setStage(S.stage === 'elev' || S.stage === 'plan' ? (S.stage3 || 'design') : 'elev'));
   $$('#camBar [data-cam]').forEach(b => b.addEventListener('click', () => V.setCam(b.dataset.cam)));
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));

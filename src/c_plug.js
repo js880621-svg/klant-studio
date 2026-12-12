@@ -3,7 +3,7 @@
    기본 목록(PLUG_BASE)은 사이트를 고칠 때 함께 갱신한다. 관리자가 고친 목록은 서버의 plugins/list 에 따로 저장하고,
    기본 목록에 새로 생긴 항목은 저장된 목록에 없을 때(지운 적도 없을 때) 뒤에 덧붙여 보여 준다. */
 const PLUG_KIND = [['site', '사이트 안에서 도는 것'], ['build', '만들 때 쓴 것']];
-const PLUG_GO = [['', '가는 곳 없음'], ['#design', 'Design'], ['#render', '3D Render'], ['#products', 'Products'], ['#library', 'Library'], ['#accounts', 'Accounts'], ['#plugin', 'Plug-in']];
+const PLUG_GO = [['', '가는 곳 없음'], ['#design', 'Projects'], ['#render', '3D Render'], ['#products', 'Products'], ['#library', 'Library'], ['#accounts', 'Accounts'], ['#plugin', 'Plug-in']];
 const PLUG_BASE = [
   {id: 'firebase', kind: 'site', name: 'Firebase (Authentication · Firestore)', what: '로그인과 저장을 맡는 Google 서비스. 무료 요금제 안에서 씁니다.', uses: [
     {where: '로그인', note: '아이디·비밀번호 로그인, 작업자와 관리자 역할 구분', go: ''},

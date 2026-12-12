@@ -65,7 +65,7 @@ const withArea = (list, area, on) => { const raw = Array.isArray(list) ? list : 
 const GROUPS = [['base', '기본 구성', ['post']], ['mod', '모듈', ['shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer']], ['led', '조명', ['led']], ['acc', '부속', ['acc']]];
 const WALLS = {white: ['화이트', '#efede9'], warm: ['웜그레이', '#d6d0c5'], charcoal: ['차콜', '#3b3a38']};
 const LINES = ['PAAVO', 'LASDUN', 'PAAVO+LASDUN'];
-/* 제품군: Design에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
+/* 제품군: Projects(#design)에서 먼저 고른다. 분류가 적히지 않은 예전 프로젝트는 Walk-In & Wardrobe로 본다 */
 const CATS = {kitchen: 'Kitchen', wardrobe: 'Walk-In & Wardrobe'};
 const catOf = p => (p && p.cat === 'kitchen') ? 'kitchen' : 'wardrobe';
 /* 설계 화면에서 거를 때 쓸 규칙(다음 단계): kitchen 프로젝트 = kitchen 제품, wardrobe 프로젝트 = walkin·wardrobe 제품. 파트 미지정 제품은 늘 보인다 */
