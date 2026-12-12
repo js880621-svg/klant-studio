@@ -3924,6 +3924,7 @@ const RenderStudio = (() => {
 'use strict';
 const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4;
 const AI_BADGE = 'AI 실사화 · 실제 제품과 다를 수 있음';
+const EXPORT_NOTE = withId => (withId ? '원본·부위 ID·마스크 PNG와 cam.json 4개' : '원본·마스크 PNG와 cam.json 3개(부위 ID 없음)') + ' 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.';
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const hexOf = (r, g, b) => '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
 /* ── 순수 로직(DOM 없음) ── */
@@ -4035,7 +4036,16 @@ function normalizeCapture(c){
   return {beauty: c.beauty, id: typeof c.id === 'string' && map && /^data:image\/png;base64,/.test(c.id) ? c.id : null, map: map ? Object.assign({}, map, {entries}) : null, cam: c.cam || null, meta: Object.assign({}, c.meta || {})};
 }
 const pct = (count, n) => n ? Math.round(count / n * 100) : 0;
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct};
+/* 부위 ID 맵 상태(V.snap 계약: 부위가 한도를 넘으면 id·map = null, meta.idSkipped = {count, limit}).
+   pick = 부위 선택 도구를 보일지, note = 그 자리에 보일 안내 한 줄(textContent), files = 내보내기 파일 접미사 */
+function idInfo(cap){
+  const ok = !!(cap && cap.id && cap.map), sk = cap && cap.meta && cap.meta.idSkipped;
+  const note = ok ? '' : sk && Number.isFinite(Number(sk.count)) ? '부위 선택은 ' + (Number(sk.limit) || 128) + '개까지 · 이 캡처는 ' + Number(sk.count) + '개' : '부위 ID 맵이 없는 캡처라 부위 선택은 쓸 수 없습니다';
+  return {pick: ok, note, files: ok ? ['beauty', 'id', 'mask', 'cam'] : ['beauty', 'mask', 'cam']};
+}
+/* Render 무대와 KS.lastCapture 맞추기: 캡처가 닫혔으면(공간 초기화 등) 비우고, 다른 캡처면 연다 */
+const captureSync = (last, curBeauty) => !last || !last.beauty ? (curBeauty ? 'clear' : 'keep') : last.beauty !== curBeauty ? 'open' : 'keep';
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -4200,7 +4210,7 @@ function mount(el){
     h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'}),
     h('h2', {text: 'Render Room과 주고받기'}),
     h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
-    h('p', {class: 'note', text: '원본·부위 ID·마스크 PNG와 cam.json 4개 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.'}),
+    ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
     h('label', {class: 'btn sm', for: 'stImport', text: '완성 이미지 불러오기'}), ui.fileIn,
     h('p', {class: 'note', text: 'PNG·JPG·WEBP, 12MiB 이하, 원본과 같은 픽셀 크기만 받습니다. 불러온 이미지는 After에 놓이고 AI 배지가 붙습니다.'}),
     h('h2', {text: '프로젝트 첨부'}), ui.attach,
@@ -4214,14 +4224,15 @@ function mount(el){
   ui.brush = h('input', {type: 'range', min: 8, max: 200, step: 2, value: 40, 'aria-label': '브러시 크기', oninput: e => { if(cur){ cur.brush = Number(e.target.value); ui.brushVal.textContent = cur.brush; redrawOverlay(cur); } }}); ui.brushVal = h('b', {text: '40'});
   const bar = h('div', {class: 'st-bar'}, ui.viewSeg, ui.toolSeg, ui.maskSeg,
     h('button', {type: 'button', class: 'btn sm quiet', text: '선택 해제', onclick: () => cur && clearSelection(cur)}),
-    h('label', {class: 'check'}, ui.sameKind, '같은 종류 모두'),
+    ui.sameKindLab = h('label', {class: 'check'}, ui.sameKind, '같은 종류 모두'), ui.idNote = h('span', {class: 'note st-idnote', hidden: true}),
     h('label', {class: 'range'}, h('span', {text: '브러시'}), ui.brush, ui.brushVal));
   ui.img = h('canvas', {class: 'st-img', 'aria-label': 'Render 결과'}); ui.ictx = ui.img.getContext('2d');
   ui.ovl = h('canvas', {class: 'st-ovl', tabindex: '0', 'aria-label': '선택과 영역. 부위 선택: 누르면 선택, Shift+누르기 추가. 다각형: 누르면 점 추가, 첫 점·Enter·두 번 누르기로 닫기, Esc 취소, Backspace 마지막 점 삭제'}); ui.octx = ui.ovl.getContext('2d');
   ui.badge = h('div', {class: 'st-badge', text: AI_BADGE, hidden: true});
   ui.tip = h('div', {class: 'st-tip', hidden: true});
   ui.view = h('div', {class: 'st-view', 'data-tool': 'pick'}, ui.img, ui.ovl, ui.badge, h('div', {class: 'st-legend'}, h('span', null, h('i', {class: 'p'}), '검정=보호(원본 유지)'), h('span', null, h('i', {class: 'e'}), '빨강=수정')), ui.tip);
-  ui.stage = h('div', {class: 'st-stage'}, ui.view);
+  ui.empty = h('p', {class: 'note st-empty', text: '캡처가 없습니다. 3D 화면에서 "Render로 보내기(캡처)"를 누르면 여기에 열립니다.'});
+  ui.stage = h('div', {class: 'st-stage'}, ui.view, ui.empty);
   ui.cmp = h('input', {type: 'range', min: 0, max: 1000, value: 500, 'aria-label': '원본과 결과 비교 위치', oninput: e => { if(cur){ cur.cmp = Number(e.target.value) / 1000; scheduleRender(cur); redrawOverlay(cur); } }});
   ui.cmpRow = h('div', {class: 'st-cmp', hidden: true}, h('span', {text: '원본'}), ui.cmp, h('span', {text: '결과'}));
   ui.undo = h('button', {type: 'button', class: 'btn sm quiet', text: '되돌리기 0/' + MAX_UNDO, onclick: () => cur && undo(cur)});
@@ -4313,17 +4324,25 @@ function curveEditor(){
 }
 /* ── 현재 캡처 · 패널 동기화 ── */
 function setCurrent(st){
-  cur = st; st.engineDirty = true; st.dispKey = ''; st.hover = null; drag = null;
+  cur = st; showEmpty(false); st.engineDirty = true; st.dispKey = ''; st.hover = null; drag = null;
   ui.thumb.src = st.cap.beauty; const m = st.cap.meta, when = m.capturedAt ? new Date(m.capturedAt) : null;
   ui.srcName.textContent = '3D 캡처' + (when && !isNaN(when) ? ' ' + when.toLocaleString('ko-KR', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}) : '');
   ui.srcInfo.textContent = st.W + '×' + st.H + ' px' + (m.projectName ? ' · ' + m.projectName : '') + (st.idImg ? ' · 부위 ' + st.entries.length + '개' : ' · 부위 ID 맵 없음(부위 선택 불가)');
   renderCapList(); renderAll(st); requestAnimationFrame(fit);
 }
+function showEmpty(on){ if(!ui) return; ui.view.hidden = on; ui.empty.hidden = !on; }
+/* 캡처가 닫히면(공간 초기화가 KS.lastCapture를 null로) 무대를 빈 상태로: 목록도 비운다(되돌리기로 캡처가 돌아오면 다시 연다) */
+function clearCurrent(){
+  cur = null; drag = null; CAPS.length = 0; if(!ui) return;
+  showEmpty(true); ui.thumb.removeAttribute('src'); ui.srcName.textContent = '캡처 없음'; ui.srcInfo.textContent = ''; ui.idNote.hidden = true; ui.idNote.textContent = '';
+  ui.badge.hidden = true; ui.cmpRow.hidden = true; ui.footNote.textContent = ''; ui.exportNote.textContent = EXPORT_NOTE(true); renderCapList();
+}
 function renderCapList(){ if(!ui) return; ui.capList.textContent = ''; CAPS.forEach((st, i) => ui.capList.append(h('option', {value: String(i), text: '캡처 ' + (i + 1) + ' · ' + st.W + '×' + st.H + (st.cap.meta.capturedAt ? ' · ' + String(st.cap.meta.capturedAt).replace('T', ' ').slice(5, 16) : ''), selected: st === cur}))); if(!CAPS.length) ui.capList.append(h('option', {value: '', text: '3D에서 캡처하면 열립니다'})); }
 function syncPanel(st){
   if(!ui || !st) return;
   Array.from(ui.viewSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.view ? 'true' : 'false'));
-  Array.from(ui.toolSeg.children).forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === st.tool ? 'true' : 'false'); if(b.dataset.v === 'pick'){ b.disabled = !st.idImg; b.title = st.idImg ? '' : '부위 ID 맵이 없는 캡처입니다'; } });
+  Array.from(ui.toolSeg.children).forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === st.tool ? 'true' : 'false'); if(b.dataset.v === 'pick'){ b.hidden = !st.idImg; b.disabled = !st.idImg; } });
+  const info = idInfo(st.cap); ui.sameKindLab.hidden = !st.idImg; ui.idNote.hidden = !info.note; ui.idNote.textContent = info.note; ui.exportNote.textContent = EXPORT_NOTE(!!st.idImg);
   Array.from(ui.maskSeg.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === st.maskType ? 'true' : 'false'));
   ui.sameKind.checked = st.sameKind; ui.brush.value = st.brush; ui.brushVal.textContent = st.brush;
   ui.view.dataset.tool = st.tool; ui.view.dataset.view = st.view; ui.cmpRow.hidden = st.view !== 'compare'; ui.cmp.value = Math.round(st.cmp * 1000);
@@ -4513,14 +4532,25 @@ async function open(capture){
   setCurrent(st); if(root.classList.contains('st-temp')) root.hidden = false;
   return true;
 }
-function onStage(name){ if(name !== 'studio') return; ensureMounted(); renderAttachList(); if(cur) renderAll(cur); requestAnimationFrame(fit); }
+async function syncCapture(){
+  const K = typeof window !== 'undefined' ? window.KS : null, last = K ? K.lastCapture : null, act = captureSync(last, cur && cur.cap.beauty);
+  if(act === 'clear') clearCurrent(); else if(act === 'open') await open(last);
+  return act;
+}
+function onStage(name){
+  const act = captureSync(typeof window !== 'undefined' && window.KS ? window.KS.lastCapture : null, cur && cur.cap.beauty);
+  if(act === 'clear') clearCurrent();
+  if(name !== 'studio') return; ensureMounted(); renderAttachList();
+  if(act === 'open') syncCapture(); else if(cur) renderAll(cur); else showEmpty(true);
+  requestAnimationFrame(fit);
+}
 function hookStage(){
   if(hooked || typeof window === 'undefined') return; hooked = true;
   const K = window.KS = window.KS || {}, prev = K.onStage;
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
 /* ───────── Video 무대(#stageVideo: 평면 카메라 경로 → WebM 영상) — KS.video ───────── */

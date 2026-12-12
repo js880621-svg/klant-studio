@@ -110,3 +110,22 @@ test('capture normalization and file stem', () => {
   assert.equal(R.fileStem(c.meta), '거실-261211-1403'); assert.equal(R.fileStem({}, 'Walk-In 12/A'), 'Walk-In 12A'); assert.equal(R.fileStem(null), 'klant');
   assert.equal(R.AI_BADGE, 'AI 실사화 · 실제 제품과 다를 수 있음'); assert.equal(R.pct(3, 12), 25);
 });
+test('id map skipped (parts > 128): normalizeCapture keeps beauty with id/map null, idInfo hides only the pick tool, export drops -id, note uses textContent-ready text with the count', () => {
+  const cap = R.normalizeCapture({beauty: 'data:image/png;base64,AAAA', id: null, map: null, cam: {fov: 50}, meta: {idSkipped: {count: 143, limit: 128}, size: [2048, 1536]}});
+  assert.ok(cap); assert.equal(cap.id, null); assert.equal(cap.map, null); assert.equal(cap.meta.idSkipped.count, 143);
+  const info = R.idInfo(cap);
+  assert.equal(info.pick, false); assert.equal(info.note, '부위 선택은 128개까지 · 이 캡처는 143개');
+  assert.deepEqual(arr(info.files), ['beauty', 'mask', 'cam']);
+  // id 문자열만 있고 map이 없어도 부위 선택은 숨긴다(계약상 둘은 같이 null)
+  assert.equal(R.idInfo(R.normalizeCapture({beauty: 'data:image/png;base64,AAAA', id: 'data:image/png;base64,BBBB', map: null, meta: {}})).pick, false);
+  const ok = R.normalizeCapture({beauty: 'data:image/png;base64,AAAA', id: 'data:image/png;base64,BBBB', map: {schema: 'klant-idmap/1', entries: [{hex: '#0A0B0C', id: 'p1', kind: 'shelf', name: '선반'}]}, meta: {}});
+  const okInfo = R.idInfo(ok); assert.equal(okInfo.pick, true); assert.equal(okInfo.note, ''); assert.deepEqual(arr(okInfo.files), ['beauty', 'id', 'mask', 'cam']);
+  assert.match(R.idInfo({beauty: 'x', id: null, map: null, meta: {}}).note, /부위 ID 맵이 없는/);
+});
+test('capture sync with KS.lastCapture: closed capture (space reset) clears the stage, a new capture opens, the same one keeps', () => {
+  assert.equal(R.captureSync(null, 'data:a'), 'clear', 'reset closed lastCapture → empty stage');
+  assert.equal(R.captureSync(null, null), 'keep');
+  assert.equal(R.captureSync({beauty: 'data:b'}, 'data:a'), 'open', 'new capture (incl. one with id/map null) → reopen, pick visibility recomputed');
+  assert.equal(R.captureSync({beauty: 'data:a'}, null), 'open', 'undo of reset brings capture back');
+  assert.equal(R.captureSync({beauty: 'data:a'}, 'data:a'), 'keep');
+});
