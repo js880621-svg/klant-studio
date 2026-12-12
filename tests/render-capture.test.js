@@ -290,6 +290,16 @@ test('프로젝트를 열면 다른 프로젝트의 캡처(lastCapture)·초기�
   assert.equal(ctx2.window.KS.lastCapture, null); assert.equal(ctx2.window.KS.captureUndo, undefined, '다른 프로젝트 캡처는 되살릴 보관본을 만들지 않는다');
 });
 
+test('Video 녹화 중(.vs-lock 있음)에는 문서 키 처리(Delete로 부품 삭제·Esc 선택 해제)를 전부 무시한다', () => {
+  const src = sourceBetween(ui, "  document.addEventListener('keydown', e => {", "  window.addEventListener('pointermove'"), calls = [];
+  const ctx = {lock: true, ELEV: {}, S: {sel: 'part-1', bay: null}, inWork: () => true, removePart: id => calls.push('remove:' + id), select: () => calls.push('select'), closeDlg(){}, renderElev(){},
+    $: s => s === '.vs-lock' ? (ctx.lock ? {} : null) : (s === '#veil' ? {hidden: true} : null), document: {addEventListener: (t, f) => { ctx.handler = f; }}};
+  vm.createContext(ctx); vm.runInContext(src, ctx);
+  const key = k => ctx.handler({key: k, target: {tagName: 'BODY'}, preventDefault(){}});
+  key('Delete'); key('Escape'); assert.deepEqual(calls, [], '녹화 중에는 삭제·선택 해제 없음');
+  ctx.lock = false; key('Delete'); assert.deepEqual(calls, ['remove:part-1'], '잠금이 풀리면 Delete가 다시 동작');
+});
+
 test('WebGL이 없어도 결과 무대 전환은 터지지 않고 KS.onStage는 불린다', () => {
   const a = stageHarness(); a.V.ok = false; a.window.KS.lastCapture = {};
   a.show('design'); assert.equal(a.S.stage, 'elev');

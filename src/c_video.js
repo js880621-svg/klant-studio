@@ -360,8 +360,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     const mime = recSupport(); if(!mime || VS.rec || !ready()) return; stop();
     const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), hold: CAMPATH.holdCam(V.getCam(), cur()), mime, cancel: false, why: ''};   /* hold: 녹화 전 카메라·프로젝트, finish()에서 같은 프로젝트일 때만 되돌린다 */
     lock(true); V.controls.enabled = false; marks(false); VS.ui.out.hidden = true; VS.ui.prog.textContent = '녹화 준비 중';
-    fixSize(); applyFrame(0);
-    try{ rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
+    try{ fixSize(); applyFrame(0); rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
     catch(e){ finish(null, '이 브라우저에서 녹화를 시작할 수 없습니다.'); return; }
     rec.mr.ondataavailable = e => { if(e.data && e.data.size) rec.chunks.push(e.data); };
     rec.mr.onerror = () => finish(null, '녹화 중 오류가 났습니다. 다시 시도해 주세요.');

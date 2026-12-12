@@ -837,7 +837,7 @@ const Store = {
     return write();
   },
   draftKey(id){ return 'klant.draft.v2.' + encodeURIComponent(this.ownerKey()) + '.' + encodeURIComponent(this.projectId(id)); },
-  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
+  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; if(typeof RenderStudio !== 'undefined' && RenderStudio.stripPending) RenderStudio.stripPending(snapshot);   /* 아직 안 올라간 Render 첨부는 임시 저장본에 넣지 않는다(복원하면 이미지가 없음) */ return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
   loadDraft(id){ const row = LS.get(this.draftKey(id), null); return row && row.ownerUid === this.ownerKey() ? row : null; },
   clearDraft(id){ try{ localStorage.removeItem(this.draftKey(id)); return true; }catch(e){ return false; } },
   async listVersions(id){ const p = await this.getProject(id); return p && Array.isArray(p.versions) ? clone(p.versions) : []; },

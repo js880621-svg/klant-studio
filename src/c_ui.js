@@ -107,9 +107,15 @@ function dropOtherCapture(id){
   if(K.lastCapture && capId(K.lastCapture) !== id) K.lastCapture = null;
   if(K.captureUndo && K.captureUndo.projectId !== id) K.captureUndo = null;
 }
+/* 임시 저장본 복원: 이미지가 없는 Render 첨부 참조(저장 전에 닫혀 사라진 것)는 빼고 한 줄로 알린다 */
+async function restoreDraft(draft){
+  const revision=S.cur.revision, p=tidy(clone(draft.snapshot)); p.revision=revision;
+  const lost = typeof RenderStudio!=='undefined'&&RenderStudio.pruneMissing ? await RenderStudio.pruneMissing(p) : 0;
+  S.cur=p; changed(); if(lost) toast('저장하기 전에 닫혀 Render 첨부 '+lost+'개가 사라졌습니다. 다시 첨부해 주세요.');
+}
 function openProject(p){
   if(S.cur && S.cur.id === p.id){ go('design'); return; }   /* 열어 둔 프로젝트는 저장하지 않은 변경까지 그대로 이어서 연다 */
-  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>{const revision=S.cur.revision;S.cur=tidy(clone(draft.snapshot));S.cur.revision=revision;changed();}); };
+  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>restoreDraft(draft)); };
   if(S.dirty && S.cur) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
 }
 
@@ -915,7 +921,7 @@ async function saveCurrent(){
   try{
     snapshot.cat=catOf(snapshot);snapshot.total=estimate(snapshot).total;snapshot.count=snapshot.parts.length;if(V.ok)snapshot.render.camera=V.getCam();
     if(V.ok){ try{snapshot.thumb=V.snap(640,400,{cam:'front',mode:'render',q:.72});}catch(_){} }
-    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending)await RenderStudio.flushPending(snapshot,owner);if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
+    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending&&await RenderStudio.flushPending(snapshot,owner)&&S.cur===p)p.renders=(p.renders||[]).filter(r=>(snapshot.renders||[]).some(x=>x.id===r.id));if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
     if(S.cur===p){p.revision=result.revision;p.updatedAt=result.updatedAt;p.versions=result.versions;p.thumb=result.thumb;S.dirty=HISTORY.edit!==edit;HISTORY.last=JSON.stringify(historyValue(p));if(!S.dirty)Store.clearDraft(p.id);else Store.saveDraft(p);S.pSel=p.id;S.pcat=p.cat;S.seg=p.seg;LS.set('klant.lastProject.'+Store.ownerKey(),p.id);}
     toast('v'+result.revision+' 저장 완료'+(S.dirty?' · 이후 변경은 아직 저장되지 않았습니다.':''));
   }catch(e){
@@ -1355,6 +1361,7 @@ function wire(){
   $('#btnAddCat').addEventListener('click', addCat);
   $('#libGroup').addEventListener('change', e => { S.libPick = e.target.value; });
   document.addEventListener('keydown', e => {
+    if($('.vs-lock')) return;   /* Video 녹화 중에는 Esc·Delete를 포함해 어떤 키도 장면·선택을 바꾸지 않는다 */
     if(e.key === 'Escape'){ if(ELEV.drag){ELEV.drag=null;renderElev();e.preventDefault();return;} if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
     if(e.key === 'Delete' && inWork() && S.sel){ e.preventDefault(); removePart(S.sel); }

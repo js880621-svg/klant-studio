@@ -117,7 +117,7 @@ function fitUnder(encode, o){
   }
   return null;
 }
-/* dataURL(base64)의 실제 바이너리 바이트 수(글자 수의 약 3/4). render.bytes 는 이 값이다. ATTACH_MAX 는 Firestore 문서 한도 때문에 글자 수 기준 그대로 */
+/* dataURL(base64)의 실제 바이너리 바이트 수(글자 수의 약 3/4). render.byteSize 는 이 값이다(옛 render.bytes 는 글자 수라 쓰지 않음). ATTACH_MAX 는 Firestore 문서 한도 때문에 글자 수 기준 그대로 */
 function dataUrlBytes(u){
   const s = String(u || ''), i = s.indexOf(','); if(i < 0) return 0;
   const b = s.slice(i + 1), pad = b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0;
@@ -161,7 +161,29 @@ function captureStep(seen, last, curBeauty, isStudio){
   if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
   return {act, seen: last && last.beauty || null};
 }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, lruGet, lruSet, capsLimit};
+/* 첨부 이미지는 "프로젝트 저장" 때 저장소에 올린다(c_draw.js dwgFlush와 같은 방식). 저장하지 않고 닫으면 메모리(IMG)에만 있다가 사라져 고아 이미지 문서가 남지 않는다.
+   PEND = 아직 안 올라간 첨부의 imageRef. 임시 저장본(Store.saveDraft)에는 PEND 첨부를 넣지 않고(stripPending), 저장할 때 이미지가 없는 보류 참조는 빼서 없는 이미지를 가리키는 참조가 저장되지 않게 한다 */
+const PEND = new Set();
+const memImg = () => typeof IMG !== 'undefined' ? IMG : null;
+function stripPending(p){ if(p && Array.isArray(p.renders)) p.renders = p.renders.filter(r => !(r && PEND.has(r.imageRef))); return p; }
+async function flushPending(p, owner){
+  if(!p || !Array.isArray(p.renders)) return 0; const M = memImg(); let dropped = 0;
+  for(const r of p.renders.slice()){
+    const id = r && r.imageRef; if(!PEND.has(id)) continue;
+    if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'};
+    if(M && M.has(id)){ await Store.keepImage(id, M.get(id)); PEND.delete(id); }
+    else { PEND.delete(id); p.renders = p.renders.filter(x => x !== r); dropped++; }   /* 이미지가 사라진 보류 첨부(로그아웃 등)는 참조째 뺀다 */
+  }
+  return dropped;
+}
+/* 임시 저장본 복원 등으로 들어온 첨부 가운데 이미지가 어디에도 없는 것(보류도 아니고 저장소에도 없음)을 뺀다. 뺀 개수를 돌려준다 */
+async function pruneMissing(p){
+  if(!p || !Array.isArray(p.renders) || !p.renders.length) return 0; const keep = [];
+  for(const r of p.renders){ const id = r && r.imageRef; let u = null; if(id && PEND.has(id)) u = 1; else if(id){ try{ u = await Store.getImage(id); }catch(e){ u = null; } } if(u) keep.push(r); }
+  const n = p.renders.length - keep.length; p.renders = keep; return n;
+}
+function dropAttached(id){ const M = memImg(); if(PEND.has(id)){ PEND.delete(id); if(M) M.delete(id); } else Store.dropImage(id); }
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, PEND, stripPending, flushPending, pruneMissing, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -653,20 +675,13 @@ async function attach(st){
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
     const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: dataUrlBytes(fit.out),
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
     say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
-/* 첨부 이미지는 "프로젝트 저장" 때 저장소에 올린다(c_draw.js dwgFlush와 같은 방식). 저장하지 않고 닫으면 메모리(IMG)에만 있다가 사라져 고아 이미지 문서가 남지 않는다 */
-const PEND = new Set();
-async function flushPending(p, owner){
-  const refs = (p && Array.isArray(p.renders) ? p.renders : []).map(r => r && r.imageRef).filter(id => PEND.has(id));
-  for(const id of refs){ if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'}; if(IMG.has(id)){ await Store.keepImage(id, IMG.get(id)); PEND.delete(id); } }
-}
-function dropAttached(id){ if(PEND.has(id)){ PEND.delete(id); IMG.delete(id); } else Store.dropImage(id); }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
 function markEdited(){ if(typeof S !== 'undefined') S.dirty = true; if(typeof noteEdit === 'function') noteEdit(); if(typeof updateSaveStatus === 'function') updateSaveStatus(); }
 function renderAttachList(){
@@ -726,6 +741,6 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, flushPending, pending: PEND, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
