@@ -1,0 +1,109 @@
+# AI 중계 서버(functions/) 배포 — main에 functions/** 변경이 들어왔을 때만 Firebase Functions(2세대)에 올린다.
+# - 2026-12-12 사장 결정: 서버 B(Firebase Functions, 프로젝트 klant-studio), 한도 월 $75·직원당 일 30건.
+# - 배포 자격(개발3팀 N1): JSON 키·저장소 비밀값을 쓰지 않는다. Workload Identity Federation(google-github-actions/auth)으로
+#   GitHub OIDC 토큰을 배포 계정으로 바꾼다. Google 쪽 조건이 "이 저장소 + refs/heads/main"이라 다른 가지·포크의 작업 흐름은 자격을 얻지 못한다.
+#   그리고 job은 GitHub Environment `production`(배포 가지: main만)에 묶여, 그 환경 변수(GCP_WIF_PROVIDER·GCP_DEPLOY_SA)가 없으면 건너뛴다(실패 아님).
+# - 수동 실행(workflow_dispatch)은 두지 않는다.
+# - OpenAI 키는 이 작업이 다루지 않는다: Secret Manager의 OPENAI_API_KEY(functions/index.js defineSecret)에서만 읽힌다.
+# - 비밀이 아닌 설정은 Environment `production`의 변수에서 받아 배포 때만 functions/.env.klant-studio 를 만든다(저장소에는 없음).
+#   AI_PROVIDER(기본 disabled), AI_MODEL, AI_RATES_USD(요율표 JSON), AI_MONTH_CAP_USD(기본 75), AI_PER_DAY(기본 30), AI_PER_MINUTE(기본 3),
+#   AI_GLOBAL_PER_DAY(기본 100), ALLOWED_ORIGINS(기본 https://js880621-svg.github.io), AI_REGION(기본 asia-northeast3).
+# - 판 고정(A3): firebase-tools 15.39.0, functions/package-lock.json 으로 npm ci.
+name: AI 중계 서버 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'functions/**'
+      - 'firebase.json'
+      - '.github/workflows/functions-deploy.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: functions-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Functions 배포(ai-relay)
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation(OIDC). 키 파일 없음
+    env:
+      PROJECT_ID: klant-studio
+    steps:
+      - name: 배포 자격 확인
+        id: cred
+        env:
+          WIF: ${{ vars.GCP_WIF_PROVIDER }}
+          SA: ${{ vars.GCP_DEPLOY_SA }}
+        run: |
+          if [ -z "$WIF" ] || [ -z "$SA" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Environment production 의 GCP_WIF_PROVIDER·GCP_DEPLOY_SA 변수가 없어 AI 중계 서버 배포를 건너뜁니다."
+            echo "### AI 중계 서버 배포 건너뜀 — production 환경 변수 GCP_WIF_PROVIDER·GCP_DEPLOY_SA 없음 (functions/README.md 사장님 설정 참고)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          node-version: 20
+
+      - name: 중계 시험(가짜 제공자)
+        if: steps.cred.outputs.ok == 'true'
+        run: node --test tests/ai-relay.test.js tests/ai-client.test.js
+
+      - name: 의존성 설치
+        if: steps.cred.outputs.ok == 'true'
+        working-directory: functions
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: 설정 파일(.env) 만들기 — 저장소 변수에서, 저장소에는 올리지 않음
+        if: steps.cred.outputs.ok == 'true'
+        working-directory: functions
+        env:
+          AI_PROVIDER: ${{ vars.AI_PROVIDER || 'disabled' }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_RATES_USD: ${{ vars.AI_RATES_USD }}
+          AI_MONTH_CAP_USD: ${{ vars.AI_MONTH_CAP_USD || '75' }}
+          AI_PER_DAY: ${{ vars.AI_PER_DAY || '30' }}
+          AI_PER_MINUTE: ${{ vars.AI_PER_MINUTE || '3' }}
+          AI_GLOBAL_PER_DAY: ${{ vars.AI_GLOBAL_PER_DAY || '100' }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || 'https://js880621-svg.github.io' }}
+          AI_REGION: ${{ vars.AI_REGION || 'asia-northeast3' }}
+        run: |
+          set -euo pipefail
+          f=".env.$PROJECT_ID"; : > "$f"
+          for k in AI_PROVIDER AI_MODEL AI_RATES_USD AI_MONTH_CAP_USD AI_PER_DAY AI_PER_MINUTE AI_GLOBAL_PER_DAY ALLOWED_ORIGINS AI_REGION; do
+            v="${!k}"
+            case "$v" in *"'"*|*$'\n'*) echo "::error::$k 값에 작은따옴표·줄바꿈을 쓸 수 없습니다."; exit 1;; esac
+            [ -n "$v" ] && printf "%s='%s'\n" "$k" "$v" >> "$f"
+          done
+          grep -qE '^OPENAI|KEY=' "$f" && { echo "::error::.env에 키가 들어 있습니다."; exit 1; } || true
+          cut -d= -f1 "$f"
+
+      - name: Google 인증(Workload Identity, main 전용)
+        if: steps.cred.outputs.ok == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+          create_credentials_file: true   # 짧게 사는 연동 자격 파일(키 아님), 작업이 끝나면 지운다
+
+      - name: 배포
+        if: steps.cred.outputs.ok == 'true'
+        run: npx --yes firebase-tools@15.39.0 deploy --only functions:ai-relay --project "$PROJECT_ID" --non-interactive

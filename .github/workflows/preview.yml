@@ -1,5 +1,8 @@
 # PR 미리보기: 같은 저장소 가지에서 온 PR에 커밋이 올라올 때마다, 그 PR의 화면을
-#   https://<소유자>.github.io/studio-preview-part1/pr-<PR번호>/ 에 게시한다(Pages 게시까지 1–2분).
+#   https://<미리보기 저장소 소유자>.github.io/<미리보기 저장소 이름>/pr-<PR번호>/ 에 게시한다(Pages 게시까지 1–2분).
+# - 미리보기 저장소: 저장소 변수(Settings → Secrets and variables → Actions → Variables) PREVIEW_REPO = "<소유자>/<저장소>".
+#   없으면 지금까지처럼 <이 저장소 소유자>/studio-preview-part1. 운영(js880621-svg.github.io)과 출처를 나누려면 다른 소유자(무료 GitHub 조직)의 저장소를 준다
+#   (2026-12-12 사장 결정: AI를 켜기 전 미리보기를 무료 조직으로 분리). PREVIEW_TOKEN도 그 저장소에 쓰기 권한이 있는 토큰으로 바꾼다.
 # - 미리보기판은 서버(Firebase) 설정을 넣지 않고 묶는다(node tools/build.js --preview). 앱은 이 브라우저 저장(로컬 모드)으로만 열리고 운영 데이터를 읽거나 쓰지 않는다.
 # - 필수 검사(build.yml의 "계산·저장·3D 회귀 검증")와 별개다. 이 작업이 실패해도 합치기는 막지 않는다.
 # - 쓰기 권한: 저장소 비밀값 PREVIEW_TOKEN(미리보기 저장소에만 Contents 쓰기 권한인 fine-grained 토큰). 없으면 안내만 남기고 건너뛴다.
@@ -18,9 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PREVIEW_REPO: ${{ github.repository_owner }}/studio-preview-part1
+  PREVIEW_REPO: ${{ vars.PREVIEW_REPO || format('{0}/studio-preview-part1', github.repository_owner) }}
   PR: ${{ github.event.pull_request.number }}
-  PREVIEW_URL: https://${{ github.repository_owner }}.github.io/studio-preview-part1/pr-${{ github.event.pull_request.number }}/
   MARK: '<!-- klant-pr-preview -->'
 
 jobs:
@@ -34,6 +36,19 @@ jobs:
       contents: read
       pull-requests: write # PR 댓글 하나를 남기고 이후에는 같은 댓글을 고친다
     steps:
+      - name: 미리보기 주소 정하기(PREVIEW_REPO)
+        run: |
+          # 한 줄 전체가 형식에 맞아야 한다(줄바꿈이 섞이면 GITHUB_ENV에 변수를 끼워 넣을 수 있음 — 개발3팀 A4)
+          case "$PREVIEW_REPO" in *$'\n'*|*$'\r'*) echo "::error::PREVIEW_REPO에 줄바꿈이 있습니다."; exit 1;; esac
+          if ! printf '%s' "$PREVIEW_REPO" | grep -qxE '[A-Za-z0-9-]+/[A-Za-z0-9._-]+'; then
+            echo "::error::PREVIEW_REPO 형식이 '<소유자>/<저장소>'가 아닙니다: $PREVIEW_REPO"; exit 1
+          fi
+          owner="${PREVIEW_REPO%%/*}"; name="${PREVIEW_REPO#*/}"; host="$(printf '%s' "$owner" | tr 'A-Z' 'a-z').github.io"
+          # 소유자의 대표 사이트 저장소(<소유자>.github.io)는 경로에 저장소 이름이 붙지 않는다
+          if [ "$(printf '%s' "$name" | tr 'A-Z' 'a-z')" = "$host" ]; then url="https://$host/pr-$PR/"; else url="https://$host/$name/pr-$PR/"; fi
+          echo "PREVIEW_URL=$url" >> "$GITHUB_ENV"
+          echo "미리보기 저장소: $PREVIEW_REPO → $url"
+
       - name: 비밀값 확인
         id: token
         env:
@@ -75,7 +90,7 @@ jobs:
           mkdir -p "$out/vendor"
           find vendor -maxdepth 1 -type f ! -name 'firebase-*' -exec cp {} "$out/vendor/" \;
           # 안전 확인: 서버 설정·SDK가 들어가면 게시하지 않는다.
-          if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-' "$out/index.html"; then
+          if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-|KLANT_AI_RELAY *=' "$out/index.html"; then
             echo "::error::미리보기판에 서버 설정이 들어 있습니다. 게시하지 않습니다."; exit 1
           fi
           ls -la "$out" "$out/vendor"

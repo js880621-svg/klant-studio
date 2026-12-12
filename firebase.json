@@ -1,0 +1,10 @@
+{
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "ai-relay",
+      "runtime": "nodejs20",
+      "ignore": ["node_modules", ".git", "*.log", "tools"]
+    }
+  ]
+}
