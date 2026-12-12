@@ -110,7 +110,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
 .vs .vs-time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .vs video{display:block;width:100%;max-width:360px;max-height:200px;background:#000;border-radius:6px}
 .vs-out{display:grid;gap:6px}
-.vs-lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
+.vs-lock{position:fixed;inset:0;z-index:60;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
 .vs-lock b{font-weight:800}.vs-lock span{font-size:var(--fs-small)}`;
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
   const cur = () => (typeof S !== 'undefined' && S.cur) || null;
@@ -338,14 +338,18 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function home(){ stop(); if(ready(true)){ keepCam(); applyFrame(0); } draw(); buttons(); }
 
   /* ── 녹화: 캔버스를 1280×720으로 고정해 captureStream + MediaRecorder(WebM). 끝나면 크기 복원·내려받기·미리 재생 ── */
+  /* 녹화 잠금: 덮개를 body에 고정(position:fixed)으로 깔아 상단 바·양쪽 패널까지 막고, 나머지 body 자식은 inert(키보드 Tab 포커스도 막음).
+     덮개는 DOM이라 캔버스 captureStream 프레임에는 들어가지 않는다. 바로가기 키(Ctrl+Z·Ctrl+S)는 c_workflow.js가 .vs-lock이 있으면 무시한다 */
   function lock(on){
     VS.el.classList.toggle('vs-busy', on); Array.from(VS.el.querySelectorAll('button,input,select')).forEach(x => { x.disabled = on; });
-    const body = document.getElementById('stageBody');
+    const body = document.body;
     if(on && body && !VS.lockEl){
       const cancel = el('button', {type: 'button', class: 'btn sm', text: '녹화 취소'}); cancel.addEventListener('click', () => cancelRec('녹화를 취소했습니다.'));
-      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel); body.append(VS.lockEl);
+      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel);
+      VS.inert = Array.from(body.children || []).filter(x => !x.inert); VS.inert.forEach(x => { x.inert = true; });
+      body.append(VS.lockEl); try{ cancel.focus(); }catch(e){}
     }
-    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; }
+    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; (VS.inert || []).forEach(x => { x.inert = false; }); VS.inert = null; }
     if(!on) buttons();
   }
   function progress(sec, d){ const t = '녹화 중 ' + Math.min(d, Math.floor(sec)) + ' / ' + d + '초'; VS.ui.prog.textContent = t; const s = document.getElementById('vsLockText'); if(s) s.textContent = t + ' · 끝날 때까지 화면을 건드리지 마세요.'; }
