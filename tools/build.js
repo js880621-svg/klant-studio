@@ -57,6 +57,11 @@ const localStorage = (() => {
 `;
 if (preview !== null && /\b(window|self|globalThis|top|parent|opener)\s*(\.\s*|\[\s*['"`])(localStorage|sessionStorage)|\bsessionStorage\b|\bonstorage\b|\bindexedDB\b/.test(js)) { console.error('src/에 미리보기 저장 분리를 거치지 않는 저장소 접근이 있습니다(window.localStorage·sessionStorage·onstorage·indexedDB). tools/build.js 의 미리보기 저장 분리를 함께 고치세요.'); process.exit(1); }
 if (preview !== null) js = previewStorage + js;
+// AI 미리보기 시연(c_ai.js AI_DEMO): 미리보기판에서만 켠다. 운영 빌드에는 켜진 표시가 하나도 없어야 한다.
+const AI_DEMO_OFF = '/*@ai-demo*/false', AI_DEMO_ON = '/*@ai-demo*/true';
+if (js.split(AI_DEMO_OFF).length !== 2 || js.includes(AI_DEMO_ON)) { console.error('c_ai.js 의 AI 시연 표시(' + AI_DEMO_OFF + ')가 정확히 한 번 있어야 합니다.'); process.exit(1); }
+if (preview !== null) js = js.replace(AI_DEMO_OFF, AI_DEMO_ON);
+if (preview === null && js.includes(AI_DEMO_ON)) { console.error('운영 빌드에 AI 시연이 켜져 있습니다.'); process.exit(1); }
 try { new Function(js); } catch (e) { console.error('스크립트 문법 오류: ' + e.message); process.exit(1); }
 if (preview !== null && /KLANT_FIREBASE\s*=|firebase-(app|auth|firestore)-compat/.test(head)) { console.error('미리보기판에 서버 설정이 남아 있습니다.'); process.exit(1); }
 fs.mkdirSync(path.dirname(OUT), { recursive: true });

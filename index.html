@@ -3457,7 +3457,12 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
-function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,notes:[]};}
+/* proposalRefs:start — 고객 제안의 "참고" 이미지(사장 결정 2026-12-12): 프로젝트에 첨부한 Render 이미지 중 AI 결과만(ai:true),
+   "가구·소품 추가"(aiTask 'add' 또는 noProposal) 결과는 뺀다. 이미지 참조만 담고 견적(quote)에는 손대지 않는다. 최근 4장까지 */
+const AI_REF_LABEL='참고(AI 실사화 · 실제 제품과 다를 수 있음)';
+function proposalRefs(renders){return (Array.isArray(renders)?renders:[]).filter(r=>r&&r.ai===true&&r.aiTask!=='add'&&r.noProposal!==true&&typeof r.imageRef==='string'&&r.imageRef).slice(-4).map(r=>({imageRef:r.imageRef,label:AI_REF_LABEL,at:r.at||null,size:Array.isArray(r.size)?r.size.slice(0,2):null,demo:r.demo===true}));}
+/* proposalRefs:end */
+function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,refs:proposalRefs(p.renders),notes:[]};}
 async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
@@ -3467,6 +3472,9 @@ async function issueProposal(){
   if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');
   const proposal=issueData(p);
   if(V.ok){try{const image=V.snap(1280,800,{mode:'render',q:.85});proposal.imageRef=await Store.putImage(image);}catch(e){toast('3D 이미지는 만들지 못했습니다. 도면과 견적 제안은 계속할 수 있습니다.');}}
+  /* 참고 이미지는 제안 전용 사본으로 보관한다(첨부를 나중에 "빼기"해도 발행한 제안의 이미지가 남도록). 사본을 못 만들면 그 장은 뺀다 */
+  for(const r of proposal.refs){try{const u=await Store.getImage(r.imageRef);r.imageRef=safeImg(u)?await Store.putImage(u):null;}catch(e){r.imageRef=null;}}
+  proposal.refs=proposal.refs.filter(r=>r.imageRef);
   if(S.cur!==p)return;
   p.proposals=(p.proposals||[]).concat(proposal);changed();const saved=await saveCurrent();if(saved)showProposal(proposal);else toast('제안은 아직 저장되지 않았습니다. 저장 상태를 확인하세요.');
 }
@@ -3479,6 +3487,7 @@ async function showProposal(proposal){
   const p=proposal.design, quote=proposal.quote, body=h('div',{class:'proposal'}), err=h('p',{class:'note'});
   body.append(h('p',{text:'발행 기준 v'+proposal.revision+' · '+day(proposal.at)+' · 제안 '+proposal.id}),h('h2',{text:p.name}),h('p',{text:'담당 '+p.manager+' · '+(p.line||'')}));
   if(proposal.imageRef){const im=h('img',{class:'bigimg',alt:'발행 시점 3D 검토 이미지'});body.append(im);Store.getImage(proposal.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});}
+  (proposal.refs||[]).forEach(r=>{const im=h('img',{class:'bigimg',alt:r.label});body.append(h('h3',{text:r.label+(r.demo?' · 미리보기 시연(실제 AI 아님)':'')}),im);Store.getImage(r.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});});
   body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));
   const ft=h('table',null,h('thead',null,h('tr',null,['코드','품목','폭×높이×깊이 (mm)','마감'].map(x=>h('th',{text:x}))))),fb=h('tbody');
   p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · 확정 소계 '+won(quote.total)}));
@@ -3943,6 +3952,9 @@ const RenderStudio = (() => {
 'use strict';
 const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4, MAX_CAPS_TOUCH = 2, DISP_LRU = 8;
 const AI_BADGE = 'AI 실사화 · 실제 제품과 다를 수 있음';
+/* 미리보기판 시연(c_ai.js 가짜 제공자) 결과에는 배지·각인에 시연 표시를 더한다 */
+const AI_DEMO_MARK = ' · 시연(실제 AI 아님)';
+const badgeText = ai => AI_BADGE + (ai && ai.demo ? AI_DEMO_MARK : '');
 const EXPORT_NOTE = withId => (withId ? '원본·부위 ID·마스크 PNG와 cam.json 4개' : '원본·마스크 PNG와 cam.json 3개(부위 ID 없음)') + ' 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.';
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const hexOf = (r, g, b) => '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
@@ -4142,7 +4154,7 @@ const CSS = `
 .st-view{position:relative;outline:0;touch-action:none;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
 .st-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .st-view .st-ovl{cursor:crosshair} .st-view[data-tool="pick"] .st-ovl{cursor:pointer} .st-view[data-view="before"] .st-ovl{cursor:default}
-.st-badge{position:absolute;left:10px;top:10px;background:var(--paper);border:1px solid var(--ink);border-radius:4px;padding:2px 8px;font-weight:600;font-size:var(--fs-small);pointer-events:none;z-index:2}
+.st-badge{position:absolute;left:10px;top:10px;max-width:55%;background:var(--paper);border:1px solid var(--ink);border-radius:4px;padding:2px 8px;font-weight:600;font-size:var(--fs-small);pointer-events:none;z-index:2}
 .st-legend{position:absolute;right:10px;top:10px;display:flex;gap:10px;background:rgba(255,255,255,.92);border-radius:4px;padding:2px 8px;font-size:var(--fs-small);pointer-events:none;z-index:2;white-space:nowrap}
 .st-legend i{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);vertical-align:-1px;margin-right:4px} .st-legend i.p{background:rgba(0,0,0,.45)} .st-legend i.e{background:rgba(179,38,30,.4);border-color:var(--danger)}
 .st-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:4px;padding:1px 6px;white-space:nowrap;font-size:var(--fs-small);z-index:3;transform:translate(12px,12px)}
@@ -4268,7 +4280,7 @@ function renderFull(st){
   try{ try{ E.setBase(base, st.W, st.H); }catch(e){ E.dispose(); E = RenderAdjust.createCPU(); E.setBase(base, st.W, st.H); }
     E.setMask(scopeFull(st)); out = E.render(st.P, st.en, Math.max(1, Math.round(st.W / st.prevW)));
     const band = st.ai ? Math.round(st.H * .03) + 8 : 0, c = cvs(st.W, st.H + band), x = c.getContext('2d'); x.drawImage(out, 0, 0);
-    if(band){ x.fillStyle = '#fff'; x.fillRect(0, st.H, st.W, band); x.fillStyle = '#171819'; x.font = '600 ' + Math.max(10, Math.round(band * .5)) + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText(AI_BADGE, Math.round(st.W * .012), st.H + band / 2); }
+    if(band){ x.fillStyle = '#fff'; x.fillRect(0, st.H, st.W, band); x.fillStyle = '#171819'; x.font = '600 ' + Math.max(10, Math.round(band * .5)) + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText(badgeText(st.ai), Math.round(st.W * .012), st.H + band / 2); }
     return c;
   } finally { E.dispose(); }
 }
@@ -4329,7 +4341,8 @@ function mount(el){
   ui.tabAdj = h('button', {type: 'button', 'aria-pressed': 'true', text: '보정', onclick: () => showTab('adjust')});
   ui.tabAi = h('button', {type: 'button', 'aria-pressed': 'false', text: 'AI 수정', onclick: () => showTab('ai')});
   ui.adjust = h('div', {class: 'st-pane'}); ui.aiStat = h('p', {class: 'note'});
-  ui.ai = h('div', {class: 'st-pane st-ai', hidden: true}, h('p', null, h('b', {text: 'AI 수정은 2단계에서 준비 중입니다.'})), h('p', {class: 'note', text: '유료 AI 호출(실사화·부분 수정)은 중계 서버 방식이 정해진 뒤 붙습니다. 지금은 이미지 위에서 보호(검정)·수정(빨강) 영역을 그려 "내보내기"로 Render Room에 전달하고, 완성 이미지를 "완성 이미지 불러오기"로 받아 프로젝트에 첨부할 수 있습니다.'}), ui.aiStat);
+  /* AI 실행 패널은 c_ai.js(KS.ai)가 이 칸 끝에 붙인다. 여기서는 Render Room 경로 안내와 마스크 현황만 */
+  ui.ai = h('div', {class: 'st-pane st-ai', hidden: true}, h('p', {class: 'note', text: '수정할 곳은 이미지 위에서 보호(검정)·수정(빨강)으로 칠합니다. 외부 Render Room을 쓸 때는 "내보내기"로 보내고 결과를 "완성 이미지 불러오기"로 받습니다.'}), ui.aiStat);
   const right = h('aside', {class: 'st-right', 'aria-label': '보정과 AI 수정'}, h('div', {class: 'tabs', role: 'tablist'}, ui.tabAdj, ui.tabAi), ui.adjust, ui.ai);
   buildAdjustPanel();
   root.textContent = ''; root.append(h('div', {class: 'studio'}, left, center, right));
@@ -4458,7 +4471,8 @@ function syncPanel(st){
   ui.sameKind.checked = st.sameKind; ui.brush.value = st.brush; ui.brushVal.textContent = st.brush;
   ui.view.dataset.tool = st.tool; ui.view.dataset.view = st.view; ui.cmpRow.hidden = st.view !== 'compare'; ui.cmp.value = Math.round(st.cmp * 1000);
   ui.badge.hidden = !st.ai; ui.undo.textContent = '되돌리기 ' + st.hist.size + '/' + MAX_UNDO; ui.undo.disabled = !st.hist.size;
-  ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + AI_BADGE + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
+  if(st.ai) ui.badge.textContent = badgeText(st.ai);
+  ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + badgeText(st.ai) + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
   const hasRegion = maskU8(st, 'edit').count > 0, lab = scopeLabel(st.sel, st.entries, hasRegion), canSel = lab !== '전체';
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
   ui.rows.forEach(r => r._sync && r._sync(st));
@@ -4613,11 +4627,11 @@ async function attach(st){
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
     const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, aiTask: st.ai && st.ai.task || null, noProposal: !!(st.ai && st.ai.noProposal), demo: !!(st.ai && st.ai.demo), size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. ' + (!st.ai ? '제안서에는 넣지 않습니다.' : st.ai.noProposal ? '가구·소품 추가 결과라 제안서에는 넣지 않습니다.' : '다음 고객 제안부터 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 들어갑니다.'));
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
@@ -4631,6 +4645,37 @@ function renderAttachList(){
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
       h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
+}
+/* ── AI 실행 연결(c_ai.js 패널이 부른다) ── */
+/* 실행 입력: 원본 beauty PNG, 내보내기와 같은 마스크(알파 0 = 수정 영역), 선택 부위 이름, 카메라 보조값, 캡처 meta */
+async function aiInputs(){
+  const st = cur; if(!st || !st.img) return null;
+  const prot = maskU8(st, 'protect'), edit = maskU8(st, 'edit'), alpha = exportMaskAlpha(edit.u8, prot.u8, st.W, st.H);
+  const mc = cvs(st.W, st.H), mx = mc.getContext('2d'), im = mx.createImageData(st.W, st.H); let editPx = 0;
+  for(let i = 0; i < alpha.length; i++){ im.data[i * 4 + 3] = alpha[i]; if(!alpha[i]) editPx++; } mx.putImageData(im, 0, 0);
+  const mask = await new Promise(r => mc.toBlob(r, 'image/png'));
+  const names = Array.from(st.sel).map(hx => { const e = (st.entries || []).find(x => x.hex === hx); return e && e.name; }).filter(x => typeof x === 'string' && x).map(x => x.slice(0, 60)).slice(0, 20);
+  const fov = st.cap.cam && Number(st.cap.cam.fov), camHint = Number.isFinite(fov) ? {fov} : null;   /* 카메라는 화각만 보조값으로(좌표·프로젝트 정보는 보내지 않음) */
+  return {image: st.cap.beauty, mask, editPx, W: st.W, H: st.H, parts: names, camHint, clientRef: {capturedAt: st.cap.meta.capturedAt || null, sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null}};
+}
+/* 결과 받기: 같은 크기만 After로, 기본 보기 Compare, 되돌리기 가능. 적용/취소 전까지 aiPending에 이전 상태를 둔다 */
+async function aiResult(dataUrl, info){
+  const st = cur; if(!st || typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl)) return false;
+  let img = null; try{ img = await loadImg(dataUrl); }catch(e){ img = null; }
+  if(!img || st !== cur){ say('AI 결과 이미지를 읽지 못했습니다.'); return false; }
+  const sz = checkImportSize({w: img.naturalWidth, h: img.naturalHeight}, {w: st.W, h: st.H}); if(!sz.ok){ say(sz.reason); return false; }
+  info = info || {};
+  const before = snapshot(st); st.aiPending = before;
+  st.ai = {img, name: 'AI', size: 0, at: Date.now(), task: info.task || 'photoreal', noProposal: !!info.noProposal, demo: !!info.demo, cost: Number(info.cost) || 0};
+  buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
+  return true;
+}
+/* 적용: 그대로 둔다. 취소: AI 결과 전 상태(이미지·보기)로 돌아간다(되돌리기 기록에 남김) */
+function aiDecide(keep){
+  const st = cur; if(!st || !st.aiPending) return false;
+  const before = st.aiPending; st.aiPending = null;
+  if(!keep){ const now = snapshot(st); st.ai = before.ai; st.view = before.view; buildPreview(st); commit(st, now); renderAll(st); }
+  return true;
 }
 /* ── 공개 API ── */
 /* 같은 캡처를 두 번 여는 경쟁(sendToRender의 open 직후 onStage('studio')가 KS.lastCapture로 다시 여는 경우)은 한 번으로 합친다 */
@@ -4679,7 +4724,7 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, pending: PEND, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, aiInputs, aiResult, aiDecide, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
 /* ───────── Video 탭 (개발2팀 작업자 C): 평면 미니맵에 카메라 지점 2–8개 → three.js 미리보기 재생 → WebM 녹화. 비용 0, 외부 호출 없음.
@@ -5116,9 +5161,14 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
      on(type, fn) → 해제 함수. type: 'progress' {jobId, kind, phase:'checking'|'sending'|'receiving'} · 'done' {jobId, result} · 'cancel' {jobId} · 'error' {jobId, code, message}
      toDataUrl(result) → 'data:image/png;base64,…' — 화면 연결은 c_studio.js의 "완성 이미지 불러오기" 경로(같은 크기만, AI 배지·PNG 각인, 제안서 제외)로 넘긴다.
    오류 객체: Error{code, message(한국어), retryable:false, retryAfter?}. 서버·공급사 원문은 보여주지 않고 code에 맞는 문구만 쓴다.
-   Render 무대(#stageStudio)의 "AI 수정" 칸에 "AI 실사화 (준비 중)" 패널을 스스로 붙인다(KS.onStage 연결, c_studio.js는 고치지 않음). 실행 버튼은 이 단계에서 늘 꺼져 있다.
+   Render 무대(#stageStudio)의 "AI 수정" 칸에 실행 패널을 스스로 붙인다(KS.onStage 연결). 실행 버튼은 중계 주소가 있거나 미리보기 시연(AI_DEMO)일 때만 켜진다.
+   결과는 KS.studio.aiInputs()/aiResult()/aiDecide()로 Render 무대에 올린다(After·Compare·AI 배지·각인·적용/취소).
    앞부분(순수 로직)은 DOM 없이 node 시험(tests/ai-client.test.js)으로 검증한다. 전역은 RenderAI 와 window.KS.ai 만 만든다. */
 const RenderAI = (() => {
+/* 미리보기판 시연 표시. tools/build.js 가 --preview 빌드에서만 아래 주석 뒤 false를 true로 바꾼다(운영 빌드는 그대로 false — 시험이 확인).
+   true이면: 서버·토큰·네트워크 없이 브라우저 안의 가짜 제공자가 원본에 톤 변환을 한 "예시 결과"를 만든다. 비용 0, "미리보기 시연 · 실제 AI 아님" 표시. */
+const AI_DEMO = /*@ai-demo*/false;
+const DEMO_NOTE = '미리보기 시연 · 실제 AI 아님';
 const OFF = 'AI 기능은 아직 켜지지 않았습니다';
 const LIMIT = {body: 10 * 1024 * 1024, prompt: 1000, camHint: 4096, clientRef: 1024, parts: 20, partName: 60, minPx: 655360, maxPx: 8294400};
 const LIGHTS = ['day', 'evening', 'night'], QUALITY = ['low', 'medium', 'high'], TASKS = ['material', 'lighting', 'remove', 'add'], KINDS = ['photoreal', 'edit'];
@@ -5145,7 +5195,7 @@ const MSG = {
   bad_response: '중계 서버의 답을 읽지 못했습니다.',
   unknown: 'AI 작업을 처리하지 못했습니다.'
 };
-let cfg = {relay: null, fetch: null, getToken: null};
+let cfg = {relay: null, fetch: null, getToken: null, demoRender: null};
 const relayUrl = () => {
   const r = cfg.relay != null ? cfg.relay : (typeof window !== 'undefined' ? window.KLANT_AI_RELAY : null);
   if(typeof r !== 'string') return null; const t = r.trim();
@@ -5241,6 +5291,7 @@ async function getJson(path){
 
 async function estimate(o){
   o = o || {};
+  if(AI_DEMO) return {estimate: {cost_usd: 0, basis: 'demo', model: 'preview-demo'}, budget: null};
   if(!relayUrl()) throw fail('ai_off');
   const kind = o.kind || 'photoreal', w = o.width == null ? 2048 : o.width, h = o.height == null ? 1536 : o.height, q = o.quality || 'high';
   if(!KINDS.includes(kind) || !QUALITY.includes(q)) throw fail('bad_request');
@@ -5250,9 +5301,33 @@ async function estimate(o){
   return b;
 }
 const label = est => {
+  if(AI_DEMO || (est && est.estimate && est.estimate.basis === 'demo')) return '실행 · 예시 · 실제 비용 아님';
   const c = est && (est.estimate ? est.estimate.cost_usd : est.cost_usd);
   return '실행 · 약 $' + (Number.isFinite(c) ? c.toFixed(2) : '—');
 };
+
+/* ── 미리보기 시연용 가짜 제공자(AI_DEMO일 때만). 네트워크 없음: 원본에 브라우저 필터로 톤을 바꾼 이미지를 만든다.
+   부분 수정은 마스크의 수정 영역(알파 0)에만 적용한다. 진짜 AI가 아니므로 결과에 meta.demo=true, 비용 0 ── */
+const DEMO_FILTER = {day: 'saturate(1.12) contrast(1.06) brightness(1.04)', evening: 'sepia(.35) saturate(1.2) brightness(.96)', night: 'brightness(.62) contrast(1.15) saturate(.85) hue-rotate(-12deg)',
+  material: 'hue-rotate(28deg) saturate(1.3)', lighting: 'brightness(1.25) contrast(1.05)', remove: 'blur(6px) brightness(1.02)', add: 'sepia(.5) saturate(1.4)'};
+const wait = (ms, isCancelled) => new Promise((res, rej) => { const t0 = Date.now(), tick = () => { if(isCancelled()) return rej(fail('cancelled')); if(Date.now() - t0 >= ms) return res(); setTimeout(tick, 50); }; tick(); });
+async function demoRenderCanvas(req, light, task){
+  const load = bytes => new Promise((res, rej) => { const u = URL.createObjectURL(new Blob([bytes], {type: 'image/png'})), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(fail('bad_response')); }; im.src = u; });
+  const base = await load(req.image), W = req.width, H = req.height, cv = n => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const out = cv(), x = out.getContext('2d'); x.drawImage(base, 0, 0, W, H);
+  const fx = cv(), fxx = fx.getContext('2d'); fxx.filter = DEMO_FILTER[task] || DEMO_FILTER[light] || DEMO_FILTER.day; fxx.drawImage(base, 0, 0, W, H); fxx.filter = 'none';
+  if(req.mask){ const m = await load(req.mask); fxx.globalCompositeOperation = 'destination-out'; fxx.drawImage(m, 0, 0, W, H); fxx.globalCompositeOperation = 'source-over'; }
+  x.drawImage(fx, 0, 0);
+  return out.toDataURL('image/png').split(',')[1];
+}
+async function demoGenerate(kind, req, job, isCancelled){
+  await wait(500, isCancelled); job.status = 'sending'; emit('progress', {jobId: job.id, kind, phase: 'sending'});
+  await wait(1200, isCancelled); job.status = 'receiving'; emit('progress', {jobId: job.id, kind, phase: 'receiving'});
+  const b64 = await (cfg.demoRender || demoRenderCanvas)(req, req.fields.light, req.fields.task);
+  if(isCancelled()) throw fail('cancelled');
+  if(typeof b64 !== 'string' || !b64) throw fail('bad_response');
+  return {image: {mime: 'image/png', b64}, meta: {provider: 'demo', model: 'preview-demo', cost_usd: 0, cost_basis: 'demo', width: req.width, height: req.height, ai: true, demo: true, clientRef: req.fields.clientRef || null}};
+}
 
 /* ── 실행 ── */
 const JOBS = []; let active = null, seq = 0;
@@ -5264,11 +5339,12 @@ function run(kind, o){
   const job = {id: newId(), kind, task: o && o.task, status: 'checking', at: Date.now(), code: null};
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null; let userCancel = false;
   const p = (async () => {
-    if(!relayUrl()) throw fail('ai_off');
+    if(!AI_DEMO && !relayUrl()) throw fail('ai_off');
     if(active) throw fail('busy');
     active = job; JOBS.push(job); while(JOBS.length > 20) JOBS.shift();
     emit('progress', {jobId: job.id, kind, phase: 'checking'});
     const req = await check(kind, o);
+    if(AI_DEMO){ const b = await demoGenerate(kind, req, job, () => userCancel); return {jobId: job.id, image: b.image, meta: b.meta, noProposal: kind === 'edit' && o.task === 'add'}; }
     const t = await token();
     if(userCancel) throw fail('cancelled');
     const fd = new FormData();
@@ -5307,38 +5383,88 @@ function cancel(){ return active && typeof active.cancel === 'function' ? active
 const jobs = {
   list: () => JOBS.map(j => ({id: j.id, kind: j.kind, task: j.task, status: j.status, at: j.at, code: j.code})),
   get: async id => {
-    if(!relayUrl()) throw fail('ai_off');
+    if(AI_DEMO || !relayUrl()) throw fail(AI_DEMO ? 'job_not_found' : 'ai_off');
     if(typeof id !== 'string' || !/^j[0-9a-z]{6,40}$/.test(id)) throw fail('job_not_found');
     return getJson('/v1/jobs/' + id);
   }
 };
 const toDataUrl = r => 'data:image/png;base64,' + (r && r.image ? r.image.b64 : '');
 function configure(o){ o = o || {}; cfg = Object.assign({}, cfg, o); return API; }
-const API = {OFF, MSG, LIMIT, LIGHTS, QUALITY, TASKS, enabled: () => !!relayUrl(), configure, estimate, label, photoreal, edit, cancel, jobs, on, toDataUrl, pngSize, sizeOk, check};
+const API = {OFF, MSG, LIMIT, LIGHTS, QUALITY, TASKS, DEMO: AI_DEMO, DEMO_NOTE, enabled: () => AI_DEMO || !!relayUrl(), configure, estimate, label, photoreal, edit, cancel, jobs, on, toDataUrl, pngSize, sizeOk, check};
 if(typeof document === 'undefined') return API;
 
-/* ── 화면: Render 무대의 "AI 수정" 칸에 붙는 "AI 실사화 (준비 중)" 패널. 실행 버튼은 이 단계에서 늘 꺼져 있다 ── */
-let panel = null;
+/* ── 화면: Render 무대의 "AI 수정" 칸 끝에 붙는 실행 패널 ──
+   중계 주소가 있거나(운영) 미리보기 시연일 때만 실행 버튼이 켜진다. 결과는 KS.studio.aiResult로 After·Compare에 올리고 적용/취소를 고른다. */
+const KINDS_UI = [['photoreal', '실사화(전체)'], ['material', '부분 수정 · 재질'], ['lighting', '부분 수정 · 조명'], ['remove', '부분 수정 · 지우기'], ['add', '부분 수정 · 가구·소품 추가']];
+let panel = null, runP = null;
+const studio = () => (typeof window !== 'undefined' && window.KS && window.KS.studio) || null;
 function mountPanel(){
   const host = document.querySelector('#stageStudio .st-ai') || document.querySelector('#stageStudio');
   if(!host) return null;
   if(panel && host.contains(panel.root)) return panel;
-  const st = h('p', {class: 'note', id: 'aiRelayState', role: 'status'}), cost = h('p', {class: 'note', id: 'aiRelayCost'});
-  const run = h('button', {type: 'button', class: 'btn sm', id: 'aiRelayRun', disabled: true, text: label(null), title: '준비 중'});
-  const root = h('section', {id: 'aiRelayPanel', class: 'ai-relay', 'aria-labelledby': 'aiRelayTitle', style: 'margin-top:16px;padding-top:12px;border-top:1px solid var(--line)'},
-    h('h3', {id: 'aiRelayTitle', style: 'font-size:var(--fs-big);font-weight:600;margin:0 0 6px', text: 'AI 실사화 (준비 중)'}), st, cost, run,
-    h('p', {class: 'note', text: '결과에는 AI 배지가 붙고 저장 PNG에 표시가 새겨집니다. "가구·소품 추가" 결과는 제안서·견적에 넣지 않습니다.'}));
-  host.append(root); panel = {root, st, cost, run}; return panel;
+  const P = {};
+  P.demo = h('p', {id: 'aiDemoMark', role: 'note', style: 'border:1px solid var(--ink);border-radius:4px;padding:4px 8px;font-weight:600;font-size:var(--fs-small);margin:0 0 8px', text: DEMO_NOTE + ' — 브라우저에서 원본 톤만 바꾼 예시 결과입니다. 비용 없음.'});
+  P.title = h('h3', {id: 'aiRelayTitle', style: 'font-size:var(--fs-big);font-weight:600;margin:0 0 6px'});
+  P.st = h('p', {class: 'note', id: 'aiRelayState', role: 'status'});
+  P.kind = h('select', {class: 'inp', id: 'aiKind', 'aria-label': 'AI 작업 종류', style: 'width:100%'}); KINDS_UI.forEach(([v, t]) => P.kind.append(h('option', {value: v, text: t})));
+  P.light = h('select', {class: 'inp', id: 'aiLight', 'aria-label': '조명', style: 'width:100%'}); [['day', '낮'], ['evening', '저녁'], ['night', '밤']].forEach(([v, t]) => P.light.append(h('option', {value: v, text: t})));
+  P.prompt = h('textarea', {class: 'area', id: 'aiPrompt', maxlength: 1000, rows: 3, placeholder: '요청(선택): 예) 오크 원목 질감, 따뜻한 저녁 분위기', style: 'width:100%;font-size:var(--fs-small)'});
+  P.kindNote = h('p', {class: 'note'});
+  P.cost = h('p', {class: 'note', id: 'aiRelayCost'});
+  P.run = h('button', {type: 'button', class: 'btn sm primary', id: 'aiRelayRun', disabled: true, text: label(null), onclick: () => start()});
+  P.stop = h('button', {type: 'button', class: 'btn sm quiet', id: 'aiRelayCancel', hidden: true, text: '실행 취소', onclick: () => cancel()});
+  P.prog = h('p', {class: 'note', id: 'aiRelayProgress', role: 'status', 'aria-live': 'polite'});
+  P.keep = h('button', {type: 'button', class: 'btn sm primary', id: 'aiKeep', text: '적용', onclick: () => decide(true)});
+  P.drop = h('button', {type: 'button', class: 'btn sm', id: 'aiDrop', text: '취소(원래대로)', onclick: () => decide(false)});
+  P.decide = h('div', {id: 'aiDecide', hidden: true, style: 'display:flex;gap:8px;margin-top:6px'}, P.keep, P.drop);
+  P.kind.addEventListener('change', syncKind);
+  const field = (t, el) => h('label', {style: 'display:block;margin:6px 0;font-size:var(--fs-small)'}, h('span', {class: 'note', text: t}), el);
+  P.root = h('section', {id: 'aiRelayPanel', class: 'ai-relay', 'aria-labelledby': 'aiRelayTitle', style: 'margin-top:16px;padding-top:12px;border-top:1px solid var(--line)'},
+    P.demo, P.title, P.st, field('작업', P.kind), field('조명', P.light), field('요청', P.prompt), P.kindNote, P.cost,
+    h('div', {style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap'}, P.run, P.stop), P.prog, P.decide,
+    h('p', {class: 'note', text: '결과에는 AI 배지가 붙고 저장 PNG에 표시가 새겨집니다. 프로젝트에 첨부한 AI 이미지는 고객 제안에 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 들어가며, "가구·소품 추가" 결과는 제안서·견적에 넣지 않습니다.'}));
+  host.append(P.root); panel = P; syncKind(); return panel;
 }
+function syncKind(){
+  if(!panel) return; const k = panel.kind.value;
+  panel.kindNote.textContent = k === 'photoreal' ? '전체 이미지를 실사처럼 바꿉니다. 가구의 형태·치수·배치·색은 유지하도록 요청합니다.'
+    : '이미지 위에 칠한 수정(빨강) 영역만 바꿉니다. 보호(검정)는 그대로 둡니다.' + (k === 'add' ? ' 가구·소품 추가 결과는 제안서·견적에 넣지 않습니다.' : '');
+}
+const busyUi = on => { if(!panel) return; panel.run.disabled = on || !API.enabled();   /* 캡처가 없으면 start()가 안내한다 */ panel.stop.hidden = !on; panel.kind.disabled = panel.light.disabled = panel.prompt.disabled = on; };
+const PHASE = {checking: '입력 확인 중…', sending: AI_DEMO ? '예시 결과 만드는 중…' : '보내는 중…', receiving: AI_DEMO ? '마무리 중…' : 'AI가 만드는 중(10–60초)…'};
+async function start(){
+  const S2 = studio(); if(!panel || runP || !S2) return;
+  const k = panel.kind.value, edit = k !== 'photoreal';
+  panel.decide.hidden = true; panel.prog.textContent = PHASE.checking; busyUi(true);
+  let inp = null; try{ inp = await S2.aiInputs(); }catch(e){ inp = null; }
+  if(!inp){ panel.prog.textContent = '열린 캡처가 없습니다.'; busyUi(false); return; }
+  if(edit && !inp.editPx){ panel.prog.textContent = '부분 수정은 먼저 이미지 위에 수정(빨강) 영역을 칠하세요.'; busyUi(false); return; }
+  const o = {image: inp.image, light: panel.light.value, prompt: panel.prompt.value || undefined, clientRef: inp.clientRef, camHint: inp.camHint || undefined, parts: inp.parts && inp.parts.length ? inp.parts : undefined};
+  if(edit){ o.mask = inp.mask; o.task = k; }
+  const p = edit ? API.edit(o) : API.photoreal(o); runP = p;
+  try{
+    const r = await p;
+    const ok = await S2.aiResult(toDataUrl(r), {task: edit ? k : 'photoreal', noProposal: r.noProposal, demo: !!r.meta.demo, cost: r.meta.cost_usd});
+    panel.prog.textContent = ok ? (r.meta.demo ? '예시 결과를 After에 올렸습니다(' + DEMO_NOTE + ', 비용 0). Compare로 원본과 대조한 뒤 적용 또는 취소하세요.'
+      : '결과를 After에 올렸습니다(비용 약 $' + Number(r.meta.cost_usd || 0).toFixed(2) + '). Compare로 원본과 대조한 뒤 적용 또는 취소하세요.') : '결과를 화면에 올리지 못했습니다.';
+    panel.decide.hidden = !ok;
+  }catch(e){ panel.prog.textContent = e && e.message ? e.message : MSG.unknown; }
+  finally{ if(runP === p) runP = null; busyUi(false); }
+}
+function decide(keep){ const S2 = studio(); if(S2 && S2.aiDecide(keep)){ panel.decide.hidden = true; panel.prog.textContent = keep ? '적용했습니다. "프로젝트에 첨부"로 저장할 수 있습니다.' : '취소했습니다. 원래 이미지로 돌아갔습니다.'; } }
+on('progress', d => { if(panel && runP && PHASE[d.phase]) panel.prog.textContent = PHASE[d.phase]; });
 let reqSeq = 0;
 function refreshPanel(){
   const p = mountPanel(); if(!p) return;
-  p.run.disabled = true; p.run.textContent = label(null);
-  if(!relayUrl()){ p.st.textContent = OFF + '(중계 서버 주소 미설정).'; p.cost.textContent = '예상 비용: 중계 서버 연결 뒤 표시합니다.'; return; }
-  p.st.textContent = '중계 서버에 연결되어 있습니다. 실행은 사장님 승인 뒤 켭니다.'; p.cost.textContent = '예상 비용을 확인하는 중…';
-  const my = ++reqSeq;
-  estimate({kind: 'photoreal'}).then(e => { if(my !== reqSeq) return; p.run.textContent = label(e); p.cost.textContent = '예상 비용(2048×1536, 추정): 약 $' + e.estimate.cost_usd.toFixed(2) + ' · 실행 버튼을 누를 때만 비용이 듭니다.'; },
-    e => { if(my === reqSeq) p.cost.textContent = '예상 비용을 받지 못했습니다: ' + e.message; });
+  const on = API.enabled();
+  p.demo.hidden = !AI_DEMO; p.title.textContent = on ? 'AI 실사화' : 'AI 실사화 (준비 중)';
+  busyUi(!!runP);
+  if(!on){ p.st.textContent = OFF + '(중계 서버 주소 미설정).'; p.cost.textContent = '예상 비용: 중계 서버 연결 뒤 표시합니다.'; p.run.textContent = label(null); return; }
+  p.st.textContent = AI_DEMO ? '미리보기 시연: 서버에 보내지 않고 이 브라우저 안에서 예시 결과를 만듭니다.' : '실행 버튼을 누를 때만 비용이 듭니다(진행 중에는 버튼이 잠깁니다).';
+  if(AI_DEMO){ p.run.textContent = label(null); p.cost.textContent = '비용: 예시 · 실제 비용 아님'; return; }
+  p.cost.textContent = '예상 비용을 확인하는 중…'; const my = ++reqSeq;
+  estimate({kind: 'photoreal'}).then(e => { if(my !== reqSeq) return; p.run.textContent = label(e); p.cost.textContent = '예상 비용(2048×1536, 추정): 약 $' + e.estimate.cost_usd.toFixed(2); },
+    e => { if(my === reqSeq){ p.cost.textContent = '예상 비용을 받지 못했습니다: ' + e.message; p.run.textContent = label(null); } });
 }
 (function hookStage(){
   if(typeof window === 'undefined') return;

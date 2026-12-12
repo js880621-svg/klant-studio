@@ -136,7 +136,7 @@ test('memory limits: part outline cache is an LRU capped at 8, captures kept 4 (
   const k = new Map(); ['a', 'b', 'c'].forEach(x => R.lruSet(k, x, x, 2)); R.lruGet(k, 'b'); R.lruSet(k, 'd', 'd', 2); assert.deepEqual(arr(k.keys()), ['b', 'd'], 'recently read entry survives');
   assert.equal(R.capsLimit(false), 4); assert.equal(R.capsLimit(true), 2);
 });
-test('renders attached in Render stay out of the issued proposal and the quote (issueData allowlist)', () => {
+test('renders attached in Render stay out of the design and the quote; AI renders (not 가구·소품 추가) go to proposal refs as 참고 (issueData allowlist)', () => {
   const core = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8'), wf = fs.readFileSync(path.join(__dirname, '../src/c_workflow.js'), 'utf8');
   const el = () => ({nodeType: 1, children: [], textContent: '', dataset: {}, append(){}, setAttribute(){}, addEventListener(){}, classList: {add(){}, remove(){}, toggle(){}}, querySelector(){ return null; }, querySelectorAll(){ return []; }});
   const ctx = {console, Map, Set, Date, JSON, Promise, TextEncoder, encodeURIComponent, unescape, setTimeout: () => 0, clearTimeout(){}, navigator: {}, window: {},
@@ -146,7 +146,12 @@ test('renders attached in Render stay out of the issued proposal and the quote (
     renders: [{id: 'r1', imageRef: 'img1', at: 1, ai: true, size: [1600, 1200], format: 'webp', bytes: 1000}]};
   const issued = ctx.api.issueData(p), text = JSON.stringify(issued);
   assert.equal(issued.design.renders, undefined); assert.equal('renders' in issued.design, false);
-  assert.ok(!text.includes('img1') && !text.includes('"r1"'), 'no render reference anywhere in the proposal (design + quote)');
+  // 2026-12-12 사장 결정: AI 이미지는 제안서에 "참고"로만(설계·견적에는 여전히 없음). 가구·소품 추가 결과는 제외
+  const dq = JSON.stringify({design: issued.design, quote: issued.quote});
+  assert.ok(!dq.includes('img1') && !dq.includes('"r1"'), 'no render reference in design + quote');
+  assert.deepEqual(JSON.parse(JSON.stringify(issued.refs)).map(r => [r.imageRef, r.label]), [['img1', '참고(AI 실사화 · 실제 제품과 다를 수 있음)']]);
+  p.renders.push({id: 'r2', imageRef: 'img2', ai: true, aiTask: 'add', noProposal: true}, {id: 'r3', imageRef: 'img3', ai: false});
+  const again = ctx.api.issueData(p); assert.deepEqual(Array.from(again.refs, r => r.imageRef), ['img1']); assert.equal(JSON.stringify(again.quote), JSON.stringify(issued.quote), 'quote unchanged');
 });
 test('stage notifications: open capture → space reset → plan → undo restores capture → 3D → Render opens it again (seen updated only on Render)', () => {
   let seen = null, cur = null; const cap = {beauty: 'data:a'};

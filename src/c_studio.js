@@ -10,6 +10,9 @@ const RenderStudio = (() => {
 'use strict';
 const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4, MAX_CAPS_TOUCH = 2, DISP_LRU = 8;
 const AI_BADGE = 'AI 실사화 · 실제 제품과 다를 수 있음';
+/* 미리보기판 시연(c_ai.js 가짜 제공자) 결과에는 배지·각인에 시연 표시를 더한다 */
+const AI_DEMO_MARK = ' · 시연(실제 AI 아님)';
+const badgeText = ai => AI_BADGE + (ai && ai.demo ? AI_DEMO_MARK : '');
 const EXPORT_NOTE = withId => (withId ? '원본·부위 ID·마스크 PNG와 cam.json 4개' : '원본·마스크 PNG와 cam.json 3개(부위 ID 없음)') + ' 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.';
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const hexOf = (r, g, b) => '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
@@ -209,7 +212,7 @@ const CSS = `
 .st-view{position:relative;outline:0;touch-action:none;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
 .st-view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .st-view .st-ovl{cursor:crosshair} .st-view[data-tool="pick"] .st-ovl{cursor:pointer} .st-view[data-view="before"] .st-ovl{cursor:default}
-.st-badge{position:absolute;left:10px;top:10px;background:var(--paper);border:1px solid var(--ink);border-radius:4px;padding:2px 8px;font-weight:600;font-size:var(--fs-small);pointer-events:none;z-index:2}
+.st-badge{position:absolute;left:10px;top:10px;max-width:55%;background:var(--paper);border:1px solid var(--ink);border-radius:4px;padding:2px 8px;font-weight:600;font-size:var(--fs-small);pointer-events:none;z-index:2}
 .st-legend{position:absolute;right:10px;top:10px;display:flex;gap:10px;background:rgba(255,255,255,.92);border-radius:4px;padding:2px 8px;font-size:var(--fs-small);pointer-events:none;z-index:2;white-space:nowrap}
 .st-legend i{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);vertical-align:-1px;margin-right:4px} .st-legend i.p{background:rgba(0,0,0,.45)} .st-legend i.e{background:rgba(179,38,30,.4);border-color:var(--danger)}
 .st-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:4px;padding:1px 6px;white-space:nowrap;font-size:var(--fs-small);z-index:3;transform:translate(12px,12px)}
@@ -335,7 +338,7 @@ function renderFull(st){
   try{ try{ E.setBase(base, st.W, st.H); }catch(e){ E.dispose(); E = RenderAdjust.createCPU(); E.setBase(base, st.W, st.H); }
     E.setMask(scopeFull(st)); out = E.render(st.P, st.en, Math.max(1, Math.round(st.W / st.prevW)));
     const band = st.ai ? Math.round(st.H * .03) + 8 : 0, c = cvs(st.W, st.H + band), x = c.getContext('2d'); x.drawImage(out, 0, 0);
-    if(band){ x.fillStyle = '#fff'; x.fillRect(0, st.H, st.W, band); x.fillStyle = '#171819'; x.font = '600 ' + Math.max(10, Math.round(band * .5)) + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText(AI_BADGE, Math.round(st.W * .012), st.H + band / 2); }
+    if(band){ x.fillStyle = '#fff'; x.fillRect(0, st.H, st.W, band); x.fillStyle = '#171819'; x.font = '600 ' + Math.max(10, Math.round(band * .5)) + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText(badgeText(st.ai), Math.round(st.W * .012), st.H + band / 2); }
     return c;
   } finally { E.dispose(); }
 }
@@ -396,7 +399,8 @@ function mount(el){
   ui.tabAdj = h('button', {type: 'button', 'aria-pressed': 'true', text: '보정', onclick: () => showTab('adjust')});
   ui.tabAi = h('button', {type: 'button', 'aria-pressed': 'false', text: 'AI 수정', onclick: () => showTab('ai')});
   ui.adjust = h('div', {class: 'st-pane'}); ui.aiStat = h('p', {class: 'note'});
-  ui.ai = h('div', {class: 'st-pane st-ai', hidden: true}, h('p', null, h('b', {text: 'AI 수정은 2단계에서 준비 중입니다.'})), h('p', {class: 'note', text: '유료 AI 호출(실사화·부분 수정)은 중계 서버 방식이 정해진 뒤 붙습니다. 지금은 이미지 위에서 보호(검정)·수정(빨강) 영역을 그려 "내보내기"로 Render Room에 전달하고, 완성 이미지를 "완성 이미지 불러오기"로 받아 프로젝트에 첨부할 수 있습니다.'}), ui.aiStat);
+  /* AI 실행 패널은 c_ai.js(KS.ai)가 이 칸 끝에 붙인다. 여기서는 Render Room 경로 안내와 마스크 현황만 */
+  ui.ai = h('div', {class: 'st-pane st-ai', hidden: true}, h('p', {class: 'note', text: '수정할 곳은 이미지 위에서 보호(검정)·수정(빨강)으로 칠합니다. 외부 Render Room을 쓸 때는 "내보내기"로 보내고 결과를 "완성 이미지 불러오기"로 받습니다.'}), ui.aiStat);
   const right = h('aside', {class: 'st-right', 'aria-label': '보정과 AI 수정'}, h('div', {class: 'tabs', role: 'tablist'}, ui.tabAdj, ui.tabAi), ui.adjust, ui.ai);
   buildAdjustPanel();
   root.textContent = ''; root.append(h('div', {class: 'studio'}, left, center, right));
@@ -525,7 +529,8 @@ function syncPanel(st){
   ui.sameKind.checked = st.sameKind; ui.brush.value = st.brush; ui.brushVal.textContent = st.brush;
   ui.view.dataset.tool = st.tool; ui.view.dataset.view = st.view; ui.cmpRow.hidden = st.view !== 'compare'; ui.cmp.value = Math.round(st.cmp * 1000);
   ui.badge.hidden = !st.ai; ui.undo.textContent = '되돌리기 ' + st.hist.size + '/' + MAX_UNDO; ui.undo.disabled = !st.hist.size;
-  ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + AI_BADGE + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
+  if(st.ai) ui.badge.textContent = badgeText(st.ai);
+  ui.footNote.textContent = (st.ai ? 'Save PNG는 아래 여백에 "' + badgeText(st.ai) + '"을 함께 새깁니다. ' : '') + 'Save PNG는 원본 픽셀 크기로 같은 보정을 적용해 내려받습니다(프로젝트에는 저장하지 않음).';
   const hasRegion = maskU8(st, 'edit').count > 0, lab = scopeLabel(st.sel, st.entries, hasRegion), canSel = lab !== '전체';
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
   ui.rows.forEach(r => r._sync && r._sync(st));
@@ -680,11 +685,11 @@ async function attach(st){
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
     const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, aiTask: st.ai && st.ai.task || null, noProposal: !!(st.ai && st.ai.noProposal), demo: !!(st.ai && st.ai.demo), size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. ' + (!st.ai ? '제안서에는 넣지 않습니다.' : st.ai.noProposal ? '가구·소품 추가 결과라 제안서에는 넣지 않습니다.' : '다음 고객 제안부터 "참고(AI 실사화 · 실제 제품과 다를 수 있음)"로 들어갑니다.'));
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
@@ -698,6 +703,37 @@ function renderAttachList(){
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
       h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
+}
+/* ── AI 실행 연결(c_ai.js 패널이 부른다) ── */
+/* 실행 입력: 원본 beauty PNG, 내보내기와 같은 마스크(알파 0 = 수정 영역), 선택 부위 이름, 카메라 보조값, 캡처 meta */
+async function aiInputs(){
+  const st = cur; if(!st || !st.img) return null;
+  const prot = maskU8(st, 'protect'), edit = maskU8(st, 'edit'), alpha = exportMaskAlpha(edit.u8, prot.u8, st.W, st.H);
+  const mc = cvs(st.W, st.H), mx = mc.getContext('2d'), im = mx.createImageData(st.W, st.H); let editPx = 0;
+  for(let i = 0; i < alpha.length; i++){ im.data[i * 4 + 3] = alpha[i]; if(!alpha[i]) editPx++; } mx.putImageData(im, 0, 0);
+  const mask = await new Promise(r => mc.toBlob(r, 'image/png'));
+  const names = Array.from(st.sel).map(hx => { const e = (st.entries || []).find(x => x.hex === hx); return e && e.name; }).filter(x => typeof x === 'string' && x).map(x => x.slice(0, 60)).slice(0, 20);
+  const fov = st.cap.cam && Number(st.cap.cam.fov), camHint = Number.isFinite(fov) ? {fov} : null;   /* 카메라는 화각만 보조값으로(좌표·프로젝트 정보는 보내지 않음) */
+  return {image: st.cap.beauty, mask, editPx, W: st.W, H: st.H, parts: names, camHint, clientRef: {capturedAt: st.cap.meta.capturedAt || null, sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null}};
+}
+/* 결과 받기: 같은 크기만 After로, 기본 보기 Compare, 되돌리기 가능. 적용/취소 전까지 aiPending에 이전 상태를 둔다 */
+async function aiResult(dataUrl, info){
+  const st = cur; if(!st || typeof dataUrl !== 'string' || !/^data:image\/png;base64,/.test(dataUrl)) return false;
+  let img = null; try{ img = await loadImg(dataUrl); }catch(e){ img = null; }
+  if(!img || st !== cur){ say('AI 결과 이미지를 읽지 못했습니다.'); return false; }
+  const sz = checkImportSize({w: img.naturalWidth, h: img.naturalHeight}, {w: st.W, h: st.H}); if(!sz.ok){ say(sz.reason); return false; }
+  info = info || {};
+  const before = snapshot(st); st.aiPending = before;
+  st.ai = {img, name: 'AI', size: 0, at: Date.now(), task: info.task || 'photoreal', noProposal: !!info.noProposal, demo: !!info.demo, cost: Number(info.cost) || 0};
+  buildPreview(st); st.view = 'compare'; commit(st, before); renderAll(st);
+  return true;
+}
+/* 적용: 그대로 둔다. 취소: AI 결과 전 상태(이미지·보기)로 돌아간다(되돌리기 기록에 남김) */
+function aiDecide(keep){
+  const st = cur; if(!st || !st.aiPending) return false;
+  const before = st.aiPending; st.aiPending = null;
+  if(!keep){ const now = snapshot(st); st.ai = before.ai; st.view = before.view; buildPreview(st); commit(st, now); renderAll(st); }
+  return true;
 }
 /* ── 공개 API ── */
 /* 같은 캡처를 두 번 여는 경쟁(sendToRender의 open 직후 onStage('studio')가 KS.lastCapture로 다시 여는 경우)은 한 번으로 합친다 */
@@ -746,6 +782,6 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, pending: PEND, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, aiInputs, aiResult, aiDecide, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
