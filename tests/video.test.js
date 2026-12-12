@@ -6,9 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+/* mm↔m 변환은 b_view.js의 V.toScene/V.toMm 하나뿐이다(3D디자인1 §4). CAMPATH는 그 별칭이라 시험 영역에도 실제 b_view.js 두 줄을 넣는다 */
+const CONV = (/^V\.toScene = .*\nV\.toMm = .*$/m.exec(fs.readFileSync(path.join(__dirname, '../src/b_view.js'), 'utf8')) || [''])[0];
 function api(){
-  const context = {Math, Number, Array, Error, JSON, String, Object};
-  vm.createContext(context);
+  const context = {Math, Number, Array, Error, JSON, String, Object, V: {}};
+  vm.createContext(context); vm.runInContext(CONV, context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_video.js'), 'utf8') + '\nthis.api = CAMPATH;', context);
   return context.api;
 }
@@ -133,12 +135,13 @@ function browser(){
   const A = {id: 'pA', name: 'A', room: {...ROOM}, render: {camera: {pos: [1, 1.4, 3], tgt: [0, 1, 0], fov: 40}}};
   const B = {id: 'pB', name: 'B', room: {...ROOM}, render: {camera: {pos: [-2, 1.2, 5], tgt: [.5, 1, 0], fov: 35}}};
   const S = {cur: A, stage: 'video', dirty: false};
-  const document = {hidden: false, head: fake(), addEventListener(){}, getElementById: id => id === 'stageVideo' || id === 'stageBody' ? fake() : null};
+  const topBar = {inert: false}, panel = {inert: true}, body = {children: [topBar, panel], append(x){ this.children.push(x); x.remove = () => { this.children = this.children.filter(y => y !== x); }; }};
+  const document = {hidden: false, head: fake(), body, addEventListener(){}, getElementById: id => id === 'stageVideo' || id === 'stageBody' ? fake() : null};
   const ctx = {Math, Number, Array, Error, JSON, String, Object, Proxy, Symbol, Blob: class { constructor(c, o){ this.size = 10; this.type = o.type; } },
     URL: {createObjectURL: () => 'blob:x', revokeObjectURL(){}}, performance: {now: () => ctx.now}, now: 0,
     requestAnimationFrame: f => { raf.push(f); return raf.length; }, cancelAnimationFrame(){}, MediaRecorder, HTMLCanvasElement: {prototype: {captureStream(){}}},
     THREE: {Vector2: class { constructor(){ this.x = 0; this.y = 0; } }}, h: () => fake(), toast(){}, document, V, S};
-  ctx.window = ctx; vm.createContext(ctx);
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(CONV, ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_video.js'), 'utf8'), ctx);
   const K = ctx.KS.video;
   const frames = (n, dt = .2) => { for(let i = 0; i < n && raf.length; i++){ ctx.now += dt * 1000; raf.splice(0).forEach(f => f()); } };
@@ -146,7 +149,7 @@ function browser(){
   /* 프로젝트를 여는 것(setCur → V.load)을 흉내: S.cur 교체 + 저장 카메라를 놓는다 */
   const open = p => { S.cur = p; V.putCam(p.render.camera); };
   K.onStage('video');
-  return {K, V, S, A, B, view, frames, flush, open, cam: () => JSON.parse(JSON.stringify(view))};
+  return {K, V, S, A, B, view, frames, flush, open, body, topBar, panel, cam: () => JSON.parse(JSON.stringify(view))};
 }
 
 test('녹화 전 카메라 = 녹화 후 카메라: 정상 종료·취소(무대 전환) 모두, 잠금도 풀린다', () => {
@@ -190,4 +193,22 @@ test('sameProject/holdCam: 같은 id 또는 같은 객체만 같은 프로젝트
   assert.equal(C.sameProject(C.holdCam({}, a), a2), true); assert.equal(C.sameProject(C.holdCam({}, a), b), false);
   assert.equal(C.sameProject(C.holdCam({}, noId), noId), true); assert.equal(C.sameProject(C.holdCam({}, noId), {}), false);
   assert.equal(C.sameProject(null, a), false); assert.equal(C.sameProject(C.holdCam({}, a), null), false);
+});
+
+test('mm↔m 변환은 b_view.js 한 곳: CAMPATH.toScene/toMm은 V.toScene/V.toMm 별칭, c_video.js에 자체 식 없음', () => {
+  assert.ok(CONV, 'b_view.js에 V.toScene·V.toMm 두 줄이 있다');
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_video.js'), 'utf8');
+  assert.doesNotMatch(src, /roomW \* \.001|m\[0\] \* 1000/, 'c_video.js는 0.001·1000 환산식을 직접 쓰지 않는다');
+  const bv = fs.readFileSync(path.join(__dirname, '../src/b_view.js'), 'utf8');
+  assert.doesNotMatch(bv, /position\.x\) \/ MM|position\.z \/ MM/, 'b_view.js 인라인 역변환 없음');
+  const C = api(); for(const W of [600, 3200]) assert.deepEqual(JSON.parse(JSON.stringify(C.toMm(C.toScene([10, 20, 30], W), W))), [10, 20, 30]);
+});
+
+test('녹화 잠금 덮개는 body 전체(상단 바·패널 포함)를 막고, 끝나면 원래 inert 상태로 돌린다', () => {
+  const b = browser(); b.K.record();
+  assert.equal(b.body.children.length, 3, '덮개를 body에 붙인다'); assert.equal(b.topBar.inert, true, '상단 바도 막힘'); assert.equal(b.panel.inert, true);
+  b.K.onStage('design'); b.flush();
+  assert.equal(b.K.state().locked, false); assert.equal(b.body.children.length, 2, '덮개 제거'); assert.equal(b.topBar.inert, false, '상단 바 다시 사용'); assert.equal(b.panel.inert, true, '원래 inert였던 것은 그대로');
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_video.js'), 'utf8'); assert.match(src, /\.vs-lock\{position:fixed;inset:0/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/c_workflow.js'), 'utf8'), /\$\('\.vs-lock'\)\)return;/, '녹화 중 Ctrl+Z·Ctrl+S 무시');
 });

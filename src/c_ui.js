@@ -97,11 +97,25 @@ function tidy(p){
 function setCur(p){
   S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = typeof V !== 'undefined' && V.ok ? 'design' : 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   historyBegin(); if(V.ok){ V.mode = 'design'; V.load(); }
+  dropOtherCapture(S.cur.id);
   if(!S.cur.example && Store.mode!=='pending')LS.set('klant.lastProject.'+Store.ownerKey(),S.cur.id);
+}
+/* 다른 프로젝트를 열면 그 프로젝트의 캡처(KS.lastCapture)와 초기화로 치운 캡처(KS.captureUndo)를 비운다(meta.projectId 기준). 같은 프로젝트를 다시 열면 둔다 */
+function dropOtherCapture(id){
+  const K = typeof window !== 'undefined' && window.KS; if(!K) return;
+  const capId = c => c && c.meta ? c.meta.projectId : undefined;
+  if(K.lastCapture && capId(K.lastCapture) !== id) K.lastCapture = null;
+  if(K.captureUndo && K.captureUndo.projectId !== id) K.captureUndo = null;
+}
+/* 임시 저장본 복원: 이미지가 없는 Render 첨부 참조(저장 전에 닫혀 사라진 것)는 빼고 한 줄로 알린다 */
+async function restoreDraft(draft){
+  const revision=S.cur.revision, p=tidy(clone(draft.snapshot)); p.revision=revision;
+  const lost = typeof RenderStudio!=='undefined'&&RenderStudio.pruneMissing ? await RenderStudio.pruneMissing(p) : 0;
+  S.cur=p; changed(); if(lost) toast('저장하기 전에 닫혀 Render 첨부 '+lost+'개가 사라졌습니다. 다시 첨부해 주세요.');
 }
 function openProject(p){
   if(S.cur && S.cur.id === p.id){ go('design'); return; }   /* 열어 둔 프로젝트는 저장하지 않은 변경까지 그대로 이어서 연다 */
-  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>{const revision=S.cur.revision;S.cur=tidy(clone(draft.snapshot));S.cur.revision=revision;changed();}); };
+  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>restoreDraft(draft)); };
   if(S.dirty && S.cur) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
 }
 
@@ -216,7 +230,8 @@ function renderTop(){
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
   $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
   /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
-  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; b.setAttribute('aria-describedby', 'renderLock'); } });
+  $('#renderLock').hidden = cap || result;   /* 잠금 이유를 툴팁만이 아니라 화면 글로(터치·키보드 사용자) */
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
@@ -685,7 +700,7 @@ function resetRoom(){
   const run = () => {
     const K = window.KS, before = V.sceneHash(p);   /* 되돌리기로 이 장면(해시)이 돌아오면 캡처도 되살린다(reviveCapture) */
     p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; delete p.campath; S.sel = null; S.bay = null; S.editing = false;   /* campath = Video 카메라 경로(c_video.js) */
-    if(K.lastCapture){ K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }
+    if(K.lastCapture){ if(K.lastCapture.meta && K.lastCapture.meta.projectId === p.id) K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }   /* 다른 프로젝트의 캡처는 되살리지 않는다 */
     noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
     closeDlg(); if(S.stage === 'studio') applyStage(S.stage3 || 'design'); renderDesign(); drawNow(); toast('공간을 초기화했습니다(치수·벽·배치·영상 경로·캡처). 되돌리기(↶)로 취소할 수 있습니다.');
   };
@@ -906,7 +921,7 @@ async function saveCurrent(){
   try{
     snapshot.cat=catOf(snapshot);snapshot.total=estimate(snapshot).total;snapshot.count=snapshot.parts.length;if(V.ok)snapshot.render.camera=V.getCam();
     if(V.ok){ try{snapshot.thumb=V.snap(640,400,{cam:'front',mode:'render',q:.72});}catch(_){} }
-    await dwgFlush(snapshot,owner);if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
+    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending){const gone=await RenderStudio.flushPending(snapshot,owner);if(gone.length&&S.cur===p)p.renders=(p.renders||[]).filter(r=>!gone.includes(r.imageRef));}if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
     if(S.cur===p){p.revision=result.revision;p.updatedAt=result.updatedAt;p.versions=result.versions;p.thumb=result.thumb;S.dirty=HISTORY.edit!==edit;HISTORY.last=JSON.stringify(historyValue(p));if(!S.dirty)Store.clearDraft(p.id);else Store.saveDraft(p);S.pSel=p.id;S.pcat=p.cat;S.seg=p.seg;LS.set('klant.lastProject.'+Store.ownerKey(),p.id);}
     toast('v'+result.revision+' 저장 완료'+(S.dirty?' · 이후 변경은 아직 저장되지 않았습니다.':''));
   }catch(e){
@@ -1346,6 +1361,7 @@ function wire(){
   $('#btnAddCat').addEventListener('click', addCat);
   $('#libGroup').addEventListener('change', e => { S.libPick = e.target.value; });
   document.addEventListener('keydown', e => {
+    if($('.vs-lock')) return;   /* Video 녹화 중에는 Esc·Delete를 포함해 어떤 키도 장면·선택을 바꾸지 않는다 */
     if(e.key === 'Escape'){ if(ELEV.drag){ELEV.drag=null;renderElev();e.preventDefault();return;} if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
     if(e.key === 'Delete' && inWork() && S.sel){ e.preventDefault(); removePart(S.sel); }

@@ -2,16 +2,15 @@
    데이터: S.cur.campath = {schema:'klant-campath/1', unit:'mm', duration_s:30(5–60), fps:30, interp:'catmull-rom', ease:'in-out',
            points:[{t:초(0 = 시작, 마지막 = duration_s), pos:[x,y,z], tgt:[x,y,z], fov:40}, … 2–8개]} — 프로젝트와 함께 저장된다(견적·치수 값은 건드리지 않음).
    좌표(3D디자인1 §4): mm. x 정면 벽을 따라 0..W(보는 사람 기준 왼→오), y 위 0..H, z 정면 벽 0에서 보는 사람 쪽으로 0..D. 평면은 정면 벽이 위.
-   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 CAMPATH.toScene / CAMPATH.toMm 한 쌍만 쓴다.
-   b_view.js는 고치지 않는다. 공개 API만 쓴다: V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
+   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 b_view.js V.toScene / V.toMm 한 쌍(CAMPATH.toScene/toMm는 그 별칭)만 쓴다.
+   공개 API만 쓴다: V.toScene, V.toMm, V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
 const CAMPATH = (() => {
   const SCHEMA = 'klant-campath/1', MIN_POINTS = 2, MAX_POINTS = 8, FPS = 30, EYE_MM = 1450, TARGET_H = .47;
   const DURATION = {min: 5, max: 60, def: 30}, FOV = {min: 20, max: 65, def: 40};
   const fin = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
   const lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
-  const toScene = (mm, roomW) => [mm[0] * .001 - roomW * .001 / 2, mm[1] * .001, mm[2] * .001];
-  const toMm = (m, roomW) => [Math.round(m[0] * 1000 + roomW / 2), Math.round(m[1] * 1000), Math.round(m[2] * 1000)];
+  const toScene = (mm, roomW) => V.toScene(mm, roomW), toMm = (m, roomW) => V.toMm(m, roomW);   /* 변환 함수는 b_view.js V.toScene/V.toMm 하나 */
   const clampDuration = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), DURATION.min, DURATION.max) : DURATION.def; };
   const clampFov = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), FOV.min, FOV.max) : FOV.def; };
   /* 등간격 시간 배분: t_i = i · duration_s / (n − 1). 첫 지점 0, 마지막 지점은 정확히 duration_s. */
@@ -111,7 +110,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
 .vs .vs-time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .vs video{display:block;width:100%;max-width:360px;max-height:200px;background:#000;border-radius:6px}
 .vs-out{display:grid;gap:6px}
-.vs-lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
+.vs-lock{position:fixed;inset:0;z-index:60;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
 .vs-lock b{font-weight:800}.vs-lock span{font-size:var(--fs-small)}`;
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
   const cur = () => (typeof S !== 'undefined' && S.cur) || null;
@@ -257,12 +256,12 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     const ui = VS.ui; if(!ui || !ui.map.isConnected) return; const g = ui.map.getContext('2d'); if(!g) return;
     const p = cur(); const L = layout(); g.setTransform(L.dpr, 0, 0, L.dpr, 0, 0); g.clearRect(0, 0, L.w, L.hh);
     const font = getComputedStyle(ui.map).fontFamily || 'sans-serif';
-    if(!p || !VS.cp){ g.fillStyle = '#666c68'; g.font = '400 13px ' + font; g.textAlign = 'center'; g.fillText('프로젝트를 열면 평면이 보입니다.', L.w / 2, L.hh / 2); return; }
+    if(!p || !VS.cp){ g.fillStyle = '#666c68'; g.font = '400 12pt ' + font; g.textAlign = 'center'; g.fillText('프로젝트를 열면 평면이 보입니다.', L.w / 2, L.hh / 2); return; }
     const r = p.room, [x0, y0] = L.toPx(0, 0), [x1, y1] = L.toPx(r.w, r.d);
     g.fillStyle = '#f5f5f3'; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.strokeStyle = '#171819'; g.lineWidth = 1; g.strokeRect(x0 + .5, y0 + .5, x1 - x0 - 1, y1 - y0 - 1);
     g.strokeStyle = '#e9a23b'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, y0 + 1.5); g.lineTo(x1, y0 + 1.5); g.stroke();   /* 정면 벽(조명 색) */
-    g.fillStyle = '#666c68'; g.font = '400 11px ' + font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    g.fillText('정면 벽 · ' + Math.round(r.w).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y0 - 6); g.fillText('깊이 ' + Math.round(r.d).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y1 + 14);
+    g.fillStyle = '#666c68'; g.font = '400 10pt ' + font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillText('정면 벽 · ' + Math.round(r.w).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y0 - 6); g.fillText('깊이 ' + Math.round(r.d).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y1 + 16);
     /* 부품: 평면도(c_workflow.js svgPlan)와 같은 자리 규칙 */
     const post = typeof POST !== 'undefined' ? POST : {w: 40, d: 30, gap: 10};
     (p.parts || []).forEach(q => {
@@ -283,8 +282,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     });
     cp.points.forEach((pt, i) => {
       const a = L.toPx(pt.pos[0], pt.pos[2]), on = i === VS.sel;
-      g.beginPath(); g.arc(a[0], a[1], 9, 0, Math.PI * 2); g.fillStyle = on ? '#171819' : '#ffffff'; g.fill(); g.strokeStyle = '#171819'; g.lineWidth = on ? 2 : 1; g.stroke();
-      g.fillStyle = on ? '#ffffff' : '#171819'; g.font = '600 11px ' + font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), a[0], a[1] + .5);
+      g.beginPath(); g.arc(a[0], a[1], 10, 0, Math.PI * 2); g.fillStyle = on ? '#171819' : '#ffffff'; g.fill(); g.strokeStyle = '#171819'; g.lineWidth = on ? 2 : 1; g.stroke();
+      g.fillStyle = on ? '#ffffff' : '#171819'; g.font = '600 10pt ' + font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), a[0], a[1] + .5);
     });
     /* 지금 카메라(재생·탐색 위치) */
     if(ok && (VS.playing || VS.t > 0)){ const s = CAMPATH.sample(cp, CAMPATH.ease(Math.min(1, VS.t / d), cp.ease) * d), a = L.toPx(s.pos[0], s.pos[2]), b = L.toPx(s.tgt[0], s.tgt[2]);
@@ -339,14 +338,18 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function home(){ stop(); if(ready(true)){ keepCam(); applyFrame(0); } draw(); buttons(); }
 
   /* ── 녹화: 캔버스를 1280×720으로 고정해 captureStream + MediaRecorder(WebM). 끝나면 크기 복원·내려받기·미리 재생 ── */
+  /* 녹화 잠금: 덮개를 body에 고정(position:fixed)으로 깔아 상단 바·양쪽 패널까지 막고, 나머지 body 자식은 inert(키보드 Tab 포커스도 막음).
+     덮개는 DOM이라 캔버스 captureStream 프레임에는 들어가지 않는다. 바로가기 키(Ctrl+Z·Ctrl+S)는 c_workflow.js가 .vs-lock이 있으면 무시한다 */
   function lock(on){
     VS.el.classList.toggle('vs-busy', on); Array.from(VS.el.querySelectorAll('button,input,select')).forEach(x => { x.disabled = on; });
-    const body = document.getElementById('stageBody');
+    const body = document.body;
     if(on && body && !VS.lockEl){
       const cancel = el('button', {type: 'button', class: 'btn sm', text: '녹화 취소'}); cancel.addEventListener('click', () => cancelRec('녹화를 취소했습니다.'));
-      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel); body.append(VS.lockEl);
+      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel);
+      VS.inert = Array.from(body.children || []).filter(x => !x.inert); VS.inert.forEach(x => { x.inert = true; });
+      body.append(VS.lockEl); try{ cancel.focus(); }catch(e){}
     }
-    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; }
+    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; (VS.inert || []).forEach(x => { x.inert = false; }); VS.inert = null; }
     if(!on) buttons();
   }
   function progress(sec, d){ const t = '녹화 중 ' + Math.min(d, Math.floor(sec)) + ' / ' + d + '초'; VS.ui.prog.textContent = t; const s = document.getElementById('vsLockText'); if(s) s.textContent = t + ' · 끝날 때까지 화면을 건드리지 마세요.'; }
@@ -357,8 +360,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     const mime = recSupport(); if(!mime || VS.rec || !ready()) return; stop();
     const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), hold: CAMPATH.holdCam(V.getCam(), cur()), mime, cancel: false, why: ''};   /* hold: 녹화 전 카메라·프로젝트, finish()에서 같은 프로젝트일 때만 되돌린다 */
     lock(true); V.controls.enabled = false; marks(false); VS.ui.out.hidden = true; VS.ui.prog.textContent = '녹화 준비 중';
-    fixSize(); applyFrame(0);
-    try{ rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
+    try{ fixSize(); applyFrame(0); rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
     catch(e){ finish(null, '이 브라우저에서 녹화를 시작할 수 없습니다.'); return; }
     rec.mr.ondataavailable = e => { if(e.data && e.data.size) rec.chunks.push(e.data); };
     rec.mr.onerror = () => finish(null, '녹화 중 오류가 났습니다. 다시 시도해 주세요.');

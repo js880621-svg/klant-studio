@@ -2,6 +2,10 @@
 /* ───────── 3D ───────── */
 const V = {ok: false, mode: 'design', spots: [], discs: [], leds: [], selObjs: [], need: true, modelCache: new Map(), maxLiveLeds: 8, dragState: null};
 let PV = {ok: false};
+/* mm ↔ 3D 장면 m 변환(3D디자인1 기준서 §4) — 이 한 쌍만 쓴다(CAMPATH·캡처 meta·벽 숨김·칸 고르기).
+   mm: x 정면 벽을 따라 0..W(왼→오), y 위, z 정면 벽 0 → 보는 사람 쪽. 장면 m = (x·0.001 − W·0.001/2, y·0.001, z·0.001). toMm은 1mm 단위로 반올림한다 */
+V.toScene = (mm, roomW) => [mm[0] * .001 - roomW * .001 / 2, mm[1] * .001, mm[2] * .001];
+V.toMm = (m, roomW) => [Math.round(m[0] * 1000 + roomW / 2), Math.round(m[1] * 1000), Math.round(m[2] * 1000)];
 const LOOK = {hemiD: 1.0, keyD: .62, expD: 1.12, hemiR: .05, expR: .95, spot: 1.75, led: 380, fill: .07, room: .16, envR: .3};
 function col(hex){ return new THREE.Color(hex).convertSRGBToLinear(); }
 function kelvin(k){
@@ -286,7 +290,7 @@ function initMain(){
       if(hit){ if(V.onPick) V.onPick(hit.id, null); }
       else {
         aim(ev); const pt = new THREE.Vector3(); let bi = null;
-        if(ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), pt) && pt.y >= 0 && pt.y <= S.cur.room.h * MM){ const x = (pt.x - world.position.x) / MM; const b = bays(S.cur).find(q => x >= q.x0 && x < q.x1); if(b) bi = b.i; }
+        if(ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), pt) && pt.y >= 0 && pt.y <= S.cur.room.h * MM){ const x = V.toMm([pt.x, 0, 0], S.cur.room.w)[0]; const b = bays(S.cur).find(q => x >= q.x0 && x < q.x1); if(b) bi = b.i; }
         if(V.onPick) V.onPick(null, bi);
       }
     }
@@ -390,7 +394,7 @@ V.buildRoom = function(){
 };
 /* Hide only perimeter walls between an outside camera and the interior. */
 V.cullWalls = function(){
-  if(!V.wallG || !S.cur) return; const rm = S.cur.room, cx = (V.cam.position.x - V.world.position.x) / MM, cz = V.cam.position.z / MM;
+  if(!V.wallG || !S.cur) return; const rm = S.cur.room, p = V.cam.position, c = V.toMm([p.x, p.y, p.z], rm.w), cx = c[0], cz = c[2];
   const near = cz > rm.d, far = cz < 0, left = cx < 0, right = cx > rm.w;
   V.wallG.children.forEach(o => { const side = o.userData.side; o.visible = !(side && ((side.near && near) || (side.far && far) || (side.left && left) || (side.right && right))); });
 };
@@ -543,7 +547,9 @@ function snapOnce(w, hh, o, entries, skip){
     const beauty = V.canvas.toDataURL(o.type || (entries ? 'image/png' : 'image/jpeg'), o.q || .8);
     if(!entries) return beauty;
     const idm = skip ? null : renderIdMap(w, hh, entries), cam = V.cameraSnapshot();   /* 부위가 한도를 넘으면(skip) ID 맵만 생략한다 */
-    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback};
+    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback,
+      unit: 'm', room: {w: S.cur.room.w, d: S.cur.room.d, h: S.cur.room.h}};   /* unit = camera.pos/tgt 단위(장면 m). camera.mm = 같은 시점의 방 좌표(mm, §4) */
+    meta.camera.mm = {pos: V.toMm(cam.pos, S.cur.room.w), tgt: V.toMm(cam.tgt, S.cur.room.w)};
     if(skip) meta.idSkipped = skip;
     return {beauty, id: idm ? idm.png : null, map: idm ? {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries} : null, cam, meta};
   } finally {

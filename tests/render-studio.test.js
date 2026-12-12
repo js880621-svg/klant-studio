@@ -160,3 +160,74 @@ test('stage notifications: open capture → space reset → plan → undo restor
   // 목록에서 고른 이전 캡처는 다른 무대를 다녀와도 유지
   cur = 'data:old'; assert.equal(step(cap, 'design'), 'keep'); assert.equal(step(cap, 'studio'), 'keep'); assert.equal(cur, 'data:old');
 });
+
+test('render.byteSize = dataURL 실제 바이트(base64 글자 수 × 3/4 − 채움), 글자 수가 아님', () => {
+  const raw = Buffer.from('abcdefghij'), u = 'data:image/webp;base64,' + raw.toString('base64');
+  assert.equal(R.dataUrlBytes(u), 10); assert.notEqual(R.dataUrlBytes(u), u.length);
+  for(const n of [0, 1, 2, 3, 1000, 716799]) assert.equal(R.dataUrlBytes('data:image/jpeg;base64,' + Buffer.alloc(n).toString('base64')), n, n + '바이트');
+  assert.equal(R.dataUrlBytes(''), 0); assert.equal(R.dataUrlBytes('없음'), 0);
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8'); assert.match(src, /byteSize: dataUrlBytes\(fit\.out\)/); assert.doesNotMatch(src, /[^e]bytes: /, '옛 이름 bytes(글자 수)는 쓰지 않는다');
+});
+
+test('경계 규칙 하나(≥128): 보정 범위는 수정·보호를 ≥128 이진으로 바꾼 뒤 계산, % 표시 개수(onCount)도 같은 규칙', () => {
+  const arr = a => Array.from(a);
+  assert.deepEqual(arr(R.binMask(Uint8Array.from([0, 1, 127, 128, 200, 255]))), [0, 0, 0, 255, 255, 255]);
+  assert.equal(R.binMask(null), null); assert.equal(R.onCount(Uint8Array.from([0, 127, 128, 255])), 2); assert.equal(R.onCount(null), 0);
+  const prot = Uint8Array.from([0, 100, 128, 255, 0, 0]), edit = Uint8Array.from([255, 255, 255, 255, 127, 128]);
+  /* 페더 없이(r 0): 선택 = 수정 ≥128, 보호 ≥128은 0, 보호 100(<128)은 보호 아님 */
+  assert.deepEqual(arr(R.scopeMaskFeathered('sel', null, edit, prot, 6, 1, 0)), [255, 255, 0, 0, 0, 255]);
+  assert.deepEqual(arr(R.scopeMaskFeathered('all', null, null, prot, 6, 1, 0)), [255, 255, 0, 0, 255, 255]);
+  /* 내보내기 마스크와 같은 판정: 수정(투명) = 보정 범위 255인 곳(16px 여백 없는 16×1 크기로 비교) */
+  const w = 16, n = w * w, p16 = new Uint8Array(n), e16 = new Uint8Array(n); for(let i = 0; i < n; i++){ p16[i] = (i * 37) & 255; e16[i] = (i * 91) & 255; }
+  const ex = R.exportMaskAlpha(e16, p16, w, w), sc = R.scopeMaskFeathered('sel', null, e16, p16, w, w, 0);
+  for(let i = 0; i < n; i++) assert.equal(ex[i] === 0, sc[i] === 255, 'px ' + i);
+});
+
+test('Save PNG 파일 이름 = <프로젝트 이름>-yymmdd-HHMM-render.png(내려받기 a 요소에 download 속성으로 지정)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8');
+  assert.match(src, /download\(blob, fileStem\(st\.cap\.meta, projName\(\)\) \+ '-render\.png'\)/);
+  assert.match(src, /h\('a', \{href: u, download: name\}\)/);
+  const d = new Date(2026, 11, 12, 9, 5);
+  assert.equal(R.fileStem({projectName: '김 고객 드레스룸', capturedAt: d.toISOString()}) + '-render.png', '김 고객 드레스룸-261212-0905-render.png');
+  assert.equal(R.fileStem({}, '') + '-render.png', 'klant-render.png', '이름이 없어도 download 가 아닌 이름');
+});
+
+/* 보류 첨부(PEND)·임시 저장본·저장: Store·IMG를 가짜로 둔 영역에서 실제 함수를 돌린다 */
+function pendCtx(stored){
+  const ctx = {Math, Number, String, Array, Object, Set, Map, Uint8Array, Uint8ClampedArray, Float32Array, Date, parseInt, isNaN, console, Promise, IMG: new Map(), kept: [],
+    Store: {ownerKey: () => 'u1', keepImage: async (id, u) => { ctx.kept.push(id); stored[id] = u; }, getImage: async id => stored[id] || null, imageExists: async id => ctx.readError ? (() => { throw new Error('offline'); })() : ctx.unknown ? null : !!stored[id], dropImage(){}}};
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8') + '\nthis.api = RenderStudio;', ctx); return ctx;
+}
+test('임시 저장본에는 아직 안 올라간 첨부를 넣지 않고(a_core saveDraft → stripPending), 복원 때 이미지 없는 첨부는 빼며, 없는 이미지를 가리키는 참조는 저장되지 않는다', async () => {
+  const stored = {iOld: 'data:image/webp;base64,AA'}, ctx = pendCtx(stored), R2 = ctx.api;
+  ctx.IMG.set('iNew', 'data:image/webp;base64,BB'); R2.PEND.add('iNew');
+  const p = {id: 'p1', renders: [{id: 'r1', imageRef: 'iOld'}, {id: 'r2', imageRef: 'iNew'}]};
+  const draft = R2.stripPending(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(JSON.parse(JSON.stringify(draft.renders.map(r => r.id))), ['r1'], '임시 저장본에는 저장소에 있는 첨부만');
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8'), /saveDraft\(p\)\{[^\n]*RenderStudio\.stripPending\(snapshot\)/, 'saveDraft가 stripPending을 부른다');
+  /* 옛 임시 저장본(이 PR 전 형식 또는 다른 세션)에 사라진 이미지 참조가 있으면 복원 때 뺀다 */
+  const old = {renders: [{id: 'r1', imageRef: 'iOld'}, {id: 'r3', imageRef: 'iGone'}, {id: 'r2', imageRef: 'iNew'}]};
+  assert.equal(await R2.pruneMissing(old), 1); assert.deepEqual(JSON.parse(JSON.stringify(old.renders.map(r => r.id))), ['r1', 'r2'], '보류 중(iNew)은 두고, 어디에도 없는 iGone만 뺀다');
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/c_ui.js'), 'utf8'), /async function restoreDraft[\s\S]*?pruneMissing\(p\)[\s\S]*?사라졌습니다/, '복원 경로가 pruneMissing과 안내 한 줄을 쓴다');
+  /* 저장: 보류 첨부는 올리고, 메모리에서도 사라진 보류 첨부는 참조째 뺀다 → 저장본의 모든 참조가 저장소에 있다 */
+  R2.PEND.add('iLost'); const snap = {renders: [{id: 'r1', imageRef: 'iOld'}, {id: 'r2', imageRef: 'iNew'}, {id: 'r4', imageRef: 'iLost'}]};
+  assert.deepEqual(JSON.parse(JSON.stringify(await R2.flushPending(snap, 'u1'))), ['iLost'], '뺀 imageRef 목록');
+  assert.deepEqual(JSON.parse(JSON.stringify(snap.renders.map(r => r.id))), ['r1', 'r2']); assert.deepEqual(JSON.parse(JSON.stringify(ctx.kept)), ['iNew']); assert.equal(R2.PEND.size, 0);
+  for(const r of snap.renders) assert.ok(stored[r.imageRef], r.imageRef + ' 저장소에 있음');
+});
+
+test('첨부 정리는 문서가 확실히 없을 때만 뺀다: 읽기 오류(오프라인)·권한 모름(null)이면 정상 첨부를 남긴다', async () => {
+  const ctx = pendCtx({iOk: 'data:x'}), R2 = ctx.api, mk = () => ({ownerUid: 'u1', renders: [{id: 'a', imageRef: 'iOk'}, {id: 'b', imageRef: 'iMissing'}]});
+  ctx.readError = true; let p = mk(); assert.equal(await R2.pruneMissing(p), 0, '읽기 예외'); assert.equal(p.renders.length, 2);
+  ctx.readError = false; ctx.unknown = true; p = mk(); assert.equal(await R2.pruneMissing(p), 0, '모름(null)'); assert.equal(p.renders.length, 2);
+  ctx.unknown = false; p = mk(); assert.equal(await R2.pruneMissing(p), 1, '문서 없음(false)만 뺀다'); assert.equal(p.renders[0].id, 'a');
+  /* a_core Store.imageExists: 계정 모드 읽기 예외는 null, 문서 없음은 false, 있음은 true (실제 함수를 가짜 db로) */
+  const core = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8'), a = core.indexOf('  async imageExists(id, ownerUid){'), b = core.indexOf('  dropImage(id){', a);
+  const c2 = {IMG: new Map(), S: {cur: {ownerUid: 'u1'}, admin: false}, localStorage: {getItem: () => null}, JSON};
+  vm.createContext(c2); vm.runInContext('this.St = {' + core.slice(a, b) + '};', c2); const St = c2.St;
+  Object.assign(St, {mode: 'account', uid: 'u1', db: {collection: () => ({doc: id => ({get: async () => { if(id === 'boom') throw new Error('unavailable'); return {exists: id === 'yes'}; }})})}});
+  assert.equal(await St.imageExists('yes'), true); assert.equal(await St.imageExists('no'), false); assert.equal(await St.imageExists('boom'), null, '읽기 오류는 모름');
+  St.mode = 'local'; assert.equal(await St.imageExists('x'), false, '로컬 저장소가 비면 없음');
+  c2.localStorage.getItem = () => '{"x":"data:y"}'; assert.equal(await St.imageExists('x'), true);
+  c2.localStorage.getItem = () => { throw new Error('denied'); }; assert.equal(await St.imageExists('x'), null, '로컬 읽기 오류도 모름');
+});

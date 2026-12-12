@@ -162,7 +162,7 @@ body.locked .top, body.locked #main{display:none}
 .quote-details>summary{display:flex;align-items:center;gap:12px;list-style:none;cursor:pointer;padding:14px 18px;min-height:64px}.quote-details>summary::-webkit-details-marker{display:none}.quote-details>summary::after{content:'펼치기 +';margin-left:auto;font-size:12px;color:var(--mute);white-space:nowrap}.quote-details[open]>summary::after{content:'접기 −'}.quote-details .total{gap:16px}.quote-details .total b{font-size:var(--fs-big)}.quote-details #estBody{max-height:380px;overflow:auto;padding:0 18px 18px}.quote-details .est-foot{border-top:1px solid var(--line)}.quote-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.quote-meta #quoteStatus{font-size:var(--fs-small);color:var(--mute)}
 .save-status{font-size:var(--fs-small);color:var(--mute);white-space:nowrap}.save-status[data-state="error"]{color:var(--danger);font-weight:700}.save-status[data-state="saved"]{color:var(--soft)}
 .toolbar-more{position:relative}.toolbar-more>summary{list-style:none;user-select:none}.toolbar-more>summary::-webkit-details-marker{display:none}.toolbar-more .more-actions{position:absolute;right:0;top:calc(100% + 6px);z-index:6;display:grid;gap:6px;min-width:170px;background:var(--paper);padding:8px;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #00000016}.toolbar-more:not([open])>.more-actions{display:none}.toolbar-more[open]>summary{border-color:var(--ink)}
-.history-actions{display:flex;gap:4px}.history-actions button{min-width:34px;padding:0 8px}.stage-save{margin-left:auto}.stage-top .pill{font-size:var(--fs-small)}.stage-tabs{flex:none}.stage-top{position:relative;z-index:2}.stage-top #stageName{font-size:var(--fs-small)}
+.history-actions{display:flex;gap:4px}.history-actions button{min-width:34px;padding:0 8px}.stage-save{margin-left:auto}.stage-top .pill{font-size:var(--fs-small)}.stage-tabs{flex:none}.stage-top{position:relative;z-index:2}.stage-top #stageName{font-size:var(--fs-small)}.render-lock{font-size:var(--fs-small);color:var(--mute)}
 .panel-head{flex:none;padding:14px 16px 10px;display:flex;align-items:center;gap:8px} .panel-head h2{margin-right:auto}
 .tabs{flex:none;display:flex;border-bottom:1px solid var(--line);padding:0 8px} .tabs button{border:0;background:none;padding:10px 8px;font-weight:600;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px} .tabs button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 .scroll{flex:1;min-height:0;overflow:auto;padding:14px 16px 20px}
@@ -268,6 +268,7 @@ body.locked .top, body.locked #main{display:none}
       <div class="seg" id="modeSeg" aria-label="화면 종류" hidden><button type="button" data-mode="design">3D 작업</button><button type="button" data-mode="render">렌더링</button></div>
       <!-- 결과 묶음(웹디자인팀 §1): 설계 묶음(2D: #stageTabs 평면·입면 / 3D: #modeSeg 3D 작업·렌더링) 오른쪽. Render는 캡처가 있어야 열린다(c_ui.js renderTop) -->
       <div class="seg stage-tabs" id="resultTabs" aria-label="결과"><button type="button" data-stage="studio">Render</button><button type="button" data-stage="vr" disabled title="준비 중">VR</button><button type="button" data-stage="video">Video</button></div>
+      <span class="note render-lock" id="renderLock" hidden>Render는 렌더링 화면에서 "Render로 보내기(캡처)"를 누르면 열립니다.</span>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
       <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
@@ -1301,7 +1302,7 @@ const Store = {
     return write();
   },
   draftKey(id){ return 'klant.draft.v2.' + encodeURIComponent(this.ownerKey()) + '.' + encodeURIComponent(this.projectId(id)); },
-  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
+  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; if(typeof RenderStudio !== 'undefined' && RenderStudio.stripPending) RenderStudio.stripPending(snapshot);   /* 아직 안 올라간 Render 첨부는 임시 저장본에 넣지 않는다(복원하면 이미지가 없음) */ return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
   loadDraft(id){ const row = LS.get(this.draftKey(id), null); return row && row.ownerUid === this.ownerKey() ? row : null; },
   clearDraft(id){ try{ localStorage.removeItem(this.draftKey(id)); return true; }catch(e){ return false; } },
   async listVersions(id){ const p = await this.getProject(id); return p && Array.isArray(p.versions) ? clone(p.versions) : []; },
@@ -1343,6 +1344,18 @@ const Store = {
     }catch(e){ u = null; }
     if(u) IMG.set(key, u);
     return u;
+  },
+  /* 이미지 문서가 있는지: true(있음) · false(문서가 확실히 없음) · null(읽기 오류·권한 등으로 모름). getImage와 달리 오류를 "없음"으로 삼키지 않는다(Render 첨부 정리용) */
+  async imageExists(id, ownerUid){
+    if(!id) return false;
+    const owner = ownerUid || (this.mode === 'account' && S.cur && S.cur.ownerUid) || this.uid;
+    if(this.mode === 'account' && owner !== this.uid && !S.admin) return null;
+    const key = this.mode === 'account' && owner !== this.uid ? owner + '::' + id : id;
+    if(IMG.has(key)) return true;
+    try{
+      if(this.mode === 'account'){ const s = await this.db.collection('data/users/' + owner + '/lists/images').doc(id).get(); return s.exists ? true : false; }
+      const raw = localStorage.getItem('klant.images.v1'); if(raw == null) return false; const im = JSON.parse(raw); return !!(im && im[id]);
+    }catch(e){ return null; }
   },
   dropImage(id){
     /* 저장 이력·제안·휴지통에서 참조하는 원본은 보존한다. */
@@ -1494,6 +1507,10 @@ function saveError(e){
 /* ───────── 3D ───────── */
 const V = {ok: false, mode: 'design', spots: [], discs: [], leds: [], selObjs: [], need: true, modelCache: new Map(), maxLiveLeds: 8, dragState: null};
 let PV = {ok: false};
+/* mm ↔ 3D 장면 m 변환(3D디자인1 기준서 §4) — 이 한 쌍만 쓴다(CAMPATH·캡처 meta·벽 숨김·칸 고르기).
+   mm: x 정면 벽을 따라 0..W(왼→오), y 위, z 정면 벽 0 → 보는 사람 쪽. 장면 m = (x·0.001 − W·0.001/2, y·0.001, z·0.001). toMm은 1mm 단위로 반올림한다 */
+V.toScene = (mm, roomW) => [mm[0] * .001 - roomW * .001 / 2, mm[1] * .001, mm[2] * .001];
+V.toMm = (m, roomW) => [Math.round(m[0] * 1000 + roomW / 2), Math.round(m[1] * 1000), Math.round(m[2] * 1000)];
 const LOOK = {hemiD: 1.0, keyD: .62, expD: 1.12, hemiR: .05, expR: .95, spot: 1.75, led: 380, fill: .07, room: .16, envR: .3};
 function col(hex){ return new THREE.Color(hex).convertSRGBToLinear(); }
 function kelvin(k){
@@ -1778,7 +1795,7 @@ function initMain(){
       if(hit){ if(V.onPick) V.onPick(hit.id, null); }
       else {
         aim(ev); const pt = new THREE.Vector3(); let bi = null;
-        if(ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), pt) && pt.y >= 0 && pt.y <= S.cur.room.h * MM){ const x = (pt.x - world.position.x) / MM; const b = bays(S.cur).find(q => x >= q.x0 && x < q.x1); if(b) bi = b.i; }
+        if(ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), pt) && pt.y >= 0 && pt.y <= S.cur.room.h * MM){ const x = V.toMm([pt.x, 0, 0], S.cur.room.w)[0]; const b = bays(S.cur).find(q => x >= q.x0 && x < q.x1); if(b) bi = b.i; }
         if(V.onPick) V.onPick(null, bi);
       }
     }
@@ -1882,7 +1899,7 @@ V.buildRoom = function(){
 };
 /* Hide only perimeter walls between an outside camera and the interior. */
 V.cullWalls = function(){
-  if(!V.wallG || !S.cur) return; const rm = S.cur.room, cx = (V.cam.position.x - V.world.position.x) / MM, cz = V.cam.position.z / MM;
+  if(!V.wallG || !S.cur) return; const rm = S.cur.room, p = V.cam.position, c = V.toMm([p.x, p.y, p.z], rm.w), cx = c[0], cz = c[2];
   const near = cz > rm.d, far = cz < 0, left = cx < 0, right = cx > rm.w;
   V.wallG.children.forEach(o => { const side = o.userData.side; o.visible = !(side && ((side.near && near) || (side.far && far) || (side.left && left) || (side.right && right))); });
 };
@@ -2035,7 +2052,9 @@ function snapOnce(w, hh, o, entries, skip){
     const beauty = V.canvas.toDataURL(o.type || (entries ? 'image/png' : 'image/jpeg'), o.q || .8);
     if(!entries) return beauty;
     const idm = skip ? null : renderIdMap(w, hh, entries), cam = V.cameraSnapshot();   /* 부위가 한도를 넘으면(skip) ID 맵만 생략한다 */
-    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback};
+    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback,
+      unit: 'm', room: {w: S.cur.room.w, d: S.cur.room.d, h: S.cur.room.h}};   /* unit = camera.pos/tgt 단위(장면 m). camera.mm = 같은 시점의 방 좌표(mm, §4) */
+    meta.camera.mm = {pos: V.toMm(cam.pos, S.cur.room.w), tgt: V.toMm(cam.tgt, S.cur.room.w)};
     if(skip) meta.idSkipped = skip;
     return {beauty, id: idm ? idm.png : null, map: idm ? {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries} : null, cam, meta};
   } finally {
@@ -3482,7 +3501,7 @@ function workflowWire(){
   $$('#stageTabs [data-stage]').forEach(b=>b.addEventListener('click',()=>setStage(b.dataset.stage)));
   $('#quoteSnapshot').addEventListener('click',issueProposal);$('#customerProposal').addEventListener('click',showProposalList);
   $('#projectVersions').addEventListener('click',()=>showVersions().catch(e=>toast(saveError(e))));$('#pTrash').addEventListener('click',showTrash);$('#pAdminAll').addEventListener('click',showAdminProjects);
-  document.addEventListener('keydown',e=>{if(!inWork()||/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName)||!$('#veil').hidden)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey);}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCurrent();}});
+  document.addEventListener('keydown',e=>{if(!inWork()||/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName)||!$('#veil').hidden||$('.vs-lock'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyStep(e.shiftKey);}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveCurrent();}});
   window.addEventListener('beforeunload',e=>{if(S.dirty){try{Store.saveDraft(S.cur);}catch(_){}e.preventDefault();e.returnValue='';}});
   window.addEventListener('storage',e=>{if(e.key==='klant.projects.v1'&&S.cur){const remote=LS.get('klant.projects.v1',{})[S.cur.id];if(remote&&num(remote.revision)!==num(S.cur.revision))updateSaveStatus('다른 탭에서 변경됨 · 저장 시 비교');}});
 }
@@ -3632,7 +3651,7 @@ const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
 const clampN = (v, a, b) => { v = Number(v); if(!Number.isFinite(v)) v = 0; return v < a ? a : (v > b ? b : v); };
 /* 패널 항목(슬라이더) 범위. 값은 UI 단위(EV, %, °)로 두고 prepare()에서 셰이더 단위로 바꾼다 */
 const ITEMS = {
-  exposure: {name: '노출', min: -3, max: 3, step: .05, text: v => (v > 0 ? '+' : '') + Number(v).toFixed(2) + ' EV'},
+  exposure: {name: '노출', min: -3, max: 3, step: .05, text: v => (v > 0 ? '+' : '') + Number(v).toFixed(2) + '단'},   /* 1단 = 1 EV(빛 2배). 화면 글은 한글(DESIGN.md) */
   contrast: {name: '대비', min: -100, max: 100, step: 1},
   highlights: {name: '하이라이트', min: -100, max: 100, step: 1},
   shadows: {name: '섀도', min: -100, max: 100, step: 1},
@@ -3918,7 +3937,7 @@ if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.adjust
               cam: V.cameraSnapshot(), meta: {projectId, projectName, capturedAt(ISO), camera, size:[w,h], sceneHash}}
    1단계: 유료 AI 호출 없음("AI 수정" 탭은 안내만). 보정은 c_adjust.js(KS.adjust) 엔진이 미리보기(≤1100px)와 Save PNG(원본 크기)를 같은 수식으로 만든다.
    마스크 2장(보호 = 검정 45% + 흰 1px 테두리, 수정 = --danger 40%)은 이미지 해상도 캔버스. 겹치면 보호 우선. 보호 픽셀은 보정에서도 원본을 유지한다.
-   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 Store.putImage 로 저장하고 S.cur.renders 에 참조를 둔다. 제안서(proposal)에는 넣지 않는다(사장 결정 전).
+   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 S.cur.renders 에 참조를 두고, 이미지는 프로젝트를 저장할 때 Store.keepImage 로 올린다(flushPending). 제안서(proposal)에는 넣지 않는다(사장 결정 전).
    앞부분(순수 로직)은 DOM 없이 node 시험(tests/render-studio.test.js)으로 검증하고, 뒷부분이 화면이다. 전역은 RenderStudio 와 window.KS.studio 만 만든다. */
 const RenderStudio = (() => {
 'use strict';
@@ -3967,13 +3986,16 @@ function scopeMaskU8(scope, parts, edit, protect, n){
   }
   return out;
 }
-/* 실제 보정에 쓰는 범위: 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
+/* 실제 보정에 쓰는 범위: 수정·보호 마스크를 ≥128 이진으로 바꾼 뒤, 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
    보호 ≥128(내보내기와 같은 기준)은 0 → 보호 픽셀은 절대 바뀌지 않는다. 선택 바깥 r px는 부드럽게 섞인다(안내문에 명시) */
+/* 경계 규칙 하나(내보내기와 같음): 마스크 알파 ≥ 128 = 칠해짐, 그 아래 = 안 칠해짐. 보정 범위·% 표시·내보내기가 모두 이 규칙을 쓴다(겹침 표시만 원래 알파로 부드럽게 그림) */
+const ON = 128, binMask = u8 => u8 ? Uint8Array.from(u8, v => v >= ON ? 255 : 0) : null, onCount = u8 => { let c = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i] >= ON) c++; return c; };
 function scopeMaskFeathered(scope, parts, edit, protect, w, h, r, feather){
+  edit = binMask(edit); protect = binMask(protect);   /* ≥128 이진 → 선택에만 페더 → 보호 빼기 */
   const n = w * h, sel = scope === 'sel' && (parts || edit) ? scopeMaskU8('sel', parts, edit, null, n) : null;
   if(!sel && !protect) return null;
   const out = sel ? (r > 0 && typeof feather === 'function' ? feather(sel, w, h, r) : sel) : new Uint8Array(n).fill(255);
-  if(protect) for(let i = 0; i < n; i++){ const pv = protect[i]; if(pv >= 128) out[i] = 0; else if(pv) out[i] = Math.min(out[i], 255 - pv); }
+  if(protect) for(let i = 0; i < n; i++) if(protect[i]) out[i] = 0;
   return out;
 }
 /* 작은 LRU(Map 순서 = 최근 사용 순). 부위 윤곽 캔버스 캐시에 쓴다 */
@@ -4028,6 +4050,12 @@ function fitUnder(encode, o){
   }
   return null;
 }
+/* dataURL(base64)의 실제 바이너리 바이트 수(글자 수의 약 3/4). render.byteSize 는 이 값이다(옛 render.bytes 는 글자 수라 쓰지 않음). ATTACH_MAX 는 Firestore 문서 한도 때문에 글자 수 기준 그대로 */
+function dataUrlBytes(u){
+  const s = String(u || ''), i = s.indexOf(','); if(i < 0) return 0;
+  const b = s.slice(i + 1), pad = b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0;
+  return /;base64$/.test(s.slice(0, i)) ? Math.max(0, Math.floor(b.length * 3 / 4) - pad) : b.length;
+}
 /* 되돌리기 ≤ 6: push(바꾸기 전 상태) → undo() 가 되돌릴 상태를 준다 */
 function createHistory(cap){
   const st = []; cap = cap || MAX_UNDO;
@@ -4066,7 +4094,34 @@ function captureStep(seen, last, curBeauty, isStudio){
   if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
   return {act, seen: last && last.beauty || null};
 }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
+/* 첨부 이미지는 "프로젝트 저장" 때 저장소에 올린다(c_draw.js dwgFlush와 같은 방식). 저장하지 않고 닫으면 메모리(IMG)에만 있다가 사라져 고아 이미지 문서가 남지 않는다.
+   PEND = 아직 안 올라간 첨부의 imageRef. 임시 저장본(Store.saveDraft)에는 PEND 첨부를 넣지 않고(stripPending), 저장할 때 이미지가 없는 보류 참조는 빼서 없는 이미지를 가리키는 참조가 저장되지 않게 한다 */
+const PEND = new Set();
+const memImg = () => typeof IMG !== 'undefined' ? IMG : null;
+function stripPending(p){ if(p && Array.isArray(p.renders)) p.renders = p.renders.filter(r => !(r && PEND.has(r.imageRef))); return p; }
+async function flushPending(p, owner){
+  const dropped = []; if(!p || !Array.isArray(p.renders)) return dropped; const M = memImg();
+  for(const r of p.renders.slice()){
+    const id = r && r.imageRef; if(!PEND.has(id)) continue;
+    if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'};
+    if(M && M.has(id)){ await Store.keepImage(id, M.get(id)); PEND.delete(id); }
+    else { PEND.delete(id); p.renders = p.renders.filter(x => x !== r); dropped.push(id); }   /* 이미지가 사라진 보류 첨부(로그아웃 등)는 참조째 뺀다 */
+  }
+  return dropped;
+}
+/* flushPending 은 뺀 imageRef 목록을 돌려준다.
+   임시 저장본 복원 등으로 들어온 첨부 가운데 이미지가 어디에도 없는 것(보류도 아니고 저장소에도 없음)을 뺀다. 뺀 개수를 돌려준다 */
+async function pruneMissing(p){
+  if(!p || !Array.isArray(p.renders) || !p.renders.length) return 0; const keep = [];
+  for(const r of p.renders){   /* 문서가 확실히 없을 때(false)만 뺀다. 읽기 오류·권한 등으로 모르면(null) 남긴다 → 오프라인에서 정상 첨부를 지우지 않음 */
+    const id = r && r.imageRef; let ex = false;
+    if(id && PEND.has(id)) ex = true; else if(id){ try{ ex = await Store.imageExists(id, p.ownerUid); }catch(e){ ex = null; } }
+    if(ex !== false) keep.push(r);
+  }
+  const n = p.renders.length - keep.length; p.renders = keep; return n;
+}
+function dropAttached(id){ const M = memImg(); if(PEND.has(id)){ PEND.delete(id); if(M) M.delete(id); } else Store.dropImage(id); }
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, PEND, stripPending, flushPending, pruneMissing, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -4075,6 +4130,7 @@ const CSS = `
 .studio{display:grid;grid-template-columns:280px minmax(0,1fr) 320px;height:100%;min-height:0;background:var(--paper)}
 .st-left,.st-right{min-height:0;overflow:auto;font-size:var(--fs-small)}
 .st-left{border-right:1px solid var(--line);padding:12px 16px 16px;display:grid;gap:10px;align-content:start}
+.st-srcbox{display:grid;gap:10px;align-content:start}
 .st-left h2,.st-right h2{font-size:var(--fs-small);font-weight:800;padding-top:8px}
 .st-right{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);align-content:start}
 .st-center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;min-width:0;background:var(--mist)}
@@ -4105,7 +4161,9 @@ const CSS = `
 .st-temp-note{position:sticky;top:0;z-index:5;background:var(--mist);border-bottom:1px solid var(--line);padding:6px 12px;font-size:var(--fs-small)}
 /* 마운트 폭이 좁으면(설계 화면 가운데 무대 안에 붙을 때 등) 이미지를 위에, 두 패널을 아래 두 칸으로. 더 좁으면(휴대폰) 한 칸: 이미지 → 보정 → 원본·첨부 */
 @container studio (max-width:1099px){.studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:auto;min-height:100%}.st-center{grid-column:1/-1;order:-1}.st-stage{height:min(46dvh,440px)}.st-left{border-top:1px solid var(--line)}.st-right{border-left:0;border-top:1px solid var(--line);grid-template-rows:auto auto}.st-pane{overflow:visible}}
-@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-right{order:0}.st-left{order:1;border-right:0}.st-stage{height:min(56dvh,420px);padding:8px}}
+@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-stage{height:min(56dvh,420px);padding:8px}
+  /* 휴대폰 한 칸: 이미지 → 원본·캡처 목록(바로 아래) → 보정 → 주고받기·첨부. .st-left를 풀어(display:contents) 원본 묶음만 앞으로 */
+  .st-left{display:contents}.st-srcbox{order:0;padding:12px 16px;border-top:1px solid var(--line)}.st-right{order:1}.st-left>:not(.st-srcbox){order:2;margin:0 16px 10px}.st-left>h2{padding-top:12px;border-top:1px solid var(--line);margin:0;padding-left:16px;padding-right:16px}.st-left>.st-attach{margin-bottom:16px}}
 @media (pointer:coarse){.st-bar .seg button{min-height:44px}}`;
 const OFFS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const FONT = '"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif';
@@ -4152,16 +4210,23 @@ function buildPreview(st){
 function maskU8(st, type){
   const key = type === 'protect' ? 'p' : 'e', rev = type === 'protect' ? st.pRev : st.eRev, c = st.snapCache;
   if(c[key] && c[key].rev === rev) return c[key];
-  let u8 = null, count = 0;
-  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) count++; } if(!count) u8 = null; }
-  return (c[key] = {rev, u8, count});
+  let u8 = null, any = 0;
+  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) any++; } if(!any) u8 = null; }
+  return (c[key] = {rev, u8, any, count: onCount(u8)});   /* any = 조금이라도 칠한 픽셀(그리기·보관용), count = ≥128(경계 규칙: 범위·%·내보내기) */
+}
+/* 내보내기 마스크의 수정(투명) 픽셀 수 = 수정 ≥128 − 보호 ≥128 − 16px 정렬 여백. % 표시용, 두 마스크 rev로 캐시 */
+function exportEditCount(st){
+  const k = st.pRev + ':' + st.eRev; if(st.expEdit && st.expEdit.k === k) return st.expEdit.n;
+  const e = maskU8(st, 'edit'); let n = 0;
+  if(e.count){ const a = exportMaskAlpha(e.u8, maskU8(st, 'protect').u8, st.W, st.H); for(let i = 0; i < a.length; i++) if(!a[i]) n++; }
+  st.expEdit = {k, n}; return n;
 }
 function restoreMask(st, type, u8){
   const x = type === 'protect' ? st.pctx : st.ectx; x.clearRect(0, 0, st.W, st.H);
   if(u8){ const im = x.createImageData(st.W, st.H), d = im.data; for(let i = 0; i < u8.length; i++){ if(u8[i]){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; } } x.putImageData(im, 0, 0); }
   if(type === 'protect') st.pRev++; else st.eRev++;
-  let count = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) count++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
-  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: count ? u8 : null, count};
+  let any = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) any++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
+  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: any ? u8 : null, any, count: onCount(u8)};
 }
 const snapshot = st => { const p = maskU8(st, 'protect'), e = maskU8(st, 'edit'); return {P: clone(st.P), en: Object.assign({}, st.en), scope: st.scope, sel: Array.from(st.sel), sameKind: st.sameKind, protect: p.u8, edit: e.u8, ai: st.ai, view: st.view}; };
 function commit(st, before){ if(before) st.hist.push(before); }
@@ -4226,10 +4291,10 @@ function mount(el){
   ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
   ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
   const left = h('aside', {class: 'st-left', 'aria-label': '원본과 주고받기'},
-    h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
-    h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
-    h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'}),
-    h('h2', {text: 'Render Room과 주고받기'}),
+    h('div', {class: 'st-srcbox'}, h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
+      h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
+      h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'})),
+    h('h2', {text: '외부 보정 앱(Render Room)과 주고받기'}),
     h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
     ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
     h('button', {type: 'button', class: 'btn sm', text: '완성 이미지 불러오기', onclick: () => { if(cur) ui.fileIn.click(); }}), ui.fileIn,
@@ -4348,7 +4413,7 @@ function curveEditor(){
    (되돌리기 기록은 마스크 배열을 들고 있어 함께 비운다) */
 function releaseFull(st){
   if(!st.img) return;
-  const keep = t => maskU8(st, t).count ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
+  const keep = t => maskU8(st, t).any ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
   st.saved = {p: keep('protect'), e: keep('edit')};
   st.img = st.idImg = st.idFull = st.mProtect = st.mEdit = st.pctx = st.ectx = st.prevOrig = st.prevBase = st.idDispData = null;
   st.dispCache = new Map(); st.dispKey = ''; st.snapCache = {}; st.hist = createHistory(MAX_UNDO); st.pending = null; st.hover = null; Poly.escape(st.poly);
@@ -4398,7 +4463,7 @@ function syncPanel(st){
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
   ui.rows.forEach(r => r._sync && r._sync(st));
   const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.';
-  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(maskU8(st, 'edit').count, n) + '% (내보내기 마스크 기준)';
+  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(exportEditCount(st), n) + '% (내보내기 마스크 기준)';
 }
 function renderAll(st){ if(!ui || st !== cur || !st.prevOrig) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
 function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur && st.prevOrig) renderImage(st); }); }
@@ -4437,7 +4502,7 @@ function redrawOverlay(st){
   if(!tmp || tmp.width !== w || tmp.height !== hh) tmp = cvs(w, hh); const t = tmp.getContext('2d'), dpr = w / Math.max(1, o.clientWidth || w);
   const paint = (mask, color) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
   const ring = (mask, color, px) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); OFFS.forEach(([dx, dy]) => t.drawImage(mask, dx * px, dy * px, w, hh)); t.globalCompositeOperation = 'destination-out'; t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
-  const pOn = maskU8(st, 'protect').count > 0, eOn = maskU8(st, 'edit').count > 0;
+  const pOn = maskU8(st, 'protect').any > 0, eOn = maskU8(st, 'edit').any > 0;
   if(eOn) paint(st.mEdit, 'rgba(179,38,30,.4)');
   if(pOn){ x.globalCompositeOperation = 'destination-out'; x.drawImage(st.mProtect, 0, 0, w, hh); x.globalCompositeOperation = 'source-over'; paint(st.mProtect, 'rgba(0,0,0,.45)'); }   /* 겹치면 보호 우선 */
   if(eOn) ring(st.mEdit, '#b3261e', dpr);
@@ -4546,13 +4611,13 @@ async function attach(st){
     const full = renderFull(st), webp = supportsWebp(), type = webp ? 'image/webp' : 'image/jpeg';
     const enc = (side, q) => { const p = shrinkPlan(full.width, full.height, side), c = cvs(p.w, p.h), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, p.w, p.h); x.drawImage(full, 0, 0, p.w, p.h); return c.toDataURL(type, q); };
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
-    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = await Store.putImage(fit.out);
+    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: fit.out.length,
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(fit.out.length / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
@@ -4564,7 +4629,7 @@ function renderAttachList(){
   list.slice().reverse().forEach(r => {
     const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
-      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); Store.dropImage(r.imageRef); renderAttachList(); }})));
+      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
 }
 /* ── 공개 API ── */
@@ -4614,23 +4679,22 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
 /* ───────── Video 탭 (개발2팀 작업자 C): 평면 미니맵에 카메라 지점 2–8개 → three.js 미리보기 재생 → WebM 녹화. 비용 0, 외부 호출 없음.
    데이터: S.cur.campath = {schema:'klant-campath/1', unit:'mm', duration_s:30(5–60), fps:30, interp:'catmull-rom', ease:'in-out',
            points:[{t:초(0 = 시작, 마지막 = duration_s), pos:[x,y,z], tgt:[x,y,z], fov:40}, … 2–8개]} — 프로젝트와 함께 저장된다(견적·치수 값은 건드리지 않음).
    좌표(3D디자인1 §4): mm. x 정면 벽을 따라 0..W(보는 사람 기준 왼→오), y 위 0..H, z 정면 벽 0에서 보는 사람 쪽으로 0..D. 평면은 정면 벽이 위.
-   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 CAMPATH.toScene / CAMPATH.toMm 한 쌍만 쓴다.
-   b_view.js는 고치지 않는다. 공개 API만 쓴다: V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
+   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 b_view.js V.toScene / V.toMm 한 쌍(CAMPATH.toScene/toMm는 그 별칭)만 쓴다.
+   공개 API만 쓴다: V.toScene, V.toMm, V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
 const CAMPATH = (() => {
   const SCHEMA = 'klant-campath/1', MIN_POINTS = 2, MAX_POINTS = 8, FPS = 30, EYE_MM = 1450, TARGET_H = .47;
   const DURATION = {min: 5, max: 60, def: 30}, FOV = {min: 20, max: 65, def: 40};
   const fin = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
   const lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
-  const toScene = (mm, roomW) => [mm[0] * .001 - roomW * .001 / 2, mm[1] * .001, mm[2] * .001];
-  const toMm = (m, roomW) => [Math.round(m[0] * 1000 + roomW / 2), Math.round(m[1] * 1000), Math.round(m[2] * 1000)];
+  const toScene = (mm, roomW) => V.toScene(mm, roomW), toMm = (m, roomW) => V.toMm(m, roomW);   /* 변환 함수는 b_view.js V.toScene/V.toMm 하나 */
   const clampDuration = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), DURATION.min, DURATION.max) : DURATION.def; };
   const clampFov = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), FOV.min, FOV.max) : FOV.def; };
   /* 등간격 시간 배분: t_i = i · duration_s / (n − 1). 첫 지점 0, 마지막 지점은 정확히 duration_s. */
@@ -4730,7 +4794,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
 .vs .vs-time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .vs video{display:block;width:100%;max-width:360px;max-height:200px;background:#000;border-radius:6px}
 .vs-out{display:grid;gap:6px}
-.vs-lock{position:absolute;inset:0;z-index:5;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
+.vs-lock{position:fixed;inset:0;z-index:60;display:grid;place-content:center;gap:10px;text-align:center;background:rgba(255,255,255,.3);color:var(--ink);font-size:var(--fs-big);cursor:progress}
 .vs-lock b{font-weight:800}.vs-lock span{font-size:var(--fs-small)}`;
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
   const cur = () => (typeof S !== 'undefined' && S.cur) || null;
@@ -4876,12 +4940,12 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     const ui = VS.ui; if(!ui || !ui.map.isConnected) return; const g = ui.map.getContext('2d'); if(!g) return;
     const p = cur(); const L = layout(); g.setTransform(L.dpr, 0, 0, L.dpr, 0, 0); g.clearRect(0, 0, L.w, L.hh);
     const font = getComputedStyle(ui.map).fontFamily || 'sans-serif';
-    if(!p || !VS.cp){ g.fillStyle = '#666c68'; g.font = '400 13px ' + font; g.textAlign = 'center'; g.fillText('프로젝트를 열면 평면이 보입니다.', L.w / 2, L.hh / 2); return; }
+    if(!p || !VS.cp){ g.fillStyle = '#666c68'; g.font = '400 12pt ' + font; g.textAlign = 'center'; g.fillText('프로젝트를 열면 평면이 보입니다.', L.w / 2, L.hh / 2); return; }
     const r = p.room, [x0, y0] = L.toPx(0, 0), [x1, y1] = L.toPx(r.w, r.d);
     g.fillStyle = '#f5f5f3'; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.strokeStyle = '#171819'; g.lineWidth = 1; g.strokeRect(x0 + .5, y0 + .5, x1 - x0 - 1, y1 - y0 - 1);
     g.strokeStyle = '#e9a23b'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, y0 + 1.5); g.lineTo(x1, y0 + 1.5); g.stroke();   /* 정면 벽(조명 색) */
-    g.fillStyle = '#666c68'; g.font = '400 11px ' + font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    g.fillText('정면 벽 · ' + Math.round(r.w).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y0 - 6); g.fillText('깊이 ' + Math.round(r.d).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y1 + 14);
+    g.fillStyle = '#666c68'; g.font = '400 10pt ' + font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillText('정면 벽 · ' + Math.round(r.w).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y0 - 6); g.fillText('깊이 ' + Math.round(r.d).toLocaleString('ko-KR') + ' mm', (x0 + x1) / 2, y1 + 16);
     /* 부품: 평면도(c_workflow.js svgPlan)와 같은 자리 규칙 */
     const post = typeof POST !== 'undefined' ? POST : {w: 40, d: 30, gap: 10};
     (p.parts || []).forEach(q => {
@@ -4902,8 +4966,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     });
     cp.points.forEach((pt, i) => {
       const a = L.toPx(pt.pos[0], pt.pos[2]), on = i === VS.sel;
-      g.beginPath(); g.arc(a[0], a[1], 9, 0, Math.PI * 2); g.fillStyle = on ? '#171819' : '#ffffff'; g.fill(); g.strokeStyle = '#171819'; g.lineWidth = on ? 2 : 1; g.stroke();
-      g.fillStyle = on ? '#ffffff' : '#171819'; g.font = '600 11px ' + font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), a[0], a[1] + .5);
+      g.beginPath(); g.arc(a[0], a[1], 10, 0, Math.PI * 2); g.fillStyle = on ? '#171819' : '#ffffff'; g.fill(); g.strokeStyle = '#171819'; g.lineWidth = on ? 2 : 1; g.stroke();
+      g.fillStyle = on ? '#ffffff' : '#171819'; g.font = '600 10pt ' + font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), a[0], a[1] + .5);
     });
     /* 지금 카메라(재생·탐색 위치) */
     if(ok && (VS.playing || VS.t > 0)){ const s = CAMPATH.sample(cp, CAMPATH.ease(Math.min(1, VS.t / d), cp.ease) * d), a = L.toPx(s.pos[0], s.pos[2]), b = L.toPx(s.tgt[0], s.tgt[2]);
@@ -4958,14 +5022,18 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function home(){ stop(); if(ready(true)){ keepCam(); applyFrame(0); } draw(); buttons(); }
 
   /* ── 녹화: 캔버스를 1280×720으로 고정해 captureStream + MediaRecorder(WebM). 끝나면 크기 복원·내려받기·미리 재생 ── */
+  /* 녹화 잠금: 덮개를 body에 고정(position:fixed)으로 깔아 상단 바·양쪽 패널까지 막고, 나머지 body 자식은 inert(키보드 Tab 포커스도 막음).
+     덮개는 DOM이라 캔버스 captureStream 프레임에는 들어가지 않는다. 바로가기 키(Ctrl+Z·Ctrl+S)는 c_workflow.js가 .vs-lock이 있으면 무시한다 */
   function lock(on){
     VS.el.classList.toggle('vs-busy', on); Array.from(VS.el.querySelectorAll('button,input,select')).forEach(x => { x.disabled = on; });
-    const body = document.getElementById('stageBody');
+    const body = document.body;
     if(on && body && !VS.lockEl){
       const cancel = el('button', {type: 'button', class: 'btn sm', text: '녹화 취소'}); cancel.addEventListener('click', () => cancelRec('녹화를 취소했습니다.'));
-      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel); body.append(VS.lockEl);
+      VS.lockEl = el('div', {class: 'vs-lock', role: 'status', 'aria-live': 'polite'}, el('b', {text: '녹화 중'}), el('span', {id: 'vsLockText', text: '끝날 때까지 화면을 건드리지 마세요.'}), cancel);
+      VS.inert = Array.from(body.children || []).filter(x => !x.inert); VS.inert.forEach(x => { x.inert = true; });
+      body.append(VS.lockEl); try{ cancel.focus(); }catch(e){}
     }
-    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; }
+    if(!on && VS.lockEl){ VS.lockEl.remove(); VS.lockEl = null; (VS.inert || []).forEach(x => { x.inert = false; }); VS.inert = null; }
     if(!on) buttons();
   }
   function progress(sec, d){ const t = '녹화 중 ' + Math.min(d, Math.floor(sec)) + ' / ' + d + '초'; VS.ui.prog.textContent = t; const s = document.getElementById('vsLockText'); if(s) s.textContent = t + ' · 끝날 때까지 화면을 건드리지 마세요.'; }
@@ -4976,8 +5044,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     const mime = recSupport(); if(!mime || VS.rec || !ready()) return; stop();
     const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), hold: CAMPATH.holdCam(V.getCam(), cur()), mime, cancel: false, why: ''};   /* hold: 녹화 전 카메라·프로젝트, finish()에서 같은 프로젝트일 때만 되돌린다 */
     lock(true); V.controls.enabled = false; marks(false); VS.ui.out.hidden = true; VS.ui.prog.textContent = '녹화 준비 중';
-    fixSize(); applyFrame(0);
-    try{ rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
+    try{ fixSize(); applyFrame(0); rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
     catch(e){ finish(null, '이 브라우저에서 녹화를 시작할 수 없습니다.'); return; }
     rec.mr.ondataavailable = e => { if(e.data && e.data.size) rec.chunks.push(e.data); };
     rec.mr.onerror = () => finish(null, '녹화 중 오류가 났습니다. 다시 시도해 주세요.');
@@ -5380,11 +5447,25 @@ function tidy(p){
 function setCur(p){
   S.cur = tidy(clone(p)); S.sel = null; S.bay = bays(S.cur).length ? 0 : null; S.editing = false; S.dirty = false; S.ptab = 'add'; S.stage = typeof V !== 'undefined' && V.ok ? 'design' : 'elev'; S.stage3 = 'design'; S.camDesign = null; S.codeText = ''; S.codeMsg = null;
   historyBegin(); if(V.ok){ V.mode = 'design'; V.load(); }
+  dropOtherCapture(S.cur.id);
   if(!S.cur.example && Store.mode!=='pending')LS.set('klant.lastProject.'+Store.ownerKey(),S.cur.id);
+}
+/* 다른 프로젝트를 열면 그 프로젝트의 캡처(KS.lastCapture)와 초기화로 치운 캡처(KS.captureUndo)를 비운다(meta.projectId 기준). 같은 프로젝트를 다시 열면 둔다 */
+function dropOtherCapture(id){
+  const K = typeof window !== 'undefined' && window.KS; if(!K) return;
+  const capId = c => c && c.meta ? c.meta.projectId : undefined;
+  if(K.lastCapture && capId(K.lastCapture) !== id) K.lastCapture = null;
+  if(K.captureUndo && K.captureUndo.projectId !== id) K.captureUndo = null;
+}
+/* 임시 저장본 복원: 이미지가 없는 Render 첨부 참조(저장 전에 닫혀 사라진 것)는 빼고 한 줄로 알린다 */
+async function restoreDraft(draft){
+  const revision=S.cur.revision, p=tidy(clone(draft.snapshot)); p.revision=revision;
+  const lost = typeof RenderStudio!=='undefined'&&RenderStudio.pruneMissing ? await RenderStudio.pruneMissing(p) : 0;
+  S.cur=p; changed(); if(lost) toast('저장하기 전에 닫혀 Render 첨부 '+lost+'개가 사라졌습니다. 다시 첨부해 주세요.');
 }
 function openProject(p){
   if(S.cur && S.cur.id === p.id){ go('design'); return; }   /* 열어 둔 프로젝트는 저장하지 않은 변경까지 그대로 이어서 연다 */
-  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>{const revision=S.cur.revision;S.cur=tidy(clone(draft.snapshot));S.cur.revision=revision;changed();}); };
+  const run = () => { setCur(p); go('design'); const draft=Store.loadDraft(p.id); if(draft && draft.snapshot && draft.changedAt>num(p.updatedAt)) toast('이 기기의 임시 저장본이 있습니다.', '임시 저장본 복원',()=>restoreDraft(draft)); };
   if(S.dirty && S.cur) toast('저장하지 않은 변경이 있습니다.', '저장하지 않고 열기', run); else run();
 }
 
@@ -5499,7 +5580,8 @@ function renderTop(){
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
   $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
   /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
-  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; b.setAttribute('aria-describedby', 'renderLock'); } });
+  $('#renderLock').hidden = cap || result;   /* 잠금 이유를 툴팁만이 아니라 화면 글로(터치·키보드 사용자) */
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
@@ -5968,7 +6050,7 @@ function resetRoom(){
   const run = () => {
     const K = window.KS, before = V.sceneHash(p);   /* 되돌리기로 이 장면(해시)이 돌아오면 캡처도 되살린다(reviveCapture) */
     p.room = rm; p.wall = b.wall; delete p.walls; p.parts = []; p.render.cams = []; delete p.campath; S.sel = null; S.bay = null; S.editing = false;   /* campath = Video 카메라 경로(c_video.js) */
-    if(K.lastCapture){ K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }
+    if(K.lastCapture){ if(K.lastCapture.meta && K.lastCapture.meta.projectId === p.id) K.captureUndo = {capture: K.lastCapture, hash: before, projectId: p.id}; K.lastCapture = null; }   /* 다른 프로젝트의 캡처는 되살리지 않는다 */
     noteEdit(); if(V.ok){ V.buildRoom(); V.rebuild(); V.setCam('home'); }
     closeDlg(); if(S.stage === 'studio') applyStage(S.stage3 || 'design'); renderDesign(); drawNow(); toast('공간을 초기화했습니다(치수·벽·배치·영상 경로·캡처). 되돌리기(↶)로 취소할 수 있습니다.');
   };
@@ -6189,7 +6271,7 @@ async function saveCurrent(){
   try{
     snapshot.cat=catOf(snapshot);snapshot.total=estimate(snapshot).total;snapshot.count=snapshot.parts.length;if(V.ok)snapshot.render.camera=V.getCam();
     if(V.ok){ try{snapshot.thumb=V.snap(640,400,{cam:'front',mode:'render',q:.72});}catch(_){} }
-    await dwgFlush(snapshot,owner);if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
+    await dwgFlush(snapshot,owner);if(typeof RenderStudio!=='undefined'&&RenderStudio.flushPending){const gone=await RenderStudio.flushPending(snapshot,owner);if(gone.length&&S.cur===p)p.renders=(p.renders||[]).filter(r=>!gone.includes(r.imageRef));}if(!sameSession())throw {code:'session-changed'};result=await Store.saveProject(snapshot,{expectedRevision});if(!sameSession())return result;dwgSaved(snapshot);
     if(S.cur===p){p.revision=result.revision;p.updatedAt=result.updatedAt;p.versions=result.versions;p.thumb=result.thumb;S.dirty=HISTORY.edit!==edit;HISTORY.last=JSON.stringify(historyValue(p));if(!S.dirty)Store.clearDraft(p.id);else Store.saveDraft(p);S.pSel=p.id;S.pcat=p.cat;S.seg=p.seg;LS.set('klant.lastProject.'+Store.ownerKey(),p.id);}
     toast('v'+result.revision+' 저장 완료'+(S.dirty?' · 이후 변경은 아직 저장되지 않았습니다.':''));
   }catch(e){
@@ -6629,6 +6711,7 @@ function wire(){
   $('#btnAddCat').addEventListener('click', addCat);
   $('#libGroup').addEventListener('change', e => { S.libPick = e.target.value; });
   document.addEventListener('keydown', e => {
+    if($('.vs-lock')) return;   /* Video 녹화 중에는 Esc·Delete를 포함해 어떤 키도 장면·선택을 바꾸지 않는다 */
     if(e.key === 'Escape'){ if(ELEV.drag){ELEV.drag=null;renderElev();e.preventDefault();return;} if(!$('#veil').hidden){ closeDlg(); return; } if(inWork() && (S.sel || S.bay != null)) select(null, null); return; }
     const tag = (e.target && e.target.tagName) || ''; if(/INPUT|TEXTAREA|SELECT/.test(tag) || !$('#veil').hidden) return;
     if(e.key === 'Delete' && inWork() && S.sel){ e.preventDefault(); removePart(S.sel); }

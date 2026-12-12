@@ -133,3 +133,7 @@ test('protect boundary: feather only the selection, then subtract protection —
   }
   assert.equal(R.scopeMaskFeathered('all', null, null, null, w, h, 3, A.featherMask), null, 'no mask at all = fast path');
 });
+test('노출 표기는 한글 단위(단): +0.50단, 0.00단, -1.00단 — 화면 안에 EV 영문 없음', () => {
+  assert.equal(A.ITEMS.exposure.text(.5), '+0.50단'); assert.equal(A.ITEMS.exposure.text(0), '0.00단'); assert.equal(A.ITEMS.exposure.text(-1), '-1.00단');
+  assert.doesNotMatch(A.ITEMS.exposure.text(1), /EV/);
+});
