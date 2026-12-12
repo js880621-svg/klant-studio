@@ -114,3 +114,80 @@ test('묶음(tools/build.js)에 c_video.js 가 c_ui.js 앞에 들어 있다', ()
   const names = list[0].match(/'[^']+'/g).map(s => s.slice(1, -1));
   assert.ok(names.indexOf('c_video.js') >= 0 && names.indexOf('c_video.js') < names.indexOf('c_ui.js'), names.join(','));
 });
+
+/* ── 브라우저 부분(카메라 보관·복원)을 가짜 DOM·V·MediaRecorder 로 실행한다. rAF·onstop 은 직접 돌린다 ── */
+function browser(){
+  const fake = () => { const t = function(){}; t.isConnected = false; return new Proxy(t, {
+    get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? [][Symbol.iterator].bind([]) : k in o ? o[k] : (o[k] = fake()),
+    apply: () => fake(), set: (o, k, v) => { o[k] = v; return true; }}); };
+  const raf = [], later = [];
+  const view = {pos: [0, 1.5, 4], tgt: [0, 1, 0], fov: 40};
+  const canvas = {width: 800, height: 450, hidden: false, clientWidth: 800, clientHeight: 450, captureStream: () => ({getTracks: () => []})};
+  const V = {ok: true, mode: 'design', need: false, canvas, markG: {visible: true}, selObjs: [], controls: {enabled: true},
+    cam: {aspect: 16 / 9, fov: 40, updateProjectionMatrix(){}}, fitThrows: false,
+    r: {pr: 1, setPixelRatio(v){ this.pr = v; }, getPixelRatio(){ return this.pr; }, setSize(w, h){ canvas.width = w; canvas.height = h; }, getSize(v){ v.x = canvas.width; v.y = canvas.height; return v; }},
+    getCam: () => JSON.parse(JSON.stringify(view)), putCam: c => { if(!c) return false; Object.assign(view, JSON.parse(JSON.stringify(c))); return true; },
+    fit(){ if(V.fitThrows) throw new Error('fit'); }};
+  class MediaRecorder { constructor(){ this.state = 'inactive'; } static isTypeSupported(m){ return m === 'video/webm'; }
+    start(){ this.state = 'recording'; this.ondataavailable({data: {size: 10}}); } stop(){ this.state = 'inactive'; later.push(() => this.onstop()); } }
+  const A = {id: 'pA', name: 'A', room: {...ROOM}, render: {camera: {pos: [1, 1.4, 3], tgt: [0, 1, 0], fov: 40}}};
+  const B = {id: 'pB', name: 'B', room: {...ROOM}, render: {camera: {pos: [-2, 1.2, 5], tgt: [.5, 1, 0], fov: 35}}};
+  const S = {cur: A, stage: 'video', dirty: false};
+  const document = {hidden: false, head: fake(), addEventListener(){}, getElementById: id => id === 'stageVideo' || id === 'stageBody' ? fake() : null};
+  const ctx = {Math, Number, Array, Error, JSON, String, Object, Proxy, Symbol, Blob: class { constructor(c, o){ this.size = 10; this.type = o.type; } },
+    URL: {createObjectURL: () => 'blob:x', revokeObjectURL(){}}, performance: {now: () => ctx.now}, now: 0,
+    requestAnimationFrame: f => { raf.push(f); return raf.length; }, cancelAnimationFrame(){}, MediaRecorder, HTMLCanvasElement: {prototype: {captureStream(){}}},
+    THREE: {Vector2: class { constructor(){ this.x = 0; this.y = 0; } }}, h: () => fake(), toast(){}, document, V, S};
+  ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_video.js'), 'utf8'), ctx);
+  const K = ctx.KS.video;
+  const frames = (n, dt = .2) => { for(let i = 0; i < n && raf.length; i++){ ctx.now += dt * 1000; raf.splice(0).forEach(f => f()); } };
+  const flush = () => later.splice(0).forEach(f => f());
+  /* 프로젝트를 여는 것(setCur → V.load)을 흉내: S.cur 교체 + 저장 카메라를 놓는다 */
+  const open = p => { S.cur = p; V.putCam(p.render.camera); };
+  K.onStage('video');
+  return {K, V, S, A, B, view, frames, flush, open, cam: () => JSON.parse(JSON.stringify(view))};
+}
+
+test('녹화 전 카메라 = 녹화 후 카메라: 정상 종료·취소(무대 전환) 모두, 잠금도 풀린다', () => {
+  for(const how of ['end', 'cancel']){
+    const b = browser(); b.open(b.A); const before = b.cam();
+    b.K.record(); assert.equal(b.K.state().recording, true, how); assert.equal(b.K.state().locked, true);
+    b.frames(how === 'end' ? 400 : 5); assert.notDeepEqual(b.cam(), before, '녹화 중에는 경로를 따라 움직인다');
+    if(how === 'cancel') b.K.onStage('design'); b.flush();
+    assert.equal(b.K.state().recording, false, how); assert.equal(b.K.state().locked, false, how);
+    same(b.cam(), before, how + ': 녹화 뒤 카메라가 녹화 전과 같다');
+    if(how === 'end') assert.equal(b.K.state().last.name, 'A-camera-30s.webm');
+  }
+});
+
+test('finish 안에서 예외가 나도 잠금이 풀리고 다시 녹화할 수 있다', () => {
+  const b = browser(); b.K.record(); b.frames(3); b.V.fitThrows = true; b.K.onStage('design'); b.flush();
+  assert.equal(b.K.state().recording, false); assert.equal(b.K.state().locked, false); assert.match(b.K.state().last.error, /취소|마무리/);
+  b.V.fitThrows = false; b.K.onStage('video'); b.K.record(); assert.equal(b.K.state().recording, true);
+});
+
+test('다른 프로젝트로 바뀌면 A 의 보관 카메라를 B 에 덮어쓰지 않는다(탐색·재생·녹화 중 Projects 로 나가 B 열기)', () => {
+  /* ① A 에서 처음으로(탐색) → hide 없이 B 열기 → design 무대로(hide) → B 카메라 그대로 */
+  let b = browser(); b.K.home(); assert.equal(b.K.state().keep, true); b.open(b.B); b.K.onStage('design');
+  same(b.cam(), b.B.render.camera, '탐색 뒤 B 를 열어도 B.render.camera 유지'); assert.equal(b.K.state().keep, false);
+  /* ② 재생 중 B 열기 → 다음 프레임에서 멈추고 B 카메라를 건드리지 않는다 */
+  b = browser(); b.K.play(); b.frames(3); b.open(b.B); b.frames(3); b.K.onStage('design');
+  assert.equal(b.K.state().playing, false); same(b.cam(), b.B.render.camera, '재생 중 B 를 열어도 B 카메라 유지');
+  /* ③ 녹화 중 B 열기 → 다음 프레임에서 녹화 취소, 녹화 전 A 카메라를 B 에 놓지 않는다 */
+  b = browser(); b.K.record(); b.frames(5); b.open(b.B); b.frames(3); b.flush(); b.K.onStage('design'); b.flush();
+  assert.equal(b.K.state().recording, false); assert.equal(b.K.state().locked, false); assert.match(b.K.state().last.error, /프로젝트가 바뀌어/);
+  same(b.cam(), b.B.render.camera, '녹화 중 B 를 열어도 B 카메라 유지');
+  /* ④ 녹화 중 B 열기 → 프레임 전에 바로 무대 전환(hide) → 취소, B 카메라 유지 */
+  b = browser(); b.K.record(); b.frames(5); b.open(b.B); b.K.onStage('design'); b.frames(3); b.flush();
+  assert.equal(b.K.state().recording, false); same(b.cam(), b.B.render.camera, 'hide 경로에서도 B 카메라 유지');
+  /* ⑤ 같은 프로젝트(실행 취소 등으로 S.cur 객체만 교체, id 같음)는 되돌린다 */
+  b = browser(); b.open(b.A); const before = b.cam(); b.K.home(); b.S.cur = JSON.parse(JSON.stringify(b.A)); b.K.onStage('design'); same(b.cam(), before, '같은 id 면 설계 카메라로 복원');
+});
+
+test('sameProject/holdCam: 같은 id 또는 같은 객체만 같은 프로젝트', () => {
+  const C = api(), a = {id: 'a'}, a2 = {id: 'a'}, noId = {}, b = {id: 'b'};
+  assert.equal(C.sameProject(C.holdCam({}, a), a2), true); assert.equal(C.sameProject(C.holdCam({}, a), b), false);
+  assert.equal(C.sameProject(C.holdCam({}, noId), noId), true); assert.equal(C.sameProject(C.holdCam({}, noId), {}), false);
+  assert.equal(C.sameProject(null, a), false); assert.equal(C.sameProject(C.holdCam({}, a), null), false);
+});

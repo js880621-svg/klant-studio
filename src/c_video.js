@@ -78,7 +78,11 @@ const CAMPATH = (() => {
     return {pos: toScene(s.pos, roomW), tgt: toScene(s.tgt, roomW), fov: s.fov};
   }
   const fileName = (name, duration) => (String(name || '').trim().replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || '프로젝트') + '-camera-' + Math.round(fin(duration) || DURATION.def) + 's.webm';
-  return {SCHEMA, MIN_POINTS, MAX_POINTS, FPS, EYE_MM, TARGET_H, DURATION, FOV, toScene, toMm, clampDuration, clampFov, defaultTarget, bounds, point, create, addPoint, removePoint, retime, validate, spline, ease, sample, camAt, fileName};
+  /* 보관 카메라 = {cam, p(프로젝트 객체), id(프로젝트 id)}. 같은 프로젝트(같은 id, id 가 없으면 같은 객체)일 때만 되돌린다
+     → 프로젝트 A 에서 보관한 카메라가 B 를 연 뒤 B 에 덮어써지지 않는다(개발3 재검토 필수 1). 실행 취소로 S.cur 객체만 바뀐 같은 프로젝트는 되돌린다 */
+  const holdCam = (cam, p) => ({cam: cam || null, p: p || null, id: p && p.id != null ? p.id : null});
+  const sameProject = (hold, p) => !!(hold && p && (hold.p === p || (hold.id != null && p.id === hold.id)));
+  return {SCHEMA, MIN_POINTS, MAX_POINTS, FPS, EYE_MM, TARGET_H, DURATION, FOV, toScene, toMm, clampDuration, clampFov, defaultTarget, bounds, point, create, addPoint, removePoint, retime, validate, spline, ease, sample, camAt, fileName, holdCam, sameProject};
 })();
 
 if(typeof window !== 'undefined' && typeof document !== 'undefined') (function(){
@@ -120,9 +124,15 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     if(typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') return null;
     return MIMES.find(m => { try{ return MediaRecorder.isTypeSupported(m); }catch(e){ return false; } }) || null;
   }
-  /* S.cur 가 바뀌었으면(다른 프로젝트·실행 취소) 경로를 다시 읽는다. 저장된 경로가 없으면 기본 경로를 메모리에만 두고, 사용자가 바꿀 때 commit() 으로 프로젝트에 붙인다. */
+  /* S.cur 가 바뀌었으면(다른 프로젝트·실행 취소) 경로를 다시 읽는다. 저장된 경로가 없으면 기본 경로를 메모리에만 두고, 사용자가 바꿀 때 commit() 으로 프로젝트에 붙인다.
+     다른 프로젝트로 바뀌었으면 녹화를 취소하고 보관 카메라를 버린다(c_ui 가 Projects 로 나갈 때 hide 를 부르지 않는 경로 대비) */
+  function projectChanged(p){
+    if(VS.rec && !CAMPATH.sameProject(VS.rec.hold, p)) cancelRec('프로젝트가 바뀌어 녹화를 취소했습니다.');
+    if(VS.playing && !VS.rec && !CAMPATH.sameProject(VS.keep, p)) stop();
+    if(VS.keep && !CAMPATH.sameProject(VS.keep, p)) VS.keep = null;
+  }
   function sync(){
-    const p = cur(); if(!p){ VS.proj = null; VS.cp = null; VS.sel = -1; return null; }
+    const p = cur(); projectChanged(p); if(!p){ VS.proj = null; VS.cp = null; VS.sel = -1; return null; }
     if(VS.proj !== p || (p.campath && VS.cp !== p.campath)){ VS.proj = p; VS.cp = p.campath || CAMPATH.create(p.room); VS.sel = -1; VS.t = 0; }
     return VS.cp;
   }
@@ -312,13 +322,14 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function marks(show){ if(!glOk()) return; const on = show && V.mode !== 'render'; V.markG.visible = on; V.selObjs.forEach(o => { o.visible = on; }); V.need = true; }
   /* 미리보기(재생·탐색·처음으로·행 클릭)가 3D 카메라를 움직이기 전의 설계 카메라를 한 번 보관하고, 재생이 끝나면(stop) 또 Video 무대를 떠나면(hide) 되돌린다.
      녹화는 record()에서 보관해 finish()에서 되돌린다 → 그 뒤 [프로젝트 저장]을 눌러도 저장 카메라(render.camera = V.getCam(), c_ui.js saveCurrent)가 경로 끝으로 바뀌지 않는다(개발3 지적) */
-  function keepCam(){ if(glOk() && !VS.keep) VS.keep = V.getCam(); }
-  function restoreCam(){ const c = VS.keep; VS.keep = null; if(c && glOk() && V.putCam(c)) V.need = true; }
+  function keepCam(){ if(glOk() && !CAMPATH.sameProject(VS.keep, cur())) VS.keep = CAMPATH.holdCam(V.getCam(), cur()); }
+  function restoreCam(){ const k = VS.keep; VS.keep = null; if(k && k.cam && CAMPATH.sameProject(k, cur()) && glOk() && V.putCam(k.cam)) V.need = true; }
   function play(){
     if(!ready() || VS.rec) return; if(VS.t >= VS.cp.duration_s) VS.t = 0;
     keepCam(); VS.playing = true; V.controls.enabled = false; marks(false); const start = performance.now() - VS.t * 1000;
     const step = () => {
       if(!VS.playing || VS.rec) return;
+      if(!CAMPATH.sameProject(VS.keep, cur())){ stop(); return; }   /* 프로젝트가 바뀌었으면 그 프로젝트 카메라를 건드리지 않는다 */
       try{ const sec = (performance.now() - start) / 1000, d = VS.cp.duration_s; if(sec >= d){ applyFrame(d); stop(); return; } applyFrame(sec); draw(); VS.raf = requestAnimationFrame(step); }
       catch(e){ stop(); say('미리보기 재생 중 오류가 나 멈췄습니다.'); }
     };
@@ -344,7 +355,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function fixSize(){ if(V.canvas.width !== REC_W || V.canvas.height !== REC_H){ V.r.setPixelRatio(1); V.r.setSize(REC_W, REC_H, false); V.cam.aspect = REC_W / REC_H; V.cam.updateProjectionMatrix(); V.need = true; } }
   function record(){
     const mime = recSupport(); if(!mime || VS.rec || !ready()) return; stop();
-    const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), cam: V.getCam(), mime, cancel: false, why: ''};   /* cam: 녹화 전 카메라, finish()에서 되돌린다 */
+    const rec = VS.rec = {chunks: [], size: V.r.getSize(new THREE.Vector2()), pr: V.r.getPixelRatio(), hold: CAMPATH.holdCam(V.getCam(), cur()), mime, cancel: false, why: ''};   /* hold: 녹화 전 카메라·프로젝트, finish()에서 같은 프로젝트일 때만 되돌린다 */
     lock(true); V.controls.enabled = false; marks(false); VS.ui.out.hidden = true; VS.ui.prog.textContent = '녹화 준비 중';
     fixSize(); applyFrame(0);
     try{ rec.stream = V.canvas.captureStream(CAMPATH.FPS); rec.mr = new MediaRecorder(rec.stream, {mimeType: mime, videoBitsPerSecond: 8e6}); }
@@ -357,7 +368,8 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
       try{ rec.mr.start(1000); }catch(e){ finish(null, '녹화를 시작할 수 없습니다.'); return; }
       const d = VS.cp.duration_s, t0 = performance.now(); VS.playing = true;
       const step = () => {   /* 예외가 나면 잠긴 채 멈추지 않고 녹화를 끝낸다(개발3 권고) */
-        if(VS.rec !== rec) return;
+        if(VS.rec !== rec || rec.cancel) return;   /* 취소 뒤 onstop 을 기다리는 동안 카메라를 더 움직이지 않는다 */
+        if(!CAMPATH.sameProject(rec.hold, cur())){ cancelRec('프로젝트가 바뀌어 녹화를 취소했습니다.'); return; }
         try{
           fixSize(); const sec = (performance.now() - t0) / 1000;
           if(sec >= d){ applyFrame(d); progress(d, d); draw(); requestAnimationFrame(() => { if(VS.rec === rec) stopRecorder(); }); return; }
@@ -370,8 +382,13 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
   function finish(blob, err){
     const rec = VS.rec; if(!rec) return; VS.rec = null; VS.playing = false; cancelAnimationFrame(VS.raf);
     try{ if(rec.stream) rec.stream.getTracks().forEach(t => t.stop()); }catch(e){}
-    if(glOk()){ V.r.setPixelRatio(rec.pr); V.r.setSize(rec.size.x, rec.size.y, false); V.cam.aspect = rec.size.x / Math.max(1, rec.size.y); V.cam.updateProjectionMatrix(); V.controls.enabled = true; marks(true); if(rec.cam) V.putCam(rec.cam); if(!VS.visible) restoreCam(); V.need = true; V.fit(); }
-    VS.t = 0; if(VS.ui) VS.ui.seek.value = '0'; lock(false); draw();
+    try{   /* 여기서 예외가 나도 잠금은 항상 푼다(개발3 권고) */
+      if(glOk()){ V.r.setPixelRatio(rec.pr); V.r.setSize(rec.size.x, rec.size.y, false); V.cam.aspect = rec.size.x / Math.max(1, rec.size.y); V.cam.updateProjectionMatrix(); V.controls.enabled = true; marks(true);
+        if(rec.hold.cam && CAMPATH.sameProject(rec.hold, cur())) V.putCam(rec.hold.cam); if(!VS.visible) restoreCam(); V.need = true; V.fit(); }
+      VS.t = 0; if(VS.ui) VS.ui.seek.value = '0';
+    }catch(e){ if(!err){ err = '녹화를 마무리하지 못했습니다. 다시 시도해 주세요.'; blob = null; } }
+    finally{ lock(false); }
+    draw();
     if(err || !blob || !blob.size){ VS.ui.prog.textContent = err || '녹화된 내용이 없습니다. 다시 시도해 주세요.'; VS.last = {error: VS.ui.prog.textContent}; return; }
     if(VS.url) URL.revokeObjectURL(VS.url); VS.url = URL.createObjectURL(blob);
     const name = CAMPATH.fileName(cur() && cur().name, VS.cp.duration_s);
@@ -390,7 +407,7 @@ if(typeof window !== 'undefined' && typeof document !== 'undefined') (function()
     /* 읽기 전용 상태(화면 시험·다른 조각 확인용). 묶음 전체가 IIFE 안이라 S·V 는 밖에서 직접 볼 수 없다 */
     state(){ const p = cur(); return {playing: VS.playing, recording: !!VS.rec, t: VS.t, sel: VS.sel, last: VS.last, support: recSupport(), mounted: !!VS.ui, valid: !!(VS.cp && !problems().length),
       stage: typeof S !== 'undefined' ? S.stage : null, dirty: typeof S !== 'undefined' ? !!S.dirty : null, room: p ? {w: p.room.w, d: p.room.d, h: p.room.h} : null,
-      campath: p && p.campath ? JSON.parse(JSON.stringify(p.campath)) : null, cam: glOk() ? V.getCam() : null, canvas: glOk() ? [V.canvas.width, V.canvas.height] : null, controls: glOk() ? !!V.controls.enabled : null}; }};
+      campath: p && p.campath ? JSON.parse(JSON.stringify(p.campath)) : null, cam: glOk() ? V.getCam() : null, locked: !!VS.lockEl, keep: !!VS.keep, canvas: glOk() ? [V.canvas.width, V.canvas.height] : null, controls: glOk() ? !!V.controls.enabled : null}; }};
   KS.video = api;
   const prevOnStage = KS.onStage; KS.onStage = name => { if(typeof prevOnStage === 'function') prevOnStage(name); api.onStage(name); };
   /* 탭이 가려지면 requestAnimationFrame 이 멈춰 영상이 짧아진다 → 녹화를 취소하고 안내한다(개발3 권고) */
