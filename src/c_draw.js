@@ -255,7 +255,7 @@ function dwgWant(){
 function dwgRunBtn(){
   const b = $('#dwgRun'); if(!b) return; const o = dwgWant();
   b.disabled = !o.any; b.classList.toggle('todo', o.any && !!DRAW.todo);
-  b.title = !o.any ? '도면이나 벽체를 먼저 넣어 주세요.' : (DRAW.todo ? '넣은 도면과 벽체를 공간과 3D Render에 반영합니다.' : '반영했습니다.');
+  b.title = !o.any ? '도면이나 벽체를 먼저 넣어 주세요.' : (DRAW.todo ? '넣은 도면과 벽체를 공간과 3D에 반영합니다.' : '반영했습니다.');
 }
 /* 전체 실행도 바로 반영하지 않고 우선순위와 변경 범위를 검토한다. */
 function dwgRunSignature(p){ return JSON.stringify([p.room,p.draw,p.walls,p.wallDraft]); }

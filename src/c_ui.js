@@ -41,11 +41,12 @@ function bigImage(u, title){ openDlg(title || '이미지', [h('img', {class: 'bi
 
 /* ───────── 화면 전환 ─────────
    hub = Projects 첫 화면(제품군 고르기, 주소는 #design 그대로), projects = 고른 제품군·구분의 프로젝트 목록,
-   design = 2D 설계(입면), render = 3D Render(3D 작업·렌더링). design과 render는 같은 작업 화면(#v-design)을 쓴다.
-   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안 */
+   design = 프로젝트 목록에서 연 작업 화면, render = 2D·3D 메뉴로 연 작업 화면. design과 render는 같은 작업 화면(#v-design)을 쓴다.
+   주소: #design → hub, #design/<제품군>/<b2c|b2b> → projects, #design/work → design, #render → render, #library/<폴더> → 자료실의 폴더 안
+   위쪽 메뉴: 프로젝트를 고르는 화면(hub, projects)은 Projects, 작업 화면(design, render)은 어느 길로 열었든 2D·3D에 불이 들어온다 */
 const VIEWS = ['hub', 'projects', 'design', 'render', 'products', 'library', 'accounts', 'plugin'];
 const PANE = {hub: 'hub', projects: 'projects', design: 'design', render: 'design', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
-const NAV = {hub: 'design', projects: 'design', design: 'design', render: 'render', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
+const NAV = {hub: 'design', projects: 'design', design: 'render', render: 'render', products: 'products', library: 'library', accounts: 'accounts', plugin: 'plugin'};
 const inWork = () => S.view === 'design' || S.view === 'render';
 function parseRoute(s){
   const a = String(s || '').replace(/^#/, '').split('/');
@@ -115,7 +116,7 @@ function renderHub(){
   if(p){ const who = p.ownerName || boardMe();   /* 프로젝트 현황과 같은 줄 모양: 이름 · 담당 · 마지막 수정일 */
     r.append(h('span', {class: 'note', text: '열어 둔 프로젝트'}), h('b', {text: p.name || '이름 없는 프로젝트'}),
       h('span', {class: 'who', text: [who ? '담당 ' + who : '', S.dirty ? '저장하지 않은 변경 있음' : ''].filter(Boolean).join(' · ')}), h('span', {class: 'when', text: p.updatedAt && !p.example ? day(p.updatedAt) : '저장 전'}),
-      h('button', {type: 'button', class: 'btn sm', text: '이어서 작업', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '3D Render로 보기', onclick: () => go('render')})); }
+      h('button', {type: 'button', class: 'btn sm', text: '이어서 작업', onclick: () => go('design')}), h('button', {type: 'button', class: 'btn sm quiet', text: '2D·3D로 보기', onclick: () => go('render')})); }
   renderBoard();
 }
 
