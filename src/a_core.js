@@ -837,7 +837,7 @@ const Store = {
     return write();
   },
   draftKey(id){ return 'klant.draft.v2.' + encodeURIComponent(this.ownerKey()) + '.' + encodeURIComponent(this.projectId(id)); },
-  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
+  saveDraft(p){ const snapshot = clone(p); delete snapshot.versions; delete snapshot.thumb; if(typeof RenderStudio !== 'undefined' && RenderStudio.stripPending) RenderStudio.stripPending(snapshot);   /* 아직 안 올라간 Render 첨부는 임시 저장본에 넣지 않는다(복원하면 이미지가 없음) */ return LS.set(this.draftKey(p), {projectId: p.id, ownerUid: this.ownerKey(), baseRevision: num(p.revision, 0), changedAt: Date.now(), snapshot}); },
   loadDraft(id){ const row = LS.get(this.draftKey(id), null); return row && row.ownerUid === this.ownerKey() ? row : null; },
   clearDraft(id){ try{ localStorage.removeItem(this.draftKey(id)); return true; }catch(e){ return false; } },
   async listVersions(id){ const p = await this.getProject(id); return p && Array.isArray(p.versions) ? clone(p.versions) : []; },
@@ -879,6 +879,18 @@ const Store = {
     }catch(e){ u = null; }
     if(u) IMG.set(key, u);
     return u;
+  },
+  /* 이미지 문서가 있는지: true(있음) · false(문서가 확실히 없음) · null(읽기 오류·권한 등으로 모름). getImage와 달리 오류를 "없음"으로 삼키지 않는다(Render 첨부 정리용) */
+  async imageExists(id, ownerUid){
+    if(!id) return false;
+    const owner = ownerUid || (this.mode === 'account' && S.cur && S.cur.ownerUid) || this.uid;
+    if(this.mode === 'account' && owner !== this.uid && !S.admin) return null;
+    const key = this.mode === 'account' && owner !== this.uid ? owner + '::' + id : id;
+    if(IMG.has(key)) return true;
+    try{
+      if(this.mode === 'account'){ const s = await this.db.collection('data/users/' + owner + '/lists/images').doc(id).get(); return s.exists ? true : false; }
+      const raw = localStorage.getItem('klant.images.v1'); if(raw == null) return false; const im = JSON.parse(raw); return !!(im && im[id]);
+    }catch(e){ return null; }
   },
   dropImage(id){
     /* 저장 이력·제안·휴지통에서 참조하는 원본은 보존한다. */

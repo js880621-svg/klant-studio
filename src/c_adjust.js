@@ -10,7 +10,7 @@ const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
 const clampN = (v, a, b) => { v = Number(v); if(!Number.isFinite(v)) v = 0; return v < a ? a : (v > b ? b : v); };
 /* 패널 항목(슬라이더) 범위. 값은 UI 단위(EV, %, °)로 두고 prepare()에서 셰이더 단위로 바꾼다 */
 const ITEMS = {
-  exposure: {name: '노출', min: -3, max: 3, step: .05, text: v => (v > 0 ? '+' : '') + Number(v).toFixed(2) + ' EV'},
+  exposure: {name: '노출', min: -3, max: 3, step: .05, text: v => (v > 0 ? '+' : '') + Number(v).toFixed(2) + '단'},   /* 1단 = 1 EV(빛 2배). 화면 글은 한글(DESIGN.md) */
   contrast: {name: '대비', min: -100, max: 100, step: 1},
   highlights: {name: '하이라이트', min: -100, max: 100, step: 1},
   shadows: {name: '섀도', min: -100, max: 100, step: 1},

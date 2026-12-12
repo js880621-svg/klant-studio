@@ -4,7 +4,7 @@
               cam: V.cameraSnapshot(), meta: {projectId, projectName, capturedAt(ISO), camera, size:[w,h], sceneHash}}
    1단계: 유료 AI 호출 없음("AI 수정" 탭은 안내만). 보정은 c_adjust.js(KS.adjust) 엔진이 미리보기(≤1100px)와 Save PNG(원본 크기)를 같은 수식으로 만든다.
    마스크 2장(보호 = 검정 45% + 흰 1px 테두리, 수정 = --danger 40%)은 이미지 해상도 캔버스. 겹치면 보호 우선. 보호 픽셀은 보정에서도 원본을 유지한다.
-   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 Store.putImage 로 저장하고 S.cur.renders 에 참조를 둔다. 제안서(proposal)에는 넣지 않는다(사장 결정 전).
+   프로젝트 첨부는 축소본(긴 변 1600px, WebP/JPEG ≤ 0.7MB)만 S.cur.renders 에 참조를 두고, 이미지는 프로젝트를 저장할 때 Store.keepImage 로 올린다(flushPending). 제안서(proposal)에는 넣지 않는다(사장 결정 전).
    앞부분(순수 로직)은 DOM 없이 node 시험(tests/render-studio.test.js)으로 검증하고, 뒷부분이 화면이다. 전역은 RenderStudio 와 window.KS.studio 만 만든다. */
 const RenderStudio = (() => {
 'use strict';
@@ -53,13 +53,16 @@ function scopeMaskU8(scope, parts, edit, protect, n){
   }
   return out;
 }
-/* 실제 보정에 쓰는 범위: 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
+/* 실제 보정에 쓰는 범위: 수정·보호 마스크를 ≥128 이진으로 바꾼 뒤, 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
    보호 ≥128(내보내기와 같은 기준)은 0 → 보호 픽셀은 절대 바뀌지 않는다. 선택 바깥 r px는 부드럽게 섞인다(안내문에 명시) */
+/* 경계 규칙 하나(내보내기와 같음): 마스크 알파 ≥ 128 = 칠해짐, 그 아래 = 안 칠해짐. 보정 범위·% 표시·내보내기가 모두 이 규칙을 쓴다(겹침 표시만 원래 알파로 부드럽게 그림) */
+const ON = 128, binMask = u8 => u8 ? Uint8Array.from(u8, v => v >= ON ? 255 : 0) : null, onCount = u8 => { let c = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i] >= ON) c++; return c; };
 function scopeMaskFeathered(scope, parts, edit, protect, w, h, r, feather){
+  edit = binMask(edit); protect = binMask(protect);   /* ≥128 이진 → 선택에만 페더 → 보호 빼기 */
   const n = w * h, sel = scope === 'sel' && (parts || edit) ? scopeMaskU8('sel', parts, edit, null, n) : null;
   if(!sel && !protect) return null;
   const out = sel ? (r > 0 && typeof feather === 'function' ? feather(sel, w, h, r) : sel) : new Uint8Array(n).fill(255);
-  if(protect) for(let i = 0; i < n; i++){ const pv = protect[i]; if(pv >= 128) out[i] = 0; else if(pv) out[i] = Math.min(out[i], 255 - pv); }
+  if(protect) for(let i = 0; i < n; i++) if(protect[i]) out[i] = 0;
   return out;
 }
 /* 작은 LRU(Map 순서 = 최근 사용 순). 부위 윤곽 캔버스 캐시에 쓴다 */
@@ -114,6 +117,12 @@ function fitUnder(encode, o){
   }
   return null;
 }
+/* dataURL(base64)의 실제 바이너리 바이트 수(글자 수의 약 3/4). render.byteSize 는 이 값이다(옛 render.bytes 는 글자 수라 쓰지 않음). ATTACH_MAX 는 Firestore 문서 한도 때문에 글자 수 기준 그대로 */
+function dataUrlBytes(u){
+  const s = String(u || ''), i = s.indexOf(','); if(i < 0) return 0;
+  const b = s.slice(i + 1), pad = b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0;
+  return /;base64$/.test(s.slice(0, i)) ? Math.max(0, Math.floor(b.length * 3 / 4) - pad) : b.length;
+}
 /* 되돌리기 ≤ 6: push(바꾸기 전 상태) → undo() 가 되돌릴 상태를 준다 */
 function createHistory(cap){
   const st = []; cap = cap || MAX_UNDO;
@@ -152,7 +161,34 @@ function captureStep(seen, last, curBeauty, isStudio){
   if(!isStudio) return {act: act === 'clear' ? 'clear' : 'keep', seen: act === 'clear' ? null : seen};
   return {act, seen: last && last.beauty || null};
 }
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, lruGet, lruSet, capsLimit};
+/* 첨부 이미지는 "프로젝트 저장" 때 저장소에 올린다(c_draw.js dwgFlush와 같은 방식). 저장하지 않고 닫으면 메모리(IMG)에만 있다가 사라져 고아 이미지 문서가 남지 않는다.
+   PEND = 아직 안 올라간 첨부의 imageRef. 임시 저장본(Store.saveDraft)에는 PEND 첨부를 넣지 않고(stripPending), 저장할 때 이미지가 없는 보류 참조는 빼서 없는 이미지를 가리키는 참조가 저장되지 않게 한다 */
+const PEND = new Set();
+const memImg = () => typeof IMG !== 'undefined' ? IMG : null;
+function stripPending(p){ if(p && Array.isArray(p.renders)) p.renders = p.renders.filter(r => !(r && PEND.has(r.imageRef))); return p; }
+async function flushPending(p, owner){
+  const dropped = []; if(!p || !Array.isArray(p.renders)) return dropped; const M = memImg();
+  for(const r of p.renders.slice()){
+    const id = r && r.imageRef; if(!PEND.has(id)) continue;
+    if(owner && Store.ownerKey() !== owner) throw {code: 'session-changed'};
+    if(M && M.has(id)){ await Store.keepImage(id, M.get(id)); PEND.delete(id); }
+    else { PEND.delete(id); p.renders = p.renders.filter(x => x !== r); dropped.push(id); }   /* 이미지가 사라진 보류 첨부(로그아웃 등)는 참조째 뺀다 */
+  }
+  return dropped;
+}
+/* flushPending 은 뺀 imageRef 목록을 돌려준다.
+   임시 저장본 복원 등으로 들어온 첨부 가운데 이미지가 어디에도 없는 것(보류도 아니고 저장소에도 없음)을 뺀다. 뺀 개수를 돌려준다 */
+async function pruneMissing(p){
+  if(!p || !Array.isArray(p.renders) || !p.renders.length) return 0; const keep = [];
+  for(const r of p.renders){   /* 문서가 확실히 없을 때(false)만 뺀다. 읽기 오류·권한 등으로 모르면(null) 남긴다 → 오프라인에서 정상 첨부를 지우지 않음 */
+    const id = r && r.imageRef; let ex = false;
+    if(id && PEND.has(id)) ex = true; else if(id){ try{ ex = await Store.imageExists(id, p.ownerUid); }catch(e){ ex = null; } }
+    if(ex !== false) keep.push(r);
+  }
+  const n = p.renders.length - keep.length; p.renders = keep; return n;
+}
+function dropAttached(id){ const M = memImg(); if(PEND.has(id)){ PEND.delete(id); if(M) M.delete(id); } else Store.dropImage(id); }
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, dataUrlBytes, fileStem, normalizeCapture, pct, idInfo, captureSync, captureStep, scopeMaskFeathered, binMask, onCount, PEND, stripPending, flushPending, pruneMissing, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -161,6 +197,7 @@ const CSS = `
 .studio{display:grid;grid-template-columns:280px minmax(0,1fr) 320px;height:100%;min-height:0;background:var(--paper)}
 .st-left,.st-right{min-height:0;overflow:auto;font-size:var(--fs-small)}
 .st-left{border-right:1px solid var(--line);padding:12px 16px 16px;display:grid;gap:10px;align-content:start}
+.st-srcbox{display:grid;gap:10px;align-content:start}
 .st-left h2,.st-right h2{font-size:var(--fs-small);font-weight:800;padding-top:8px}
 .st-right{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);align-content:start}
 .st-center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;min-width:0;background:var(--mist)}
@@ -191,7 +228,9 @@ const CSS = `
 .st-temp-note{position:sticky;top:0;z-index:5;background:var(--mist);border-bottom:1px solid var(--line);padding:6px 12px;font-size:var(--fs-small)}
 /* 마운트 폭이 좁으면(설계 화면 가운데 무대 안에 붙을 때 등) 이미지를 위에, 두 패널을 아래 두 칸으로. 더 좁으면(휴대폰) 한 칸: 이미지 → 보정 → 원본·첨부 */
 @container studio (max-width:1099px){.studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:auto;min-height:100%}.st-center{grid-column:1/-1;order:-1}.st-stage{height:min(46dvh,440px)}.st-left{border-top:1px solid var(--line)}.st-right{border-left:0;border-top:1px solid var(--line);grid-template-rows:auto auto}.st-pane{overflow:visible}}
-@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-right{order:0}.st-left{order:1;border-right:0}.st-stage{height:min(56dvh,420px);padding:8px}}
+@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-stage{height:min(56dvh,420px);padding:8px}
+  /* 휴대폰 한 칸: 이미지 → 원본·캡처 목록(바로 아래) → 보정 → 주고받기·첨부. .st-left를 풀어(display:contents) 원본 묶음만 앞으로 */
+  .st-left{display:contents}.st-srcbox{order:0;padding:12px 16px;border-top:1px solid var(--line)}.st-right{order:1}.st-left>:not(.st-srcbox){order:2;margin:0 16px 10px}.st-left>h2{padding-top:12px;border-top:1px solid var(--line);margin:0;padding-left:16px;padding-right:16px}.st-left>.st-attach{margin-bottom:16px}}
 @media (pointer:coarse){.st-bar .seg button{min-height:44px}}`;
 const OFFS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const FONT = '"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif';
@@ -238,16 +277,23 @@ function buildPreview(st){
 function maskU8(st, type){
   const key = type === 'protect' ? 'p' : 'e', rev = type === 'protect' ? st.pRev : st.eRev, c = st.snapCache;
   if(c[key] && c[key].rev === rev) return c[key];
-  let u8 = null, count = 0;
-  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) count++; } if(!count) u8 = null; }
-  return (c[key] = {rev, u8, count});
+  let u8 = null, any = 0;
+  if(rev > 0){ const d = (type === 'protect' ? st.pctx : st.ectx).getImageData(0, 0, st.W, st.H).data; u8 = new Uint8Array(st.W * st.H); for(let i = 0; i < u8.length; i++){ const a = d[i * 4 + 3]; u8[i] = a; if(a) any++; } if(!any) u8 = null; }
+  return (c[key] = {rev, u8, any, count: onCount(u8)});   /* any = 조금이라도 칠한 픽셀(그리기·보관용), count = ≥128(경계 규칙: 범위·%·내보내기) */
+}
+/* 내보내기 마스크의 수정(투명) 픽셀 수 = 수정 ≥128 − 보호 ≥128 − 16px 정렬 여백. % 표시용, 두 마스크 rev로 캐시 */
+function exportEditCount(st){
+  const k = st.pRev + ':' + st.eRev; if(st.expEdit && st.expEdit.k === k) return st.expEdit.n;
+  const e = maskU8(st, 'edit'); let n = 0;
+  if(e.count){ const a = exportMaskAlpha(e.u8, maskU8(st, 'protect').u8, st.W, st.H); for(let i = 0; i < a.length; i++) if(!a[i]) n++; }
+  st.expEdit = {k, n}; return n;
 }
 function restoreMask(st, type, u8){
   const x = type === 'protect' ? st.pctx : st.ectx; x.clearRect(0, 0, st.W, st.H);
   if(u8){ const im = x.createImageData(st.W, st.H), d = im.data; for(let i = 0; i < u8.length; i++){ if(u8[i]){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; } } x.putImageData(im, 0, 0); }
   if(type === 'protect') st.pRev++; else st.eRev++;
-  let count = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) count++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
-  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: count ? u8 : null, count};
+  let any = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) any++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
+  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: any ? u8 : null, any, count: onCount(u8)};
 }
 const snapshot = st => { const p = maskU8(st, 'protect'), e = maskU8(st, 'edit'); return {P: clone(st.P), en: Object.assign({}, st.en), scope: st.scope, sel: Array.from(st.sel), sameKind: st.sameKind, protect: p.u8, edit: e.u8, ai: st.ai, view: st.view}; };
 function commit(st, before){ if(before) st.hist.push(before); }
@@ -312,10 +358,10 @@ function mount(el){
   ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
   ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
   const left = h('aside', {class: 'st-left', 'aria-label': '원본과 주고받기'},
-    h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
-    h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
-    h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'}),
-    h('h2', {text: 'Render Room과 주고받기'}),
+    h('div', {class: 'st-srcbox'}, h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
+      h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
+      h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'})),
+    h('h2', {text: '외부 보정 앱(Render Room)과 주고받기'}),
     h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
     ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
     h('button', {type: 'button', class: 'btn sm', text: '완성 이미지 불러오기', onclick: () => { if(cur) ui.fileIn.click(); }}), ui.fileIn,
@@ -434,7 +480,7 @@ function curveEditor(){
    (되돌리기 기록은 마스크 배열을 들고 있어 함께 비운다) */
 function releaseFull(st){
   if(!st.img) return;
-  const keep = t => maskU8(st, t).count ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
+  const keep = t => maskU8(st, t).any ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
   st.saved = {p: keep('protect'), e: keep('edit')};
   st.img = st.idImg = st.idFull = st.mProtect = st.mEdit = st.pctx = st.ectx = st.prevOrig = st.prevBase = st.idDispData = null;
   st.dispCache = new Map(); st.dispKey = ''; st.snapCache = {}; st.hist = createHistory(MAX_UNDO); st.pending = null; st.hover = null; Poly.escape(st.poly);
@@ -484,7 +530,7 @@ function syncPanel(st){
   ui.scope.options[1].textContent = canSel ? lab : '선택 부위(없음)'; ui.scope.options[1].disabled = !canSel; ui.scope.value = canSel && st.scope === 'sel' ? 'sel' : 'all';
   ui.rows.forEach(r => r._sync && r._sync(st));
   const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.';
-  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(maskU8(st, 'edit').count, n) + '% (내보내기 마스크 기준)';
+  const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(exportEditCount(st), n) + '% (내보내기 마스크 기준)';
 }
 function renderAll(st){ if(!ui || st !== cur || !st.prevOrig) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
 function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur && st.prevOrig) renderImage(st); }); }
@@ -523,7 +569,7 @@ function redrawOverlay(st){
   if(!tmp || tmp.width !== w || tmp.height !== hh) tmp = cvs(w, hh); const t = tmp.getContext('2d'), dpr = w / Math.max(1, o.clientWidth || w);
   const paint = (mask, color) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
   const ring = (mask, color, px) => { t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, hh); OFFS.forEach(([dx, dy]) => t.drawImage(mask, dx * px, dy * px, w, hh)); t.globalCompositeOperation = 'destination-out'; t.drawImage(mask, 0, 0, w, hh); t.globalCompositeOperation = 'source-in'; t.fillStyle = color; t.fillRect(0, 0, w, hh); x.drawImage(tmp, 0, 0); };
-  const pOn = maskU8(st, 'protect').count > 0, eOn = maskU8(st, 'edit').count > 0;
+  const pOn = maskU8(st, 'protect').any > 0, eOn = maskU8(st, 'edit').any > 0;
   if(eOn) paint(st.mEdit, 'rgba(179,38,30,.4)');
   if(pOn){ x.globalCompositeOperation = 'destination-out'; x.drawImage(st.mProtect, 0, 0, w, hh); x.globalCompositeOperation = 'source-over'; paint(st.mProtect, 'rgba(0,0,0,.45)'); }   /* 겹치면 보호 우선 */
   if(eOn) ring(st.mEdit, '#b3261e', dpr);
@@ -632,13 +678,13 @@ async function attach(st){
     const full = renderFull(st), webp = supportsWebp(), type = webp ? 'image/webp' : 'image/jpeg';
     const enc = (side, q) => { const p = shrinkPlan(full.width, full.height, side), c = cvs(p.w, p.h), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, p.w, p.h); x.drawImage(full, 0, 0, p.w, p.h); return c.toDataURL(type, q); };
     const fit = fitUnder(enc, {side: ATTACH_SIDE, q: .84, maxLen: ATTACH_MAX}); if(!fit){ say('0.7MB 아래로 줄이지 못했습니다.'); return; }
-    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = await Store.putImage(fit.out);
+    const plan = shrinkPlan(full.width, full.height, fit.side), imageRef = rid('i'); IMG.set(imageRef, fit.out); PEND.add(imageRef);   /* 저장소에는 프로젝트를 저장할 때 올린다(flushPending) */
     S.cur.renders = Array.isArray(S.cur.renders) ? S.cur.renders : [];
-    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: fit.out.length,
+    S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', byteSize: dataUrlBytes(fit.out),   /* 실제 바이트. 옛 저장분의 bytes(글자 수)는 읽지 않는다 */
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
     markEdited(); renderAttachList();
-    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(fit.out.length / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
+    say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(dataUrlBytes(fit.out) / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
 /* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
@@ -650,7 +696,7 @@ function renderAttachList(){
   list.slice().reverse().forEach(r => {
     const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
-      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); Store.dropImage(r.imageRef); renderAttachList(); }})));
+      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); dropAttached(r.imageRef); renderAttachList(); }})));
   });
 }
 /* ── 공개 API ── */
@@ -700,6 +746,6 @@ function hookStage(){
   K.onStage = function(name){ if(typeof prev === 'function'){ try{ prev.apply(this, arguments); }catch(e){} } onStage(name); };
 }
 hookStage();
-return Object.assign(API, {open, mount, onStage, syncCapture, current: () => cur, captures: CAPS});
+return Object.assign(API, {open, mount, onStage, syncCapture, pending: PEND, current: () => cur, captures: CAPS});
 })();
 if(typeof window !== 'undefined'){ window.KS = window.KS || {}; window.KS.studio = RenderStudio; }
