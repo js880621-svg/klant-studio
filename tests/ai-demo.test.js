@@ -86,3 +86,26 @@ test('quote unchanged by AI renders (estimate ignores renders)', () => {
   assert.equal(JSON.stringify(a.estimate(p)), before);
   assert.ok(JSON.parse(before).total > 0);
 });
+
+test('deploy workflow: main + functions paths only, skipped without FIREBASE_SERVICE_ACCOUNT, key never handled, defaults 75/30, Seoul region', () => {
+  const y = fs.readFileSync(path.join(ROOT, '.github/workflows/functions-deploy.yml'), 'utf8');
+  assert.match(y, /push:\n {4}branches: \[main\]\n {4}paths:\n {6}- 'functions\/\*\*'/);
+  assert.doesNotMatch(y, /pull_request/);
+  assert.match(y, /if \[ -z "\$SA" \]; then\n\s+echo "ok=false"/); assert.equal((y.match(/if: steps\.cred\.outputs\.ok == 'true'/g) || []).length, 6, 'every later step gated');
+  assert.doesNotMatch(y, /secrets\.OPENAI|OPENAI_API_KEY *:/, 'OpenAI key only via Secret Manager (never passed by the workflow)');
+  assert.match(y, /AI_MONTH_CAP_USD: \$\{\{ vars\.AI_MONTH_CAP_USD \|\| '75' \}\}/); assert.match(y, /AI_PER_DAY: \$\{\{ vars\.AI_PER_DAY \|\| '30' \}\}/);
+  assert.match(y, /AI_PROVIDER: \$\{\{ vars\.AI_PROVIDER \|\| 'disabled' \}\}/); assert.match(y, /trap 'rm -f "\$key"' EXIT/);
+  assert.match(y, /--only functions:ai-relay --project "\$PROJECT_ID"/); assert.match(y, /PROJECT_ID: klant-studio/);
+  const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8')); assert.deepEqual([fb.functions[0].source, fb.functions[0].codebase], ['functions', 'ai-relay']);
+  const idx = fs.readFileSync(path.join(ROOT, 'functions/index.js'), 'utf8');
+  assert.match(idx, /region: env\.AI_REGION \|\| 'asia-northeast3'/); assert.match(idx, /num\(env\.AI_MONTH_CAP_USD, 75\)/); assert.match(idx, /num\(env\.AI_PER_DAY, 30\)/);
+  assert.ok(!fs.existsSync(path.join(ROOT, 'ai-config.json')), 'relay address not set yet');
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), /KLANT_AI_RELAY = /);
+});
+
+test('preview workflow reads the target repo from the PREVIEW_REPO variable (falls back to the current one)', () => {
+  const y = fs.readFileSync(path.join(ROOT, '.github/workflows/preview.yml'), 'utf8');
+  assert.match(y, /PREVIEW_REPO: \$\{\{ vars\.PREVIEW_REPO \|\| format\('\{0\}\/studio-preview-part1', github\.repository_owner\) \}\}/);
+  assert.doesNotMatch(y, /PREVIEW_URL: https:\/\/\$\{\{ github\.repository_owner \}\}/, 'URL no longer hard-coded');
+  assert.match(y, /echo "PREVIEW_URL=\$url" >> "\$GITHUB_ENV"/);
+});

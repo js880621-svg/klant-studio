@@ -41,7 +41,10 @@ const relay = createRelay({
 });
 
 exports.aiRelay = onRequest({
-  region: 'asia-northeast3',          // [확인 필요] 2세대 서울 지역 지원
+  // 서울(asia-northeast3). 근거: firebase-tools 15.39 소스의 2세대 지역 표(deploy/functions/pricing.js V2_REGION_TO_TIER, 2등급 — 최대 CPU 4)와
+  // firebase-functions SUPPORTED_REGIONS에 들어 있음. 공식 문서(firebase.google.com·docs.cloud.google.com) 원문은 이 세션에서 접근이 막혀 확인하지 못함.
+  // 배포가 지역 때문에 실패하면 저장소 변수 AI_REGION=asia-northeast1(도쿄)로 바꿔 다시 배포한다.
+  region: env.AI_REGION || 'asia-northeast3',
   secrets: [OPENAI_API_KEY], timeoutSeconds: 120, memory: '1GiB', maxInstances: 3, concurrency: 10, invoker: 'public'
 }, async (req, res) => {
   const out = await relay.handle({method: req.method, path: req.path, headers: req.headers, query: req.query, body: req.rawBody ? new Uint8Array(req.rawBody) : new Uint8Array(0)});

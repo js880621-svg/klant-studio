@@ -27,7 +27,18 @@ if (preview !== null) {
   if (!/<body>\n/.test(head)) { console.error('head.html 에 <body> 줄이 없습니다.'); process.exit(1); }
   head = head.replace('<body>\n', '<body>\n<div id="previewMark" role="note" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:var(--paper);color:var(--ink);border:1px solid var(--ink);border-top:0;border-radius:0 0 4px 4px;padding:0 8px;font:600 var(--fs-small)/20px var(--font);white-space:nowrap">' + esc(preview) + '</div>\n');
 }
-head = head.replace('<!--site:firebase-->', inject).replace(/<meta name="claude:search"[^>]*>\n/, '<meta name="robots" content="noindex,nofollow">\n');
+// AI 중계 주소(선택): 저장소 루트 ai-config.json {"relay": "https://…"} 이 있을 때 운영 빌드에만 window.KLANT_AI_RELAY 로 넣는다. 미리보기판에는 넣지 않는다.
+// 없으면 c_ai.js 의 모든 AI 호출은 "AI 기능은 아직 켜지지 않았습니다"로 끝난다(네트워크 0). 주소는 비밀이 아니다(토큰·한도가 보안을 맡음).
+const aiCfgFile = path.join(ROOT, 'ai-config.json');
+let aiInject = '';
+if (preview === null && fs.existsSync(aiCfgFile)) {
+  const a = JSON.parse(fs.readFileSync(aiCfgFile, 'utf8'));
+  if (a && a.relay != null) {
+    if (typeof a.relay !== 'string' || !/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(a.relay)) { console.error('ai-config.json 의 relay 는 https:// 주소여야 합니다.'); process.exit(1); }
+    aiInject = '\n<script>window.KLANT_AI_RELAY = ' + JSON.stringify(a.relay) + ';</script>';
+  }
+}
+head = head.replace('<!--site:firebase-->', inject + aiInject).replace(/<meta name="claude:search"[^>]*>\n/, '<meta name="robots" content="noindex,nofollow">\n');
 // c_adjust.js(브라우저 보정)·c_studio.js(Render 무대)·c_video.js(Video 무대)는 c_ui.js 앞에 둔다: c_ui.js 초기화가 window.KS.studio·KS.video를 찾는다
 let js = ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ai.js', 'c_ui.js'].map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('');
 // 미리보기판은 운영(같은 origin: <소유자>.github.io)과 localStorage를 함께 쓴다. 미리보기판에서만 모든 키에 PREVIEW_PREFIX를 붙여 운영 키를 읽거나 쓰지 않게 하고,

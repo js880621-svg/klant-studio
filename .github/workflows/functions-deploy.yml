@@ -1,0 +1,99 @@
+# AI 중계 서버(functions/) 배포 — main에 functions/** 변경이 들어왔을 때만 Firebase Functions(2세대)에 올린다.
+# - 2026-12-12 사장 결정: 서버 B(Firebase Functions, 프로젝트 klant-studio), 한도 월 $75·직원당 일 30건.
+# - 비밀값 FIREBASE_SERVICE_ACCOUNT(배포용 서비스 계정 JSON)가 없으면 안내만 남기고 건너뛴다(실패 아님).
+# - OpenAI 키는 이 작업이 다루지 않는다: Secret Manager의 OPENAI_API_KEY(functions/index.js defineSecret)에서만 읽힌다.
+# - 비밀이 아닌 설정은 저장소 변수(Settings → Secrets and variables → Actions → Variables)에서 받아 배포 때만 functions/.env 를 만든다(저장소에는 없음).
+#   AI_PROVIDER(기본 disabled), AI_MODEL, AI_RATES_USD(요율표 JSON), AI_MONTH_CAP_USD(기본 75), AI_PER_DAY(기본 30), AI_PER_MINUTE(기본 3),
+#   AI_GLOBAL_PER_DAY(기본 100), ALLOWED_ORIGINS(기본 https://js880621-svg.github.io), AI_REGION(기본 asia-northeast3).
+name: AI 중계 서버 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'functions/**'
+      - 'firebase.json'
+      - '.github/workflows/functions-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: functions-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Functions 배포(ai-relay)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT_ID: klant-studio
+    steps:
+      - name: 배포 자격 확인
+        id: cred
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FIREBASE_SERVICE_ACCOUNT 비밀값이 없어 AI 중계 서버 배포를 건너뜁니다."
+            echo "### AI 중계 서버 배포 건너뜀 — 비밀값 FIREBASE_SERVICE_ACCOUNT 없음 (functions/README.md 사장님 설정 참고)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          node-version: 20
+
+      - name: 중계 시험(가짜 제공자)
+        if: steps.cred.outputs.ok == 'true'
+        run: node --test tests/ai-relay.test.js tests/ai-client.test.js
+
+      - name: 의존성 설치
+        if: steps.cred.outputs.ok == 'true'
+        working-directory: functions
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: 설정 파일(.env) 만들기 — 저장소 변수에서, 저장소에는 올리지 않음
+        if: steps.cred.outputs.ok == 'true'
+        working-directory: functions
+        env:
+          AI_PROVIDER: ${{ vars.AI_PROVIDER || 'disabled' }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_RATES_USD: ${{ vars.AI_RATES_USD }}
+          AI_MONTH_CAP_USD: ${{ vars.AI_MONTH_CAP_USD || '75' }}
+          AI_PER_DAY: ${{ vars.AI_PER_DAY || '30' }}
+          AI_PER_MINUTE: ${{ vars.AI_PER_MINUTE || '3' }}
+          AI_GLOBAL_PER_DAY: ${{ vars.AI_GLOBAL_PER_DAY || '100' }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || 'https://js880621-svg.github.io' }}
+          AI_REGION: ${{ vars.AI_REGION || 'asia-northeast3' }}
+        run: |
+          set -euo pipefail
+          f=".env.$PROJECT_ID"; : > "$f"
+          for k in AI_PROVIDER AI_MODEL AI_RATES_USD AI_MONTH_CAP_USD AI_PER_DAY AI_PER_MINUTE AI_GLOBAL_PER_DAY ALLOWED_ORIGINS AI_REGION; do
+            v="${!k}"
+            case "$v" in *"'"*|*$'\n'*) echo "::error::$k 값에 작은따옴표·줄바꿈을 쓸 수 없습니다."; exit 1;; esac
+            [ -n "$v" ] && printf "%s='%s'\n" "$k" "$v" >> "$f"
+          done
+          grep -qE '^OPENAI|KEY=' "$f" && { echo "::error::.env에 키가 들어 있습니다."; exit 1; } || true
+          cut -d= -f1 "$f"
+
+      - name: 배포
+        if: steps.cred.outputs.ok == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/sa.json"; umask 077; printf '%s' "$SA" > "$key"
+          export GOOGLE_APPLICATION_CREDENTIALS="$key"
+          trap 'rm -f "$key"' EXIT
+          npx --yes firebase-tools@15 deploy --only functions:ai-relay --project "$PROJECT_ID" --non-interactive
