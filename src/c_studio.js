@@ -8,7 +8,7 @@
    앞부분(순수 로직)은 DOM 없이 node 시험(tests/render-studio.test.js)으로 검증하고, 뒷부분이 화면이다. 전역은 RenderStudio 와 window.KS.studio 만 만든다. */
 const RenderStudio = (() => {
 'use strict';
-const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4;
+const MAX_UNDO = 6, PREVIEW_MAX = 1100, IMPORT_MAX = 12 * 1024 * 1024, ATTACH_SIDE = 1600, ATTACH_MAX = 700 * 1024, FEATHER = 3, ALIGN = 16, MAX_CAPS = 4, MAX_CAPS_TOUCH = 2, DISP_LRU = 8;
 const AI_BADGE = 'AI 실사화 · 실제 제품과 다를 수 있음';
 const EXPORT_NOTE = withId => (withId ? '원본·부위 ID·마스크 PNG와 cam.json 4개' : '원본·마스크 PNG와 cam.json 3개(부위 ID 없음)') + ' 파일을 내려받습니다. 마스크는 수정 영역만 투명(알파 0), 보호·비선택은 불투명입니다. 브라우저가 여러 파일 다운로드 허용을 물을 수 있습니다.';
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -53,6 +53,19 @@ function scopeMaskU8(scope, parts, edit, protect, n){
   }
   return out;
 }
+/* 실제 보정에 쓰는 범위: 페더(경계 r px)는 (부위 ∪ 수정) 선택에만 걸고, 그 뒤 보호를 다시 뺀다.
+   보호 ≥128(내보내기와 같은 기준)은 0 → 보호 픽셀은 절대 바뀌지 않는다. 선택 바깥 r px는 부드럽게 섞인다(안내문에 명시) */
+function scopeMaskFeathered(scope, parts, edit, protect, w, h, r, feather){
+  const n = w * h, sel = scope === 'sel' && (parts || edit) ? scopeMaskU8('sel', parts, edit, null, n) : null;
+  if(!sel && !protect) return null;
+  const out = sel ? (r > 0 && typeof feather === 'function' ? feather(sel, w, h, r) : sel) : new Uint8Array(n).fill(255);
+  if(protect) for(let i = 0; i < n; i++){ const pv = protect[i]; if(pv >= 128) out[i] = 0; else if(pv) out[i] = Math.min(out[i], 255 - pv); }
+  return out;
+}
+/* 작은 LRU(Map 순서 = 최근 사용 순). 부위 윤곽 캔버스 캐시에 쓴다 */
+function lruGet(m, k){ if(!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; }
+function lruSet(m, k, v, max){ m.delete(k); m.set(k, v); while(m.size > max) m.delete(m.keys().next().value); return v; }
+const capsLimit = coarse => coarse ? MAX_CAPS_TOUCH : MAX_CAPS;
 /* ID 맵 픽셀(RGBA 바이트) 가운데 색이 집합에 든 픽셀 → 255 */
 function partMask(data, n, hexes){
   const out = new Uint8Array(n), ints = new Set(Array.from(hexes || []).map(hx => parseInt(String(hx).slice(1), 16)).filter(v => Number.isFinite(v)));
@@ -129,9 +142,10 @@ function idInfo(cap){
   const note = ok ? '' : sk && Number.isFinite(Number(sk.count)) ? '부위 선택은 ' + (Number(sk.limit) || 128) + '개까지 · 이 캡처는 ' + Number(sk.count) + '개' : '부위 ID 맵이 없는 캡처라 부위 선택은 쓸 수 없습니다';
   return {pick: ok, note, files: ok ? ['beauty', 'id', 'mask', 'cam'] : ['beauty', 'mask', 'cam']};
 }
-/* Render 무대와 KS.lastCapture 맞추기: 캡처가 닫혔으면(공간 초기화 등) 비우고, 다른 캡처면 연다 */
-const captureSync = (last, curBeauty) => !last || !last.beauty ? (curBeauty ? 'clear' : 'keep') : last.beauty !== curBeauty ? 'open' : 'keep';
-const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync};
+/* Render 무대와 KS.lastCapture 맞추기: 캡처가 닫혔으면(공간 초기화 등) 비우고, 새 캡처가 들어왔으면(지난번 본 것과 다르면) 연다.
+   같은 lastCapture면 사용자가 목록에서 고른 이전 캡처를 그대로 둔다 */
+const captureSync = (last, seen, curBeauty) => !last || !last.beauty ? (curBeauty ? 'clear' : 'keep') : last.beauty !== seen && last.beauty !== curBeauty ? 'open' : 'keep';
+const API = {MAX_UNDO, PREVIEW_MAX, IMPORT_MAX, ATTACH_SIDE, ATTACH_MAX, FEATHER, ALIGN, AI_BADGE, hexOf, Poly, alignPad, exportMaskAlpha, scopeMaskU8, partMask, kindKey, sameKindHexes, scopeLabel, checkImportFile, checkImportSize, shrinkPlan, fitUnder, createHistory, fileStem, normalizeCapture, pct, idInfo, captureSync, scopeMaskFeathered, lruGet, lruSet, capsLimit};
 if(typeof document === 'undefined') return API;
 
 /* ── 화면 ── */
@@ -225,7 +239,8 @@ function restoreMask(st, type, u8){
   const x = type === 'protect' ? st.pctx : st.ectx; x.clearRect(0, 0, st.W, st.H);
   if(u8){ const im = x.createImageData(st.W, st.H), d = im.data; for(let i = 0; i < u8.length; i++){ if(u8[i]){ const j = i * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = u8[i]; } } x.putImageData(im, 0, 0); }
   if(type === 'protect') st.pRev++; else st.eRev++;
-  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8, count: u8 ? 1 : 0};
+  let count = 0; if(u8) for(let i = 0; i < u8.length; i++) if(u8[i]) count++;   /* % 표시가 되돌리기 뒤에도 맞도록 실제 개수 */
+  st.snapCache[type === 'protect' ? 'p' : 'e'] = {rev: type === 'protect' ? st.pRev : st.eRev, u8: count ? u8 : null, count};
 }
 const snapshot = st => { const p = maskU8(st, 'protect'), e = maskU8(st, 'edit'); return {P: clone(st.P), en: Object.assign({}, st.en), scope: st.scope, sel: Array.from(st.sel), sameKind: st.sameKind, protect: p.u8, edit: e.u8, ai: st.ai, view: st.view}; };
 function commit(st, before){ if(before) st.hist.push(before); }
@@ -236,13 +251,12 @@ function undo(st){
   if(s.ai !== st.ai){ st.ai = s.ai; buildPreview(st); }
   Poly.escape(st.poly); st.pending = null; renderAll(st);
 }
-/* 범위 마스크(원본 해상도, 페더 3px) */
+/* 범위 마스크(원본 해상도, 선택에만 페더 3px, 보호는 그 뒤에 뺀다) */
 const scopeKey = st => st.scope + '|' + Array.from(st.sel).sort().join(',') + '|' + st.pRev + '|' + st.eRev;
 function scopeFull(st){
   const n = st.W * st.H, prot = maskU8(st, 'protect'), edit = maskU8(st, 'edit');
   const parts = st.scope === 'sel' && st.sel.size && st.idFull ? partMask(st.idFull.data, n, st.sel) : null;
-  const raw = scopeMaskU8(st.scope, parts, edit.u8, prot.u8, n);
-  return raw ? RenderAdjust.featherMask(raw, st.W, st.H, FEATHER) : null;
+  return scopeMaskFeathered(st.scope, parts, edit.u8, prot.u8, st.W, st.H, FEATHER, RenderAdjust.featherMask);
 }
 function downMask(u8, st){
   if(st.prevW === st.W && st.prevH === st.H) return u8;
@@ -286,7 +300,7 @@ function mount(el){
   const sel = (label, opts, cur, fn) => h('div', {class: 'seg', role: 'group', 'aria-label': label}, opts.map(([v, t, extra]) => h('button', Object.assign({type: 'button', 'data-v': v, text: t, 'aria-pressed': v === cur ? 'true' : 'false', onclick: () => fn(v)}, extra || {}))));
   /* 왼쪽: 원본 · 주고받기 · 첨부 */
   ui.thumb = h('img', {alt: '캡처 원본 미리보기'}); ui.srcName = h('b'); ui.srcInfo = h('span');
-  ui.capList = h('select', {'aria-label': '캡처 목록', onchange: e => { const st = CAPS[Number(e.target.value)]; if(st) setCurrent(st); }});
+  ui.capList = h('select', {'aria-label': '캡처 목록', onchange: e => { const st = CAPS[Number(e.target.value)]; if(st) activate(st).catch(() => say('캡처 이미지를 읽지 못했습니다.')); }});
   ui.fileIn = h('input', {type: 'file', id: 'stImport', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if(cur && f) importFile(cur, f); }});
   ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
   ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
@@ -297,7 +311,7 @@ function mount(el){
     h('h2', {text: 'Render Room과 주고받기'}),
     h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
     ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
-    h('label', {class: 'btn sm', for: 'stImport', text: '완성 이미지 불러오기'}), ui.fileIn,
+    h('button', {type: 'button', class: 'btn sm', text: '완성 이미지 불러오기', onclick: () => { if(cur) ui.fileIn.click(); }}), ui.fileIn,
     h('p', {class: 'note', text: 'PNG·JPG·WEBP, 12MiB 이하, 원본과 같은 픽셀 크기만 받습니다. 불러온 이미지는 After에 놓이고 AI 배지가 붙습니다.'}),
     h('h2', {text: '프로젝트 첨부'}), ui.attach,
     h('p', {class: 'note', text: '긴 변 1600px·0.7MB 이하 축소본만 프로젝트에 저장합니다. 원본 PNG는 Save PNG로 내려받습니다. 제안서에는 넣지 않습니다.'}),
@@ -350,7 +364,7 @@ function sliderRow(spec, get, set){
 function buildAdjustPanel(){
   const box = ui.adjust; box.textContent = ''; ui.rows = [];
   ui.scope = h('select', {'aria-label': '보정 범위', onchange: e => { const st = cur; if(!st) return; const before = snapshot(st); st.scope = e.target.value; commit(st, before); renderAll(st); }}, h('option', {value: 'all', text: '전체'}), h('option', {value: 'sel', text: '선택 부위'}));
-  box.append(h('div', {class: 'st-scope'}, h('label', {class: 'fld'}, h('span', {text: '범위'}), h('span', {class: 'inp'}, ui.scope)), h('p', {class: 'note', text: '부위를 누르거나 수정 영역을 그리면 그 안에만 보정합니다(경계 3px 페더). 보호(검정) 영역은 언제나 원본을 유지합니다. 움직이는 즉시 반영됩니다.'})));
+  box.append(h('div', {class: 'st-scope'}, h('label', {class: 'fld'}, h('span', {text: '범위'}), h('span', {class: 'inp'}, ui.scope)), h('p', {class: 'note', text: '부위를 누르거나 수정 영역을 그리면 그 안에만 보정합니다. 선택 가장자리 3px는 부드럽게 섞입니다. 보호(검정) 영역은 언제나 원본을 유지합니다. 움직이는 즉시 반영됩니다.'})));
   RenderAdjust.GROUPS.forEach(g => box.append(buildGroup(g)));
   ui.glNote = h('p', {class: 'note'});
   box.append(h('div', {class: 'st-group'}, h('button', {type: 'button', class: 'btn sm', text: '모두 초기화', onclick: () => { const st = cur; if(!st) return; const before = snapshot(st); st.P = RenderAdjust.defaults(); st.en = RenderAdjust.allOn(); commit(st, before); renderAll(st); }}), ui.glNote));
@@ -409,6 +423,31 @@ function curveEditor(){
   c._sync = () => draw(); return c;
 }
 /* ── 현재 캡처 · 패널 동기화 ── */
+/* 메모리: 현재 캡처만 비트맵·마스크 캔버스를 들고, 나머지는 dataURL(원본·ID·마스크 PNG)과 보정 값만 둔다. 고를 때 다시 준비한다.
+   (되돌리기 기록은 마스크 배열을 들고 있어 함께 비운다) */
+function releaseFull(st){
+  if(!st.img) return;
+  const keep = t => maskU8(st, t).count ? (t === 'protect' ? st.mProtect : st.mEdit).toDataURL('image/png') : null;
+  st.saved = {p: keep('protect'), e: keep('edit')};
+  st.img = st.idImg = st.idFull = st.mProtect = st.mEdit = st.pctx = st.ectx = st.prevOrig = st.prevBase = st.idDispData = null;
+  st.dispCache = new Map(); st.dispKey = ''; st.snapCache = {}; st.hist = createHistory(MAX_UNDO); st.pending = null; st.hover = null; Poly.escape(st.poly);
+}
+async function readyState(st){
+  if(st.img) return st;
+  st.byHex = new Map(); await prepareState(st);
+  const sv = st.saved; st.saved = null;
+  if(sv) for(const [t, u] of [['protect', sv.p], ['edit', sv.e]]) if(u){ const im = await loadImg(u), x = t === 'protect' ? st.pctx : st.ectx; x.drawImage(im, 0, 0); if(t === 'protect') st.pRev++; else st.eRev++; }
+  return st;
+}
+async function activate(st){ await readyState(st); CAPS.forEach(c => { if(c !== st) releaseFull(c); }); setCurrent(st); }
+/* 결과 무대를 떠나면 GL 엔진·미리보기 캔버스·윤곽 캐시를 놓는다(돌아오면 다시 만든다) */
+function releasePreview(){
+  if(engine){ try{ engine.dispose(); }catch(e){} engine = null; }
+  const st = cur; if(st){ st.prevOrig = st.prevBase = st.idDispData = null; st.dispCache = new Map(); st.dispKey = ''; st.engineDirty = true; st.scopeRev = ''; }
+  if(raf){ cancelAnimationFrame(raf); raf = 0; } drag = null;
+  if(ui){ ui.img.width = ui.img.height = 1; ui.ovl.width = ui.ovl.height = 1; }
+}
+const maxCaps = () => capsLimit(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 function setCurrent(st){
   cur = st; showEmpty(false); st.engineDirty = true; st.dispKey = ''; st.hover = null; drag = null;
   ui.thumb.src = st.cap.beauty; const m = st.cap.meta, when = m.capturedAt ? new Date(m.capturedAt) : null;
@@ -440,8 +479,8 @@ function syncPanel(st){
   const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.';
   const n = st.W * st.H; ui.aiStat.textContent = '보호 ' + pct(maskU8(st, 'protect').count, n) + '% · 수정 ' + pct(maskU8(st, 'edit').count, n) + '% (내보내기 마스크 기준)';
 }
-function renderAll(st){ if(!ui || st !== cur) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
-function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur) renderImage(st); }); }
+function renderAll(st){ if(!ui || st !== cur || !st.prevOrig) return; syncPanel(st); scheduleRender(st); redrawOverlay(st); }
+function scheduleRender(st){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; if(st === cur && st.prevOrig) renderImage(st); }); }
 function renderImage(st){
   const cv = ui.img, x = ui.ictx; if(cv.width !== st.prevW || cv.height !== st.prevH){ cv.width = st.prevW; cv.height = st.prevH; }
   if(st.view === 'before'){ x.drawImage(st.prevOrig, 0, 0); return; }
@@ -453,7 +492,7 @@ function renderImage(st){
 }
 function syncGlNote(){ const E = engine; ui.glNote.textContent = E && !E.gl ? 'WebGL을 쓸 수 없어 2D(JS)로 계산합니다. 반영이 느릴 수 있습니다.' : 'WebGL 보정 · 슬라이더를 움직이는 즉시 반영, 저장은 원본 크기에 같은 수식.'; }
 function fit(){
-  const st = cur; if(!st || !ui || !root.isConnected) return; const bw = ui.stage.clientWidth - 24, bh = ui.stage.clientHeight - 24; if(bw <= 0 || bh <= 0) return;
+  const st = cur; if(!st || !ui || !root.isConnected || !st.prevOrig) return; const bw = ui.stage.clientWidth - 24, bh = ui.stage.clientHeight - 24; if(bw <= 0 || bh <= 0) return;
   const k = Math.min(bw / st.W, bh / st.H), cw = Math.max(1, Math.floor(st.W * k)), ch = Math.max(1, Math.floor(st.H * k));
   ui.view.style.width = cw + 'px'; ui.view.style.height = ch + 'px';
   const dpr = Math.min(2, window.devicePixelRatio || 1), ow = Math.round(cw * dpr), oh = Math.round(ch * dpr);
@@ -467,10 +506,10 @@ function idDisp(st){
   return st.idDispData;
 }
 function partDisp(st, hex){
-  if(!st.idImg) return null; const d = idDisp(st); if(st.dispCache.has(hex)) return st.dispCache.get(hex);
+  if(!st.idImg) return null; const d = idDisp(st); if(st.dispCache.has(hex)) return lruGet(st.dispCache, hex);
   const n = d.width * d.height, m = partMask(d.data, n, [hex]), im = new ImageData(d.width, d.height); let any = false;
   for(let i = 0; i < n; i++) if(m[i]){ any = true; const j = i * 4; im.data[j] = im.data[j + 1] = im.data[j + 2] = 255; im.data[j + 3] = 255; }
-  const c = any ? cvs(d.width, d.height) : null; if(c) c.getContext('2d').putImageData(im, 0, 0); st.dispCache.set(hex, c); return c;
+  const c = any ? cvs(d.width, d.height) : null; if(c) c.getContext('2d').putImageData(im, 0, 0); return lruSet(st.dispCache, hex, c, DISP_LRU);   /* 윤곽 캔버스는 최근 8부위만 */
 }
 function redrawOverlay(st){
   if(!ui) return; const o = ui.ovl, x = ui.octx, w = o.width, hh = o.height; x.clearRect(0, 0, w, hh); if(!st || !w || !hh) return;
@@ -591,10 +630,12 @@ async function attach(st){
     S.cur.renders.push({id: rid('r'), imageRef, at: Date.now(), ai: !!st.ai, model: null, size: [plan.w, plan.h], format: webp ? 'webp' : 'jpeg', bytes: fit.out.length,
       source: {capturedAt: st.cap.meta.capturedAt || null, camera: st.cap.meta.camera || st.cap.cam || null, size: [st.W, st.H], sceneHash: st.cap.meta.sceneHash || null, projectId: st.cap.meta.projectId || null},
       adjust: {params: clone(st.P), enabled: Object.assign({}, st.en), scope: st.scope}});
-    if(typeof noteEdit === 'function') noteEdit(); renderAttachList();
+    markEdited(); renderAttachList();
     say('프로젝트에 첨부했습니다(' + plan.w + '×' + plan.h + ', ' + Math.round(fit.out.length / 1024) + 'KB). "프로젝트 저장"을 눌러야 계정에 저장됩니다. 제안서에는 넣지 않습니다.');
   }catch(e){ say(e && e.code === 'quota_exceeded' ? '이 브라우저 저장 공간이 부족합니다.' : '첨부하지 못했습니다.'); } finally { ui.attach.disabled = false; }
 }
+/* 첨부·빼기 뒤 저장 상태 글까지 갱신(c_draw.js dwgMarkEdited와 같은 방식) */
+function markEdited(){ if(typeof S !== 'undefined') S.dirty = true; if(typeof noteEdit === 'function') noteEdit(); if(typeof updateSaveStatus === 'function') updateSaveStatus(); }
 function renderAttachList(){
   if(!ui) return; const ul = ui.attachList; ul.textContent = '';
   const list = (typeof S !== 'undefined' && S.cur && Array.isArray(S.cur.renders)) ? S.cur.renders : [];
@@ -602,32 +643,48 @@ function renderAttachList(){
   list.slice().reverse().forEach(r => {
     const im = h('img', {alt: 'Render 첨부'}); Store.getImage(r.imageRef).then(u => { if(safeImg(u)) im.src = u; }).catch(() => {});
     ul.append(h('li', null, im, h('div', null, h('b', {text: (r.ai ? 'AI 실사화' : '3D 보정') + ' · ' + day(r.at)}), h('span', {class: 'note', text: (Array.isArray(r.size) ? r.size.join('×') : '') + (r.ai ? ' · 실제 제품과 다를 수 있음' : '')})),
-      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); if(typeof noteEdit === 'function') noteEdit(); Store.dropImage(r.imageRef); renderAttachList(); }})));
+      h('button', {type: 'button', class: 'btn sm quiet', text: '빼기', onclick: () => { S.cur.renders = S.cur.renders.filter(x => x !== r); markEdited(); Store.dropImage(r.imageRef); renderAttachList(); }})));
   });
 }
 /* ── 공개 API ── */
-async function open(capture){
+/* 같은 캡처를 두 번 여는 경쟁(sendToRender의 open 직후 onStage('studio')가 KS.lastCapture로 다시 여는 경우)은 한 번으로 합친다 */
+let opening = null;
+function open(capture){
+  const b = capture && (typeof capture === 'string' ? capture : capture.beauty);
+  if(opening && opening.beauty === b) return opening.p;
+  const p = openNow(capture), o = {beauty: b, p}; opening = o;
+  return p.finally(() => { if(opening === o) opening = null; });
+}
+async function openNow(capture){
   const cap = normalizeCapture(capture); if(!cap){ say('캡처 자료가 없습니다.'); return false; }
   ensureMounted();
   let st = CAPS.find(c => c.cap.beauty === cap.beauty);
   if(!st){
     st = newState(cap);
     try{ await prepareState(st); }catch(e){ say('캡처 이미지를 읽지 못했습니다.'); return false; }
-    CAPS.push(st); while(CAPS.length > MAX_CAPS) CAPS.shift();
+    CAPS.push(st); const lim = maxCaps(); while(CAPS.length > lim) CAPS.shift();
   }
-  setCurrent(st); if(root.classList.contains('st-temp')) root.hidden = false;
+  try{ await activate(st); }catch(e){ say('캡처 이미지를 읽지 못했습니다.'); return false; } if(root.classList.contains('st-temp')) root.hidden = false;
   return true;
 }
+let seenCapture = null;
+const lastCap = () => typeof window !== 'undefined' && window.KS ? window.KS.lastCapture : null;
+function capSync(){
+  const last = lastCap(), act = captureSync(last, seenCapture, cur && cur.cap.beauty);
+  seenCapture = last && last.beauty || null; return {act, last};
+}
 async function syncCapture(){
-  const K = typeof window !== 'undefined' ? window.KS : null, last = K ? K.lastCapture : null, act = captureSync(last, cur && cur.cap.beauty);
+  const {act, last} = capSync();
   if(act === 'clear') clearCurrent(); else if(act === 'open') await open(last);
   return act;
 }
 function onStage(name){
-  const act = captureSync(typeof window !== 'undefined' && window.KS ? window.KS.lastCapture : null, cur && cur.cap.beauty);
+  const {act, last} = capSync();
   if(act === 'clear') clearCurrent();
-  if(name !== 'studio') return; ensureMounted(); renderAttachList();
-  if(act === 'open') syncCapture(); else if(cur) renderAll(cur); else showEmpty(true);
+  if(name !== 'studio'){ releasePreview(); return; }
+  ensureMounted(); renderAttachList();
+  if(cur && cur.img && !cur.prevOrig) buildPreview(cur);
+  if(act === 'open') open(last); else if(cur) renderAll(cur); else showEmpty(true);
   requestAnimationFrame(fit);
 }
 function hookStage(){

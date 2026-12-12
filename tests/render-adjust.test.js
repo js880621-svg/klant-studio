@@ -113,3 +113,23 @@ test('GLSL sources carry the same constants as the reference implementation; gro
   A.resetGroup(P, 'wb'); assert.equal(P.temp, 0); assert.equal(P.tint, 0); assert.equal(P.exposure, 2);
   A.resetGroup(P, 'toon'); assert.equal(P.toon.on, false); assert.equal(P.toon.mode, 'overlay');
 });
+test('protect boundary: feather only the selection, then subtract protection — protected pixels (>=128) never change, CPU path (scopeMaskFeathered + featherMask + applyCPU)', () => {
+  const ctx = {Math, Number, String, Array, Object, Set, Map, Uint8Array, Uint8ClampedArray, Float32Array, Date, parseInt, isNaN, console};
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/c_studio.js'), 'utf8') + '\nthis.api = RenderStudio;', ctx); const R = ctx.api;
+  const w = 64, h = 48, n = w * h, base = new Uint8ClampedArray(n * 4);
+  for(let i = 0; i < n; i++){ const x = i % w, y = (i / w) | 0; base[i * 4] = (x * 4) & 255; base[i * 4 + 1] = (y * 5) & 255; base[i * 4 + 2] = ((x * y) >> 2) & 255; base[i * 4 + 3] = 255; }
+  const prot = new Uint8Array(n); for(let y = 10; y < 30; y++) for(let x = 10; x < 30; x++) prot[y * w + x] = y === 10 ? 160 : 255;   // 위 가장자리는 부분 알파(≥128)
+  const edit = new Uint8Array(n); for(let y = 20; y < 44; y++) for(let x = 20; x < 60; x++) edit[y * w + x] = 255;   // 보호와 겹치는 수정 영역
+  const U = A.prepare({exposure: 1, temp: 30, sat: 40, sharpen: 60});
+  const changed = (out, i) => [0, 1, 2].some(c => out[i * 4 + c] !== base[i * 4 + c]);
+  for(const [scope, ed] of [['all', null], ['sel', edit]]){
+    const mask = R.scopeMaskFeathered(scope, null, ed, prot, w, h, 3, A.featherMask), out = A.applyCPU(base, w, h, U, 1, mask);
+    let protChanged = 0; for(let i = 0; i < n; i++) if(prot[i] >= 128 && changed(out, i)) protChanged++;
+    assert.equal(protChanged, 0, scope + ': protected pixels changed');
+    if(scope === 'sel'){
+      let farOut = 0, inside = 0; for(let i = 0; i < n; i++){ const x = i % w, y = (i / w) | 0, d = Math.max(20 - x, x - 59, 20 - y, y - 43); if(d > 3 && changed(out, i)) farOut++; if(edit[i] && prot[i] < 128 && mask[i] === 255) inside++; }
+      assert.equal(farOut, 0, 'nothing changes beyond 3px outside the selection'); assert.ok(inside > 300, 'selection interior gets full strength');
+    }
+  }
+  assert.equal(R.scopeMaskFeathered('all', null, null, null, w, h, 3, A.featherMask), null, 'no mask at all = fast path');
+});

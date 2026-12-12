@@ -122,10 +122,29 @@ test('id map skipped (parts > 128): normalizeCapture keeps beauty with id/map nu
   const okInfo = R.idInfo(ok); assert.equal(okInfo.pick, true); assert.equal(okInfo.note, ''); assert.deepEqual(arr(okInfo.files), ['beauty', 'id', 'mask', 'cam']);
   assert.match(R.idInfo({beauty: 'x', id: null, map: null, meta: {}}).note, /부위 ID 맵이 없는/);
 });
-test('capture sync with KS.lastCapture: closed capture (space reset) clears the stage, a new capture opens, the same one keeps', () => {
-  assert.equal(R.captureSync(null, 'data:a'), 'clear', 'reset closed lastCapture → empty stage');
-  assert.equal(R.captureSync(null, null), 'keep');
-  assert.equal(R.captureSync({beauty: 'data:b'}, 'data:a'), 'open', 'new capture (incl. one with id/map null) → reopen, pick visibility recomputed');
-  assert.equal(R.captureSync({beauty: 'data:a'}, null), 'open', 'undo of reset brings capture back');
-  assert.equal(R.captureSync({beauty: 'data:a'}, 'data:a'), 'keep');
+test('capture sync with KS.lastCapture: closed capture (space reset) clears the stage, a new capture opens, an older one picked from the list is kept', () => {
+  assert.equal(R.captureSync(null, 'data:a', 'data:a'), 'clear', 'reset closed lastCapture → empty stage');
+  assert.equal(R.captureSync(null, null, null), 'keep');
+  assert.equal(R.captureSync({beauty: 'data:b'}, 'data:a', 'data:a'), 'open', 'new capture (incl. one with id/map null) → reopen, pick visibility recomputed');
+  assert.equal(R.captureSync({beauty: 'data:a'}, null, null), 'open', 'undo of reset brings capture back');
+  assert.equal(R.captureSync({beauty: 'data:a'}, 'data:a', 'data:a'), 'keep');
+  assert.equal(R.captureSync({beauty: 'data:b'}, 'data:b', 'data:a'), 'keep', 'user chose an older capture from the list; same lastCapture does not pull it back');
+});
+test('memory limits: part outline cache is an LRU capped at 8, captures kept 4 (2 on touch devices)', () => {
+  const m = new Map(); for(let i = 0; i < 20; i++){ R.lruSet(m, 'p' + i, i, 8); if(i === 10) R.lruGet(m, 'p5'); }
+  assert.equal(m.size, 8); assert.deepEqual(arr(m.keys()), ['p12', 'p13', 'p14', 'p15', 'p16', 'p17', 'p18', 'p19']);
+  const k = new Map(); ['a', 'b', 'c'].forEach(x => R.lruSet(k, x, x, 2)); R.lruGet(k, 'b'); R.lruSet(k, 'd', 'd', 2); assert.deepEqual(arr(k.keys()), ['b', 'd'], 'recently read entry survives');
+  assert.equal(R.capsLimit(false), 4); assert.equal(R.capsLimit(true), 2);
+});
+test('renders attached in Render stay out of the issued proposal and the quote (issueData allowlist)', () => {
+  const core = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8'), wf = fs.readFileSync(path.join(__dirname, '../src/c_workflow.js'), 'utf8');
+  const el = () => ({nodeType: 1, children: [], textContent: '', dataset: {}, append(){}, setAttribute(){}, addEventListener(){}, classList: {add(){}, remove(){}, toggle(){}}, querySelector(){ return null; }, querySelectorAll(){ return []; }});
+  const ctx = {console, Map, Set, Date, JSON, Promise, TextEncoder, encodeURIComponent, unescape, setTimeout: () => 0, clearTimeout(){}, navigator: {}, window: {},
+    localStorage: {getItem: () => null, setItem(){}, removeItem(){}}, document: {querySelector: el, querySelectorAll: () => [], createElement: el, createTextNode: t => ({nodeType: 3, textContent: String(t)})}, V: {ok: false}, toast(){}};
+  vm.createContext(ctx); vm.runInContext(core + '\n' + wf + '\nglobalThis.api = {issueData, estimate};\n})();', ctx);
+  const p = {id: 'p1', name: '드레스룸', revision: 2, line: '', manager: '', room: {w: 2400, d: 1800, h: 2400}, parts: [], acc: [], render: {}, walls: null,
+    renders: [{id: 'r1', imageRef: 'img1', at: 1, ai: true, size: [1600, 1200], format: 'webp', bytes: 1000}]};
+  const issued = ctx.api.issueData(p), text = JSON.stringify(issued);
+  assert.equal(issued.design.renders, undefined); assert.equal('renders' in issued.design, false);
+  assert.ok(!text.includes('img1') && !text.includes('"r1"'), 'no render reference anywhere in the proposal (design + quote)');
 });
