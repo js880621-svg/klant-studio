@@ -87,18 +87,29 @@ test('quote unchanged by AI renders (estimate ignores renders)', () => {
   assert.ok(JSON.parse(before).total > 0);
 });
 
-test('deploy workflow: main + functions paths only, skipped without FIREBASE_SERVICE_ACCOUNT, key never handled, defaults 75/30, Seoul region', () => {
+test('deploy workflow (N1): main push only, no manual run, Environment production, Workload Identity (no key file / repo secret), key never handled, pinned tools, defaults 75/30', () => {
   const y = fs.readFileSync(path.join(ROOT, '.github/workflows/functions-deploy.yml'), 'utf8');
   assert.match(y, /push:\n {4}branches: \[main\]\n {4}paths:\n {6}- 'functions\/\*\*'/);
-  assert.doesNotMatch(y, /pull_request/);
-  assert.match(y, /if \[ -z "\$SA" \]; then\n\s+echo "ok=false"/); assert.equal((y.match(/if: steps\.cred\.outputs\.ok == 'true'/g) || []).length, 6, 'every later step gated');
+  assert.doesNotMatch(y, /pull_request|workflow_dispatch:|\n {2}workflow_dispatch/, 'no PR or manual trigger');
+  assert.match(y, /if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'push'/);
+  assert.match(y, /environment: production/); assert.match(y, /id-token: write/);
+  assert.doesNotMatch(y, /secrets\./, 'no repository/environment secret at all');
+  assert.doesNotMatch(y, /FIREBASE_SERVICE_ACCOUNT|GOOGLE_APPLICATION_CREDENTIALS=|sa\.json/, 'no JSON key');
+  assert.match(y, /uses: google-github-actions\/auth@v2\n\s+with:\n\s+workload_identity_provider: \$\{\{ vars\.GCP_WIF_PROVIDER \}\}\n\s+service_account: \$\{\{ vars\.GCP_DEPLOY_SA \}\}/);
+  assert.match(y, /if \[ -z "\$WIF" \] \|\| \[ -z "\$SA" \]; then\n\s+echo "ok=false"/); assert.equal((y.match(/if: steps\.cred\.outputs\.ok == 'true'/g) || []).length, 7, 'every later step gated');
   assert.doesNotMatch(y, /secrets\.OPENAI|OPENAI_API_KEY *:/, 'OpenAI key only via Secret Manager (never passed by the workflow)');
   assert.match(y, /AI_MONTH_CAP_USD: \$\{\{ vars\.AI_MONTH_CAP_USD \|\| '75' \}\}/); assert.match(y, /AI_PER_DAY: \$\{\{ vars\.AI_PER_DAY \|\| '30' \}\}/);
-  assert.match(y, /AI_PROVIDER: \$\{\{ vars\.AI_PROVIDER \|\| 'disabled' \}\}/); assert.match(y, /trap 'rm -f "\$key"' EXIT/);
-  assert.match(y, /--only functions:ai-relay --project "\$PROJECT_ID"/); assert.match(y, /PROJECT_ID: klant-studio/);
+  assert.match(y, /AI_PROVIDER: \$\{\{ vars\.AI_PROVIDER \|\| 'disabled' \}\}/);
+  assert.match(y, /npx --yes firebase-tools@15\.39\.0 deploy --only functions:ai-relay --project "\$PROJECT_ID"/); assert.match(y, /npm ci --omit=dev/); assert.match(y, /PROJECT_ID: klant-studio/);
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'functions/package-lock.json'), 'utf8')); assert.equal(lock.lockfileVersion, 3); assert.ok(lock.packages['node_modules/firebase-admin']);
   const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8')); assert.deepEqual([fb.functions[0].source, fb.functions[0].codebase], ['functions', 'ai-relay']);
   const idx = fs.readFileSync(path.join(ROOT, 'functions/index.js'), 'utf8');
-  assert.match(idx, /region: env\.AI_REGION \|\| 'asia-northeast3'/); assert.match(idx, /num\(env\.AI_MONTH_CAP_USD, 75\)/); assert.match(idx, /num\(env\.AI_PER_DAY, 30\)/);
+  assert.match(idx, /region: env\.AI_REGION \|\| 'asia-northeast3'/); assert.match(idx, /num\(env\.AI_MONTH_CAP_USD, 75\)/); assert.match(idx, /num\(env\.AI_PER_DAY, 30\)/); assert.match(idx, /serviceAccount: 'ai-relay-runtime@'/);
+  const rd = fs.readFileSync(path.join(ROOT, 'functions/README.md'), 'utf8');
+  for(const bad of [/--role=roles\/secretmanager\.admin/, /--role=roles\/artifactregistry\.admin/, /add-iam-policy-binding "\$PROJECT" --member="serviceAccount:\$DEP" --role=roles\/iam\.serviceAccountUser/]) assert.doesNotMatch(rd, bad, 'N2 least privilege');
+  assert.match(rd, /gcloud iam service-accounts add-iam-policy-binding "\$RUN" --member="serviceAccount:\$DEP" --role=roles\/iam\.serviceAccountUser/);
+  assert.match(rd, /gcloud secrets add-iam-policy-binding OPENAI_API_KEY --member="serviceAccount:\$DEP" --role=roles\/secretmanager\.viewer/);
+  assert.match(rd, /--attribute-condition="assertion\.repository=='\$REPO' && assertion\.ref=='refs\/heads\/main'"/);
   assert.ok(!fs.existsSync(path.join(ROOT, 'ai-config.json')), 'relay address not set yet');
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), /KLANT_AI_RELAY = /);
 });

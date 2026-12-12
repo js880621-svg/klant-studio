@@ -45,6 +45,9 @@ exports.aiRelay = onRequest({
   // firebase-functions SUPPORTED_REGIONS에 들어 있음. 공식 문서(firebase.google.com·docs.cloud.google.com) 원문은 이 세션에서 접근이 막혀 확인하지 못함.
   // 배포가 지역 때문에 실패하면 저장소 변수 AI_REGION=asia-northeast1(도쿄)로 바꿔 다시 배포한다.
   region: env.AI_REGION || 'asia-northeast3',
+  // 전용 실행 계정(개발3팀 A3): 기본 Compute 계정(Editor일 수 있음) 대신. 권한은 datastore.user + firebaseauth.viewer + 이 비밀값 secretAccessor만.
+  // 끝이 '@'이면 firebase-tools가 '<이름>@<프로젝트>.iam.gserviceaccount.com'으로 채운다(firebase-tools 15.39 gcp/proto.js 확인).
+  serviceAccount: 'ai-relay-runtime@',
   secrets: [OPENAI_API_KEY], timeoutSeconds: 120, memory: '1GiB', maxInstances: 3, concurrency: 10, invoker: 'public'
 }, async (req, res) => {
   const out = await relay.handle({method: req.method, path: req.path, headers: req.headers, query: req.query, body: req.rawBody ? new Uint8Array(req.rawBody) : new Uint8Array(0)});
