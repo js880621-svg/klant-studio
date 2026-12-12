@@ -170,6 +170,7 @@ const CSS = `
 .studio{display:grid;grid-template-columns:280px minmax(0,1fr) 320px;height:100%;min-height:0;background:var(--paper)}
 .st-left,.st-right{min-height:0;overflow:auto;font-size:var(--fs-small)}
 .st-left{border-right:1px solid var(--line);padding:12px 16px 16px;display:grid;gap:10px;align-content:start}
+.st-srcbox{display:grid;gap:10px;align-content:start}
 .st-left h2,.st-right h2{font-size:var(--fs-small);font-weight:800;padding-top:8px}
 .st-right{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);align-content:start}
 .st-center{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;min-width:0;background:var(--mist)}
@@ -200,7 +201,9 @@ const CSS = `
 .st-temp-note{position:sticky;top:0;z-index:5;background:var(--mist);border-bottom:1px solid var(--line);padding:6px 12px;font-size:var(--fs-small)}
 /* 마운트 폭이 좁으면(설계 화면 가운데 무대 안에 붙을 때 등) 이미지를 위에, 두 패널을 아래 두 칸으로. 더 좁으면(휴대폰) 한 칸: 이미지 → 보정 → 원본·첨부 */
 @container studio (max-width:1099px){.studio{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:auto;min-height:100%}.st-center{grid-column:1/-1;order:-1}.st-stage{height:min(46dvh,440px)}.st-left{border-top:1px solid var(--line)}.st-right{border-left:0;border-top:1px solid var(--line);grid-template-rows:auto auto}.st-pane{overflow:visible}}
-@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-right{order:0}.st-left{order:1;border-right:0}.st-stage{height:min(56dvh,420px);padding:8px}}
+@container studio (max-width:759px){.studio{grid-template-columns:minmax(0,1fr)}.st-stage{height:min(56dvh,420px);padding:8px}
+  /* 휴대폰 한 칸: 이미지 → 원본·캡처 목록(바로 아래) → 보정 → 주고받기·첨부. .st-left를 풀어(display:contents) 원본 묶음만 앞으로 */
+  .st-left{display:contents}.st-srcbox{order:0;padding:12px 16px;border-top:1px solid var(--line)}.st-right{order:1}.st-left>:not(.st-srcbox){order:2;margin:0 16px 10px}.st-left>h2{padding-top:12px;border-top:1px solid var(--line);margin:0;padding-left:16px;padding-right:16px}.st-left>.st-attach{margin-bottom:16px}}
 @media (pointer:coarse){.st-bar .seg button{min-height:44px}}`;
 const OFFS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 const FONT = '"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif';
@@ -328,10 +331,10 @@ function mount(el){
   ui.attach = h('button', {type: 'button', class: 'btn sm', text: '프로젝트에 첨부', onclick: () => cur && attach(cur)});
   ui.attachList = h('ul', {class: 'st-attach', 'aria-label': 'Render 첨부 목록'});
   const left = h('aside', {class: 'st-left', 'aria-label': '원본과 주고받기'},
-    h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
-    h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
-    h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'}),
-    h('h2', {text: 'Render Room과 주고받기'}),
+    h('div', {class: 'st-srcbox'}, h('h2', {text: '원본'}), h('div', {class: 'st-src'}, ui.thumb, h('div', null, ui.srcName, ui.srcInfo)),
+      h('label', {class: 'fld'}, h('span', {text: '캡처 목록'}), h('span', {class: 'inp'}, ui.capList)),
+      h('p', {class: 'note', text: '원본은 3D 화면의 캡처입니다. 파일 열기는 없습니다.'})),
+    h('h2', {text: '외부 보정 앱(Render Room)과 주고받기'}),
     h('button', {type: 'button', class: 'btn sm', text: '내보내기', onclick: () => cur && exportAll(cur)}),
     ui.exportNote = h('p', {class: 'note', text: EXPORT_NOTE(true)}),
     h('button', {type: 'button', class: 'btn sm', text: '완성 이미지 불러오기', onclick: () => { if(cur) ui.fileIn.click(); }}), ui.fileIn,

@@ -224,7 +224,8 @@ function renderTop(){
   $('#stageTabs').hidden = !flat; $$('#stageTabs [data-stage="design"]').forEach(b => { b.hidden = true; });
   $('#stageName').hidden = !flat && !result; $('#modeSeg').hidden = flat;
   /* 결과 묶음 [Render|VR|Video]: Render는 캡처가 있어야 열린다. VR은 준비 중(markup에서 disabled) */
-  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; } });
+  $$('#resultTabs [data-stage]').forEach(b => { press(b, b.dataset.stage === S.stage); if(b.dataset.stage === 'studio'){ b.disabled = !cap; b.title = cap ? '' : '3D에서 캡처하면 열립니다'; b.setAttribute('aria-describedby', 'renderLock'); } });
+  $('#renderLock').hidden = cap || result;   /* 잠금 이유를 툴팁만이 아니라 화면 글로(터치·키보드 사용자) */
   $$('#modeSeg button').forEach(b => press(b, b.dataset.mode === S.stage));
   $('#btnSwap').textContent = flat ? '3D로 돌아가기' : '2D 도면 보기';
   const pill = $('#pill'); pill.textContent = '';
