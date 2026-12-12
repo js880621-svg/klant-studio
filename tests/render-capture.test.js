@@ -113,7 +113,8 @@ test('V.snap(id:true): 같은 카메라로 2회 렌더(beauty → ID), 부위별
   out.map.entries.forEach((e, i) => { assert.equal(e.hex, V.idColor(i)); assert.match(e.hex, /^#[0-9a-f]{6}$/); });
   assert.deepEqual(plain(out.cam), {pos: [1, 2, 3], tgt: [0, 1, 0], fov: 40, unit: 'm', mode: 'render'});
   assert.equal(out.meta.projectId, 'proj-1'); assert.equal(out.meta.projectName, '시험 방'); assert.ok(!isNaN(Date.parse(out.meta.capturedAt)) && /Z$/.test(out.meta.capturedAt));
-  assert.deepEqual(plain(out.meta.camera), {pos: [1, 2, 3], tgt: [0, 1, 0], fov: 40}); assert.deepEqual(plain(out.meta.size), [256, 192]); assert.equal(out.meta.sceneHash, V.sceneHash(context.S.cur));
+  assert.deepEqual(plain(out.meta.camera), {pos: [1, 2, 3], tgt: [0, 1, 0], fov: 40, mm: {pos: [2600, 2000, 3000], tgt: [1600, 1000, 0]}}, '장면 m + 같은 시점의 방 좌표 mm(V.toMm)');
+  assert.equal(out.meta.unit, 'm'); assert.deepEqual(plain(out.meta.room), {w: 3200, d: 2000, h: 2400}); assert.deepEqual(plain(out.cam).mm, undefined, 'cam(V.cameraSnapshot)은 바꾸지 않는다'); assert.deepEqual(plain(out.meta.size), [256, 192]); assert.equal(out.meta.sceneHash, V.sceneHash(context.S.cur));
   assert.equal(out.meta.preset, '4:3'); assert.equal(out.meta.fallback, false);
   /* 렌더 2회: 1회(beauty) 렌더 모드·회색 배경·FOV 40·픽셀비 1, 2회(ID) 렌더타깃·검정·톤매핑 끔·단색 재질 */
   const renders = f.log.filter(x => x.render); assert.equal(renders.length, 2);

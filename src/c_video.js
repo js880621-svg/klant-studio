@@ -2,16 +2,15 @@
    데이터: S.cur.campath = {schema:'klant-campath/1', unit:'mm', duration_s:30(5–60), fps:30, interp:'catmull-rom', ease:'in-out',
            points:[{t:초(0 = 시작, 마지막 = duration_s), pos:[x,y,z], tgt:[x,y,z], fov:40}, … 2–8개]} — 프로젝트와 함께 저장된다(견적·치수 값은 건드리지 않음).
    좌표(3D디자인1 §4): mm. x 정면 벽을 따라 0..W(보는 사람 기준 왼→오), y 위 0..H, z 정면 벽 0에서 보는 사람 쪽으로 0..D. 평면은 정면 벽이 위.
-   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 CAMPATH.toScene / CAMPATH.toMm 한 쌍만 쓴다.
-   b_view.js는 고치지 않는다. 공개 API만 쓴다: V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
+   3D 장면(m) = (x·0.001 − W·0.001/2, y·0.001, z·0.001). 변환은 b_view.js V.toScene / V.toMm 한 쌍(CAMPATH.toScene/toMm는 그 별칭)만 쓴다.
+   공개 API만 쓴다: V.toScene, V.toMm, V.putCam, V.getCam, V.need, V.canvas, V.r, V.cam, V.controls, V.fit, V.markG, V.selObjs. */
 const CAMPATH = (() => {
   const SCHEMA = 'klant-campath/1', MIN_POINTS = 2, MAX_POINTS = 8, FPS = 30, EYE_MM = 1450, TARGET_H = .47;
   const DURATION = {min: 5, max: 60, def: 30}, FOV = {min: 20, max: 65, def: 40};
   const fin = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
   const lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(n => Number.isFinite(n));
-  const toScene = (mm, roomW) => [mm[0] * .001 - roomW * .001 / 2, mm[1] * .001, mm[2] * .001];
-  const toMm = (m, roomW) => [Math.round(m[0] * 1000 + roomW / 2), Math.round(m[1] * 1000), Math.round(m[2] * 1000)];
+  const toScene = (mm, roomW) => V.toScene(mm, roomW), toMm = (m, roomW) => V.toMm(m, roomW);   /* 변환 함수는 b_view.js V.toScene/V.toMm 하나 */
   const clampDuration = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), DURATION.min, DURATION.max) : DURATION.def; };
   const clampFov = v => { const n = fin(v); return Number.isFinite(n) ? lim(Math.round(n), FOV.min, FOV.max) : FOV.def; };
   /* 등간격 시간 배분: t_i = i · duration_s / (n − 1). 첫 지점 0, 마지막 지점은 정확히 duration_s. */
