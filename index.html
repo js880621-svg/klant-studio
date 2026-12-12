@@ -5069,8 +5069,8 @@ const MSG = {
   too_large: '보낼 자료가 10MB를 넘습니다.',
   bad_media: 'PNG 이미지만 보낼 수 있습니다.',
   rate_limited: '요청이 너무 잦습니다. 잠시 뒤 다시 실행하세요.',
-  provider_error: 'AI 서비스에서 오류가 났습니다. 예약한 비용은 되돌렸습니다. 필요하면 다시 실행하세요.',
-  provider_timeout: 'AI 서비스가 제때 답하지 않았습니다. 예약한 비용은 되돌렸습니다. 필요하면 다시 실행하세요.',
+  provider_error: 'AI 서비스에서 오류가 났습니다. 이번 요청에도 비용이 들었을 수 있습니다. 필요하면 다시 실행하세요.',
+  provider_timeout: 'AI 서비스가 제때 답하지 않았습니다. 이번 요청에도 비용이 들었을 수 있습니다. 필요하면 다시 실행하세요.',
   budget_exhausted: '이번 달 AI 예산을 다 썼습니다. 관리자에게 문의',
   maintenance: 'AI 기능 점검 중입니다. 잠시 뒤 다시 실행하세요.',
   cancelled: '취소했습니다. 이미 서버에 도착한 요청은 비용이 들 수 있습니다.',
@@ -5224,7 +5224,9 @@ function run(kind, o){
   const out = p.then(r => { job.status = 'done'; if(active === job) active = null; emit('done', {jobId: job.id, result: r}); return r; },
     e => {
       const err = e && e.code ? e : fail('unknown');
-      if(err.code !== 'busy' && err.code !== 'ai_off'){ job.status = err.code === 'cancelled' ? 'cancelled' : 'failed'; job.code = err.code; if(active === job) active = null; }
+      /* 이 작업이 실제로 시작됐으면(목록에 있음) 서버 409 busy를 포함해 어떤 오류든 진행 중 표시를 푼다. 탭 안 잠금(시작 전 busy)·ai_off는 다른 작업을 건드리지 않는다 */
+      if(active === job) active = null;
+      if(JOBS.includes(job)){ job.status = err.code === 'cancelled' ? 'cancelled' : 'failed'; job.code = err.code; }
       if(err.code === 'cancelled') emit('cancel', {jobId: job.id}); else emit('error', {jobId: job.id, code: err.code, message: err.message});
       throw err;
     });

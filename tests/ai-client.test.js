@@ -113,6 +113,21 @@ test('one job at a time; cancel aborts the request and emits cancel', async () =
   release(jsonRes(200, {image: {mime: 'image/png', b64: 'QQ=='}, meta: {}})); assert.equal((await p2).meta.ai, true);
 });
 
+test('server 409 busy releases the in-progress lock (M2): the next run reaches the server again', async () => {
+  let n = 0; const fetch = async () => { n++; return n === 1 ? jsonRes(409, {error: {code: 'busy'}}) : jsonRes(200, {image: {mime: 'image/png', b64: 'QQ=='}, meta: {}}); };
+  const ai = load(); ai.configure({relay: 'https://relay.example', fetch, getToken: async () => 't'});
+  await assert.rejects(ai.photoreal({image: IMG}), e => e.code === 'busy');
+  assert.equal(ai.jobs.list()[0].status, 'failed');
+  const r = await ai.photoreal({image: IMG}); assert.equal(r.meta.ai, true); assert.equal(n, 2);
+  // 탭 안 잠금(시작 전 busy)은 진행 중 작업을 풀지 않는다
+  let release; const slow = () => new Promise(res => { release = res; });
+  ai.configure({fetch: slow}); const p = ai.photoreal({image: IMG});
+  await assert.rejects(ai.photoreal({image: IMG}), e => e.code === 'busy');
+  await assert.rejects(ai.photoreal({image: IMG}), e => e.code === 'busy', 'still locked');
+  while(!release) await new Promise(r2 => setImmediate(r2)); release(jsonRes(200, {image: {mime: 'image/png', b64: 'QQ=='}, meta: {}})); await p;
+  assert.equal(ai.jobs.list().length, 3, 'local busy attempts are not listed');
+});
+
 test('estimate: GET with token, label shows "실행 · 약 $"; estimate never posts', async () => {
   const calls = []; const fetch = async (url, init) => { calls.push({url, init}); return jsonRes(200, {estimate: {cost_usd: 0.2, basis: 'table', model: 'm'}, budget: {}}); };
   const ai = load(); ai.configure({relay: 'https://relay.example', fetch, getToken: async () => 't'});

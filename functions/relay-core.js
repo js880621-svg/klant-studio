@@ -27,6 +27,8 @@ const DEFAULTS = {
   inflightStaleMs: 5 * 60 * 1000,                       // 서버가 죽어 inflight가 남았을 때 풀어 주는 시간
   jobTtlMs: 15 * 60 * 1000,
   tzOffsetMin: 9 * 60,                                  // 일·월 경계는 한국 시간
+  settleTries: 3,                                       // 정산 트랜잭션 재시도 횟수
+  readPerMinute: 30,                                    // estimate·jobs 조회 한도(uid당, 인스턴스 메모리) — 개발3팀 R3
   maintenance: false
 };
 const LIMIT = {prompt: 1000, camHint: 4096, clientRef: 1024, parts: 20, partName: 60, minPx: 655360, maxPx: 8294400};
@@ -45,8 +47,8 @@ const ERR = {
   too_large: [413, '요청이 10MB를 넘습니다.'],
   bad_media: [415, 'PNG 이미지만 보낼 수 있습니다.'],
   rate_limited: [429, '요청이 너무 잦습니다. 잠시 뒤 다시 시도하세요.'],
-  provider_error: [502, 'AI 서비스에서 오류가 났습니다. 예약한 비용은 되돌렸습니다.'],
-  provider_timeout: [504, 'AI 서비스가 제때 답하지 않았습니다. 예약한 비용은 되돌렸습니다.'],
+  provider_error: [502, 'AI 서비스에서 오류가 났습니다. 이번 요청에도 비용이 들었을 수 있습니다. 필요하면 다시 실행하세요.'],
+  provider_timeout: [504, 'AI 서비스가 제때 답하지 않았습니다. 이번 요청에도 비용이 들었을 수 있습니다. 필요하면 다시 실행하세요.'],
   budget_exhausted: [503, '이번 달 AI 예산을 다 썼습니다. 관리자에게 문의'],
   maintenance: [503, 'AI 기능 점검 중입니다.']
 };
@@ -240,6 +242,14 @@ const header = (headers, name) => { if(!headers) return ''; if(typeof headers.ge
 function createRelay(deps, config){
   const cfg = Object.assign({}, DEFAULTS, config || {});
   const now = deps.now || (() => Date.now()), jobs = deps.jobs || memoryJobs();
+  /* 조회(estimate·jobs) 한도: uid당 분당 readPerMinute건, 인스턴스 메모리(가볍게 — 생성 한도는 Firestore 트랜잭션) */
+  const reads = new Map();
+  function readGate(uid){
+    const t = now(), m = Math.floor(t / 60000), c = reads.get(uid);
+    if(reads.size > 5000) for(const [k, v] of reads) if(v.m !== m) reads.delete(k);
+    if(!c || c.m !== m){ reads.set(uid, {m, n: 1}); return; }
+    if(++c.n > cfg.readPerMinute) throw err('rate_limited', {retryAfter: Math.max(1, 60 - Math.floor((t % 60000) / 1000))});
+  }
   const log = entry => { try{ if(deps.log) deps.log(entry); }catch(e){} };
   const hashUid = uid => { try{ return deps.hashUid ? deps.hashUid(uid) : 'uid'; }catch(e){ return 'uid'; } };
 
@@ -261,26 +271,36 @@ function createRelay(deps, config){
     const input = checkInput(kind, parseMultipart(req.body, header(req.headers, 'content-type')));
     entry.width = input.width; entry.height = input.height; entry.bytes = req.body.length;
     const est = estimateMicro(cfg, kind, input.quality, input.width, input.height); if(est == null) throw err('maintenance');
-    const t0 = now(), r = await deps.store.transact(uid, t0, st => reserve(st, t0, est, cfg));
+    const t0 = now();
+    let r; try{ r = await deps.store.transact(uid, t0, st => reserve(st, t0, est, cfg)); }catch(e){ entry.store = 'reserve_failed'; throw err('maintenance'); }
     if(!r.ok) throw err(r.code, r.retryAfter ? {retryAfter: r.retryAfter} : null);
     if(input.jobId) jobs.put(uid, input.jobId, {status: 'running'}, now(), cfg.jobTtlMs);
-    let out, ok = false;
+    /* 청구 규칙(개발3팀 M1): 공급사에 요청을 보내기 전 실패, 또는 공급사가 "청구 안 됨"을 분명히 알린 실패(제공자가 noCharge:true, 예: 4xx)만 0.
+       요청을 보낸 뒤의 시간 초과·중단·깨진 응답·5xx는 과금됐을 수 있으므로 추정 비용(est)을 청구한다(월 상한이 실제 지출을 놓치지 않게). */
+    let out = null, ok = false, sent = false, noCharge = false, failure = null;
     try{
       const key = deps.getApiKey ? deps.getApiKey() : ''; if(!key) throw err('maintenance');
       const ctl = new AbortController(); let timer;
       const timeout = new Promise((_, rej) => { timer = setTimeout(() => { ctl.abort(); rej(err('provider_timeout')); }, cfg.timeoutMs); });
       try{
+        sent = true;
         out = await Promise.race([deps.provider.generate({kind, task: input.task, image: input.image, mask: input.mask, prompt: buildPrompt(input), width: input.width, height: input.height, quality: input.quality, model: cfg.model, apiKey: key, n: 1}, {signal: ctl.signal}), timeout]);
-      }catch(e){ throw e instanceof RelayError ? e : err('provider_error'); }
+      }catch(e){ if(e && e.noCharge === true) noCharge = true; throw e instanceof RelayError ? e : err('provider_error'); }
       finally{ clearTimeout(timer); }
       if(!out || typeof out.b64 !== 'string' || !out.b64 || (out.mime && out.mime !== 'image/png')) throw err('provider_error');
       ok = true;
-    }finally{
-      const actual = ok ? (Number.isFinite(out.costUsd) && out.costUsd >= 0 ? toMicro(out.costUsd) : est) : 0;
-      const t1 = now(); await deps.store.transact(uid, t1, st => ({state: settle(st, t1, r.ticket, actual, cfg)}));
-      entry.cost_usd = toUsd(actual); entry.provider_request_id = ok && typeof out.requestId === 'string' ? out.requestId.slice(0, 80) : undefined;
-      if(!ok && input.jobId) jobs.put(uid, input.jobId, {status: 'failed'}, now(), cfg.jobTtlMs);
+    }catch(e){ failure = e; }
+    const charged = ok ? (Number.isFinite(out.costUsd) && out.costUsd >= 0 ? toMicro(out.costUsd) : est) : (sent && !noCharge ? est : 0);
+    entry.cost_usd = toUsd(charged); entry.provider_request_id = ok && typeof out.requestId === 'string' ? out.requestId.slice(0, 80) : undefined;
+    if(!ok && sent) entry.charged_on_failure = !noCharge;
+    /* 정산(개발3팀 M3): 실패해도 결과를 버리지 않는다. 몇 번 다시 시도하고, 끝내 안 되면 로그(store:'settle_failed')만 남긴다 —
+       이때 예약금·진행 중 표시는 남지만 안전한 쪽(상한을 더 일찍 막음)이고, 진행 중 표시는 inflightStaleMs 뒤 풀린다. */
+    let settled = false;
+    for(let i = 0; i < cfg.settleTries && !settled; i++){
+      try{ const t1 = now(); await deps.store.transact(uid, t1, st => ({state: settle(st, t1, r.ticket, charged, cfg)})); settled = true; }catch(e){}
     }
+    if(!settled) entry.store = 'settle_failed';
+    if(!ok){ if(input.jobId) jobs.put(uid, input.jobId, {status: 'failed'}, now(), cfg.jobTtlMs); throw failure; }
     const meta = {provider: cfg.provider, model: cfg.model, cost_usd: entry.cost_usd, cost_basis: Number.isFinite(out.costUsd) ? 'usage' : 'estimate',
       width: Number.isInteger(out.width) ? out.width : input.width, height: Number.isInteger(out.height) ? out.height : input.height, ai: true, clientRef: input.clientRef};
     if(input.jobId) meta.jobId = input.jobId;
@@ -304,6 +324,7 @@ function createRelay(deps, config){
         const kind = route[1].startsWith('jobs/') ? 'jobs' : route[1];
         if((kind === 'photoreal' || kind === 'edit') !== (method === 'POST') || (method !== 'POST' && method !== 'GET')) throw err('not_found');
         const who = await auth(req.headers); entry.uid = hashUid(who.uid);
+        if(kind === 'estimate' || kind === 'jobs') readGate(who.uid);
         if(kind === 'estimate') res = await estimateRes(req.query || {}, who.uid);
         else if(kind === 'jobs'){ const j = jobs.take(who.uid, route[2], now()); if(!j) throw err('job_not_found'); res = json(200, j.result ? {status: j.status, result: j.result} : {status: j.status}); }
         else res = await generate(kind, req, who.uid, entry);

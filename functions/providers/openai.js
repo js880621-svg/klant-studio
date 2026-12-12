@@ -16,7 +16,11 @@ module.exports = {
     fd.append('quality', input.quality);
     fd.append('n', '1');
     const res = await fetch(ENDPOINT, {method: 'POST', headers: {Authorization: 'Bearer ' + input.apiKey}, body: fd, signal});
-    if(!res.ok) throw new Error('provider status ' + res.status);   // 본문(원문)은 읽지도 전달하지도 않는다
+    if(!res.ok){   // 본문(원문)은 읽지도 전달하지도 않는다
+      const e = new Error('provider status ' + res.status);
+      e.noCharge = res.status >= 400 && res.status < 500;   // [확인 필요] 4xx(요청 거부)는 생성 전 거부라 과금 없음으로 본다. 5xx·끊김은 과금됐을 수 있음 → relay-core가 추정 비용 청구
+      throw e;
+    }
     const b = await res.json(), d = b && Array.isArray(b.data) && b.data[0];
     if(!d || typeof d.b64_json !== 'string') throw new Error('provider bad response');
     return {b64: d.b64_json, mime: 'image/png', requestId: res.headers.get('x-request-id') || undefined};   // costUsd: usage→요율 환산은 [확인 필요]

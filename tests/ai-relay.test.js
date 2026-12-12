@@ -20,7 +20,8 @@ function fakeProvider(opts){
   const calls = [];
   return {calls, async generate(input, {signal}){
     calls.push(input);
-    if(opts && opts.fail) throw new Error('upstream said: internal secret detail sk-should-not-leak');
+    if(opts && opts.fail){ const e = new Error('upstream said: internal secret detail sk-should-not-leak'); if(opts.noCharge) e.noCharge = true; throw e; }
+    if(opts && opts.broken) return {b64: '', mime: 'image/png'};
     if(opts && opts.hang) return new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted'))));
     return {b64: Buffer.from('fakepng').toString('base64'), mime: 'image/png', width: input.width, height: input.height, requestId: 'req_123', costUsd: opts && opts.cost};
   }};
@@ -144,15 +145,45 @@ test('monthly budget: reservation over cap → 503 budget_exhausted with the agr
   assert.equal((await post(s.relay, 'photoreal', {image: IMG}, W)).status, 200, 'new month');
 });
 
-test('provider error / timeout → 502/504, reservation refunded, provider text never returned', async () => {
+test('provider failures (M1): after the request reached the provider (5xx/timeout/broken reply) the estimate is charged; explicit no-charge (4xx) or before-send is refunded; message never says refunded', async () => {
   const s = setup({provider: fakeProvider({fail: true})});
   const r = await post(s.relay, 'photoreal', {image: IMG, jobId: 'jfail12345'}, W);
-  assert.equal(r.status, 502); assert.equal(r.json.error.code, 'provider_error'); assert.doesNotMatch(r.body, /upstream|secret|sk-/);
-  let d = s.store.dump(); assert.equal(d.global.used, 0); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
+  assert.equal(r.status, 502); assert.equal(r.json.error.code, 'provider_error'); assert.doesNotMatch(r.body, /upstream|secret|sk-|되돌렸/); assert.match(r.json.error.message_ko, /비용이 들었을 수 있습니다/);
+  let d = s.store.dump(); assert.equal(d.global.used, 200000, 'estimate charged'); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
   assert.equal((await get(s.relay, '/v1/jobs/jfail12345', {}, W)).json.status, 'failed');
+  assert.equal(s.logs[0].cost_usd, 0.2); assert.equal(s.logs[0].charged_on_failure, true);
   const t = setup({provider: fakeProvider({hang: true}), config: {timeoutMs: 30}});
-  const r2 = await post(t.relay, 'photoreal', {image: IMG}, W); assert.equal(r2.status, 504); assert.equal(r2.json.error.code, 'provider_timeout');
-  d = t.store.dump(); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
+  const r2 = await post(t.relay, 'photoreal', {image: IMG}, W); assert.equal(r2.status, 504); assert.equal(r2.json.error.code, 'provider_timeout'); assert.doesNotMatch(r2.body, /되돌렸/);
+  d = t.store.dump(); assert.equal(d.global.used, 200000, 'timeout charged'); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
+  const b = setup({provider: fakeProvider({broken: true})});
+  assert.equal((await post(b.relay, 'photoreal', {image: IMG}, W)).status, 502); assert.equal(b.store.dump().global.used, 200000, 'broken reply charged');
+  const n = setup({provider: fakeProvider({fail: true, noCharge: true})});
+  assert.equal((await post(n.relay, 'photoreal', {image: IMG}, W)).status, 502); d = n.store.dump(); assert.equal(d.global.used, 0, 'explicit no-charge refunded'); assert.equal(d.global.reserved, 0);
+  const k = setup(), k2 = core.createRelay({verifyIdToken: async () => ({uid: 'w1'}), getMemberDocs: async () => ({setup: null, profile: {active: true}}), store: k.store, provider: k.provider, getApiKey: () => '', now: () => Date.UTC(2026, 11, 12)}, {rates: RATES});
+  const r3 = await post(k2, 'photoreal', {image: IMG}, W); assert.equal(r3.json.error.code, 'maintenance'); assert.equal(k.provider.calls.length, 0); d = k.store.dump(); assert.equal(d.global.used, 0); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
+});
+
+test('settle failure (M3): result is still returned, settle retried, store failure logged; reserve failure → 503 maintenance without provider call', async () => {
+  const mem = core.memoryStore(); let fails = 0, calls = 0;
+  const flaky = {read: mem.read, transact(uid, now, fn){ calls++; if(calls > 1 && fails-- > 0) return Promise.reject(new Error('firestore down')); return mem.transact(uid, now, fn); }};
+  fails = 2; const s = setup({store: flaky});
+  const r = await post(s.relay, 'photoreal', {image: IMG, jobId: 'jsettle123'}, W);
+  assert.equal(r.status, 200, 'retry succeeded'); assert.equal(calls, 4); let d = mem.dump(); assert.equal(d.global.used, 200000); assert.equal(d.global.reserved, 0); assert.equal(d.users.w1.inflight, 0);
+  assert.equal(s.logs[0].store, undefined);
+  calls = 0; fails = 99; const s2 = setup({store: flaky, t0: Date.UTC(2026, 11, 12, 3, 5, 0)});
+  const r2 = await post(s2.relay, 'photoreal', {image: IMG, jobId: 'jsettle456'}, W);
+  assert.equal(r2.status, 200, 'image not thrown away'); assert.ok(r2.json.image.b64); assert.equal(s2.logs[0].store, 'settle_failed'); assert.equal(calls, 4, '1 reserve + 3 settle tries');
+  assert.equal((await get(s2.relay, '/v1/jobs/jsettle456', {}, W)).json.status, 'done', 'result recoverable by jobId');
+  const down = {read: mem.read, transact: () => Promise.reject(new Error('firestore down'))}, s3 = setup({store: down});
+  const r3 = await post(s3.relay, 'photoreal', {image: IMG}, W); assert.equal(r3.status, 503); assert.equal(r3.json.error.code, 'maintenance'); assert.equal(s3.provider.calls.length, 0); assert.equal(s3.logs[0].store, 'reserve_failed');
+});
+
+test('read limit (R3): estimate and jobs share a per-uid per-minute limit', async () => {
+  const s = setup({config: {readPerMinute: 3}});
+  for(let i = 0; i < 3; i++) assert.equal((await get(s.relay, '/v1/estimate', {kind: 'photoreal'}, W)).status, 200);
+  const r = await get(s.relay, '/v1/jobs/jnone12345', {}, W); assert.equal(r.status, 429); assert.equal(r.json.error.code, 'rate_limited'); assert.ok(Number(r.headers['Retry-After']) >= 1);
+  assert.equal((await get(s.relay, '/v1/estimate', {kind: 'photoreal'}, 'tok-worker2-aaaaaaaaaaaaaaa')).status, 200, 'other uid unaffected');
+  s.tick(60000); assert.equal((await get(s.relay, '/v1/estimate', {kind: 'photoreal'}, W)).status, 200);
 });
 
 test('jobs: result kept for its owner only, once, for 15 minutes', async () => {
@@ -196,7 +227,7 @@ test('logs: only allowed fields, no image/mask/prompt/camHint/parts/clientRef/to
   await post(setup({provider: fakeProvider({fail: true})}).relay, 'photoreal', {image: IMG, prompt: secretPrompt}, W);
   const all = JSON.stringify(s.logs);
   for(const bad of [secretPrompt, ref, '문짝-ABC', 'fov', W, 'test-key-not-real', Buffer.from('fakepng').toString('base64')]) assert.ok(!all.includes(bad), 'log leaks ' + bad);
-  const allowed = new Set(['endpoint', 'method', 'status', 'uid', 'width', 'height', 'bytes', 'cost_usd', 'provider_request_id', 'error', 'ms']);
+  const allowed = new Set(['endpoint', 'method', 'status', 'uid', 'width', 'height', 'bytes', 'cost_usd', 'provider_request_id', 'error', 'ms', 'charged_on_failure', 'store']);
   s.logs.forEach(e => Object.keys(e).forEach(k => assert.ok(allowed.has(k), 'unexpected log field ' + k)));
   assert.equal(s.logs[0].uid, 'h_w1'); assert.equal(s.logs[0].provider_request_id, 'req_123'); assert.equal(s.logs[1].error, 'mask_mismatch');
 });
