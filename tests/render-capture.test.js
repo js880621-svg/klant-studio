@@ -150,17 +150,20 @@ test('V.snap(id:true): 2048×1536이 실패하면 1536×1152로 한 번 다시 �
   assert.deepEqual(g.sizeNow(), {x: 800, y: 500}); assert.equal(api2.V.mode, 'design'); assert.equal(api2.V.scene.background, 'bg-design'); assert.equal(api2.V.r.toneMapping, 'aces'); assert.equal(g.sc.disc.visible, true);
 });
 
-test('V.snap(id:true): 16배수·긴 변 2048 검사, 부위 128개 초과면 캡처 거부, id 없는 호출은 예전처럼 문자열(jpeg 기본)', () => {
+test('V.snap(id:true): 16배수·긴 변 2048 검사, 부위 128개 초과면 ID 맵만 생략(meta.idSkipped), id 없는 호출은 예전처럼 문자열(jpeg 기본)', () => {
   const api = viewer(), {V, context} = api, f = capturable(api);
   assert.throws(() => V.snap(2050, 1536, {id: true}), /16의 배수/);
   assert.throws(() => V.snap(2048, 1540, {id: true}), /16의 배수/);
   assert.throws(() => V.snap(2064, 1536, {id: true}), /2048/);
   assert.throws(() => V.snap(4112, 1536, {id: true}), /4096/);
+  assert.equal(f.log.filter(x => x.render).length, 0, '크기 검사에 걸리면 렌더하지 않는다');
   context.S.cur.parts = Array.from({length: 125}, (_, i) => ({id: 'p' + i, type: 'shelf', x: 0, y: i * 10, w: 900, d: 400}));   /* 면 4개 + 125 = 129 */
-  assert.throws(() => V.snap(2048, 1536, {id: true}), /128/);
-  assert.equal(f.log.filter(x => x.render).length, 0, '거부 때는 렌더하지 않는다');
+  const over = V.snap(2048, 1536, {mode: 'render', id: true, preset: '4:3'});
+  assert.equal(over.beauty, 'data:image/png;base64,BEAUTY'); assert.equal(over.id, null); assert.equal(over.map, null); assert.deepEqual(plain(over.meta.idSkipped), {count: 129, limit: 128});
+  assert.deepEqual(plain(over.meta.size), [2048, 1536]); assert.equal(over.cam.fov, 40);
+  assert.equal(f.log.filter(x => x.render).length, 1, '한도 초과: beauty 1회만, ID 패스 없음'); assert.equal(f.put.length, 0); assert.equal(V.mode, 'design'); assert.equal(f.sc.disc.visible, true);
   context.S.cur.parts = context.S.cur.parts.slice(0, 124);
-  assert.equal(V.snap(2048, 1536, {mode: 'render', id: true}).map.entries.length, 128);
+  const full = V.snap(2048, 1536, {mode: 'render', id: true}); assert.equal(full.map.entries.length, 128); assert.ok(!('idSkipped' in full.meta)); assert.equal(f.log.filter(x => x.render).length, 3);
   const u = V.snap(640, 400, {cam: {pos: [1, 2, 3], tgt: [0, 1, 0], fov: 36}, mode: 'render', q: .72});
   assert.equal(u, 'data:image/jpeg;base64,BEAUTY'); assert.equal(f.log.filter(x => x === 'beauty:image/jpeg').length, 1);
   assert.equal(V.snap(640, 400, {type: 'image/png'}), 'data:image/png;base64,BEAUTY');
@@ -175,6 +178,27 @@ test('idEntries: 공간 면(바닥·천장·벽·걸레받이) 다음 부품 순
   assert.deepEqual(plain(list).slice(0, 4).map(e => e.id), ['floor', 'wall:far', 'ceiling', 'base'], 'floor 메쉬가 둘이어도 항목은 하나');
   assert.equal(list.length, 9); assert.ok(list.every(e => typeof e.id === 'string'));
   assert.deepEqual(plain(V.idEntries({parts: [{id: 7, type: 'post'}]})).slice(-1)[0], {id: '7', kind: 'part', name: '포스트 1'}, 'id는 문자열로');
+});
+
+test('가져온 벽(imported) 조각은 둘레 4면 외에 wall:inner 하나로 묶여 128 한도를 넘지 않는다', () => {
+  const {V, context} = viewer();
+  const position = () => ({x: 0, y: 0, z: 0, set(x, y, z){ Object.assign(this, {x, y, z}); }});
+  class Group{ constructor(){ this.children = []; this.userData = {}; this.position = position(); this.visible = true; } add(...items){ items.forEach(i => { i.parent = this; }); this.children.push(...items); } remove(o){ this.children = this.children.filter(x => x !== o); } traverse(f){ f(this); this.children.forEach(x => x.traverse(f)); } }
+  class Mesh extends Group{ constructor(geometry, material){ super(); this.isMesh = true; this.geometry = geometry; this.material = material; this.rotation = {}; } }
+  class Geometry{ constructor(...dims){ this.dims = dims; this.attributes = {uv: {count: 0}}; } dispose(){} }
+  class Material{ constructor(o){ Object.assign(this, o); this.userData = {}; } }
+  class Light extends Group{ constructor(){ super(); this.target = {position: position()}; this.shadow = {mapSize: {set(){}}, camera: {}}; } }
+  Object.assign(context.THREE, {Group, Mesh, LineSegments: Mesh, MeshStandardMaterial: Material, MeshBasicMaterial: Material, LineBasicMaterial: Material, PlaneGeometry: Geometry, BoxGeometry: Geometry, CircleGeometry: Geometry, EdgesGeometry: Geometry, SpotLight: Light, PointLight: Light});
+  context.WALLS = {white: ['White', '#fff']}; context.col = x => x; context.floorTex = () => ({repeat: {set(){}}});
+  const seg = (x0, x1, z0, z1, extra) => Object.assign({x0, x1, y0: 0, y1: 2700, z0, z1, g: 0}, extra);
+  context.wallBoxes = () => [seg(-100, 4100, -120, 0, {far: true}), seg(-100, 0, 0, 3000, {left: true}), seg(1000, 1120, 0, 1500, {g: 0}), seg(1000, 1120, 1600, 3000, {g: 0}), seg(2000, 2100, 0, 3000, {g: 1}), seg(4000, 4100, 0, 3000, {right: true})];
+  context.S.cur = {id: 'imp', wall: 'white', room: {w: 4000, d: 3000, h: 2700}, walls: {on: true}, parts: Array.from({length: 120}, (_, i) => ({id: 'p' + i, type: 'shelf'}))};
+  Object.assign(V, {ok: true, ctx: {mats: new Map()}, roomG: new Group(), lightsG: new Group(), world: new Group(), key: {position: position(), target: {position: position()}, shadow: {camera: {updateProjectionMatrix(){}}}}, spots: [], applyMode(){}});
+  V.buildRoom();
+  assert.deepEqual(V.wallG.children.map(o => o.userData.idKey), ['wall:far', 'wall:left', 'wall:inner', 'wall:inner', 'wall:inner', 'wall:right'], '조각마다 번호가 아니라 둘레 4면 + 안쪽 하나');
+  const list = plain(V.idEntries(context.S.cur)), walls = list.filter(e => e.kind === 'wall');
+  assert.deepEqual(walls.map(e => e.id + '|' + e.name), ['wall:far|정면 벽', 'wall:left|왼쪽 벽', 'wall:inner|안쪽 벽', 'wall:right|오른쪽 벽']);
+  assert.ok(list.length <= 128, '바닥·천장·벽 4 + 부품 120 = ' + list.length);
 });
 
 /* ───── 결과 무대(studio·video) — c_ui.js의 실제 applyStage·setStage·show를 가짜 화면 위에서 ───── */
@@ -219,6 +243,31 @@ test('결과 무대는 3D 상태를 바꾸지 않는다: 렌더링 → Render �
   assert.ok(!('stage' in a.S.cur), '무대는 저장 값(S.cur)에 들어가지 않는다');
 });
 
+test('공간 초기화: 치수·벽·배치·campath를 비우고 캡처를 닫으며(KS.lastCapture null), 되돌리기로 같은 장면이 돌아오면 캡처가 되살아난다', () => {
+  const calls = [], toasts = [], hash = p => JSON.stringify([p.room.w, p.room.d, p.room.h, (p.parts || []).map(x => x.id)]);
+  const cap = {beauty: 'data:image/png;base64,x', meta: {projectId: 'p1'}};
+  const ctx = {S: {stage: 'studio', stage3: 'render', cur: {id: 'p1', room: {w: 4000, d: 2500, h: 2600, walls: [{id: 'm1'}]}, wall: 'oak', walls: {on: true}, parts: [{id: 'a', type: 'post'}, {id: 'b', type: 'shelf'}], render: {cams: [{pos: [1]}]}, campath: {schema: 'klant-campath/1', points: [{t: 0}]}, acc: [{ref: 'x'}], name: '이름'}},
+    V: {ok: false, sceneHash: hash}, window: {KS: {lastCapture: cap}}, calls, toasts,
+    $$: () => [], inWork: () => true, blankProject: () => ({room: {w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}, wall: 'white'}), fmt: String, h: (tag, a) => a,
+    openDlg(title, body, foot){ ctx.dlg = {title, body, foot}; }, closeDlg(){ calls.push('closeDlg'); }, noteEdit(){ calls.push('noteEdit'); }, renderDesign(){ calls.push('renderDesign'); }, drawNow(){}, toast(m){ toasts.push(m); }, renderTop(){}
+  };
+  vm.createContext(ctx);
+  vm.runInContext(sourceBetween(ui, 'function applyStage(m){', '/* ───────── 치수 입력칸') + sourceBetween(ui, 'function resetRoom(){', '/* 입면에서 끌어 옮기기') + '\nthis.resetRoom = resetRoom; this.reviveCapture = reviveCapture;', ctx);
+  const before = JSON.parse(JSON.stringify(ctx.S.cur)), hashBefore = hash(before);
+  ctx.resetRoom(); assert.equal(ctx.dlg.title, '현재 공간 초기화'); assert.match(ctx.dlg.body[0].text, /영상 경로가 지워지고[\s\S]*부품 2개[\s\S]*Render 캡처도 닫힙니다/);
+  ctx.dlg.foot.find(b => b.text === '초기화').onclick();
+  const p = ctx.S.cur;
+  assert.deepEqual(plain(p.room), {w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}); assert.equal(p.wall, 'white'); assert.ok(!('walls' in p)); assert.deepEqual(plain(p.parts), []); assert.deepEqual(plain(p.render.cams), []);
+  assert.ok(!('campath' in p), 'Video 카메라 경로도 비운다'); assert.deepEqual(plain(p.acc), [{ref: 'x'}], '부속·이름은 둔다'); assert.equal(p.name, '이름');
+  assert.equal(ctx.window.KS.lastCapture, null, '캡처는 닫힌다'); assert.equal(ctx.window.KS.captureUndo.capture, cap); assert.deepEqual(plain(ctx.window.KS.captureUndo), {capture: plain(cap), hash: hashBefore, projectId: 'p1'});
+  assert.equal(ctx.S.stage, 'render', 'Render 무대에 있었으면 직전 3D 무대로'); assert.ok(calls.includes('noteEdit') && calls.includes('renderDesign') && calls.includes('closeDlg')); assert.match(toasts[0], /초기화했습니다/);
+  /* 다른 장면에서는 되살지 않고, 되돌리기로 초기화 전 장면이 돌아오면 되살아난다 */
+  assert.equal(ctx.reviveCapture(), false); assert.equal(ctx.window.KS.lastCapture, null);
+  ctx.S.cur = Object.assign(before, {id: 'other'}); assert.equal(ctx.reviveCapture(), false, '다른 프로젝트면 안 살린다');
+  ctx.S.cur.id = 'p1'; assert.equal(ctx.reviveCapture(), true); assert.equal(ctx.window.KS.lastCapture, cap); assert.equal(ctx.window.KS.captureUndo, null);
+  assert.equal(ctx.reviveCapture(), false, '두 번 살리지 않는다');
+});
+
 test('WebGL이 없어도 결과 무대 전환은 터지지 않고 KS.onStage는 불린다', () => {
   const a = stageHarness(); a.V.ok = false; a.window.KS.lastCapture = {};
   a.show('design'); assert.equal(a.S.stage, 'elev');
@@ -234,10 +283,15 @@ test('head.html: 결과 탭 두 묶음·마운트·캡처 주 버튼·공간 초
   assert.match(head, /<div class="more-actions">[\s\S]*?<button type="button" class="btn quiet" id="roomReset">현재 공간 초기화<\/button><\/div><\/details>/);
   assert.ok(head.indexOf('<script>window.KS = window.KS || {};</script>') < head.indexOf('three@0.147.0/build/three.min.js'), 'KS는 three.js·조각보다 먼저');
   assert.match(head, /\.stage-body\.video #gl\{height:58%\}/); assert.match(head, /\.stage-video\{top:auto;height:42%/);
+  assert.match(head, /\.design\[data-stage="studio"\] \.pal,\.design\[data-stage="studio"\] \.inspector\{display:none\}/, 'Render 무대는 양쪽 패널을 숨기고 전체 폭');
+  assert.match(head, /\.design\[data-stage="studio"\] \.stage,[^{]*\{grid-column:1 \/ -1\}/); assert.match(ui, /dz\.dataset\.stage = st;/);
   const list = /let js = \[([^\]]+)\]/.exec(build)[1].split(',').map(s => s.trim().replace(/'/g, ''));
   assert.deepEqual(list, ['a_core.js', 'b_view.js', 'c_site.js', 'c_wall.js', 'c_draw.js', 'c_workflow.js', 'c_plug.js', 'c_adjust.js', 'c_studio.js', 'c_video.js', 'c_ui.js']);
   list.forEach(f => assert.ok(fs.existsSync(path.join(root, 'src', f)), f));
   assert.match(ui, /window\.KS\.setStage = /); assert.match(ui, /K\.lastCapture = cap;[\s\S]*K\.studio\.open\(cap\); setStage\('studio'\)/);
-  assert.match(ui, /function resetRoom\(\)[\s\S]*blankProject\(\)[\s\S]*delete p\.walls; p\.parts = \[\];/);
+  assert.match(ui, /function resetRoom\(\)[\s\S]*blankProject\(\)[\s\S]*delete p\.walls; p\.parts = \[\]; p\.render\.cams = \[\]; delete p\.campath;/);
+  assert.match(head, /<p class="note" id="captureNote"><\/p>/); assert.ok(!/btnCapture" title="[^"]*2048/.test(head), '캡처 크기는 markup에 고정하지 않는다');
+  assert.match(ui, /const sz = V\.snapSize\(rd\.size\); \$\('#btnCapture'\)\.title = '현재 구도를 ' \+ sz\.w \+ '×' \+ sz\.h/); assert.match(ui, /화각 40° 기준이라 지금 화면과 구도가 조금 다를 수 있습니다/);
+  assert.match(ui, /부위가 ' \+ skip\.count \+ '개라 부위 선택은 쓸 수 없습니다\(한도 ' \+ skip\.limit \+ '\)\. 보정·저장은 됩니다\./); assert.match(ui, /function renderTop\(\)\{\n  reviveCapture\(\);/);
   assert.ok(!/S\.cur\.stage\s*=|cur\.stage\s*=/.test(ui), '무대는 저장 값에 넣지 않는다');
 });

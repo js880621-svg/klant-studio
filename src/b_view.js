@@ -341,7 +341,7 @@ V.buildRoom = function(){
   V.wallG = null;
   if(WB || customWalls){ V.wallG = new THREE.Group(); V.roomG.add(V.wallG); }
   if(WB){
-    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; me.userData.idKey = wallKey(me.userData.side, 'wall:' + (V.wallG.children.length + 1)); V.wallG.add(me); });
+    WB.forEach(b => { const me = box(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, wallM, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2); me.userData.side = {far:b.far,near:b.near,left:b.left,right:b.right}; me.userData.idKey = wallKey(me.userData.side, 'wall:inner'); V.wallG.add(me); });   /* 가져온 벽 조각(최대 4,000개)은 둘레 4면 외에는 'wall:inner' 하나로 묶는다 — 조각마다 id를 주면 ID 한도 128을 넘는다 */
   } else if(customWalls){
     rm.walls.forEach(w => { const dx = num(w.x2) - num(w.x1), dz = num(w.z2) - num(w.z1), len = Math.hypot(dx, dz); if(!len) return;
       wallSegments(w, rm.h).forEach(s => { const t = (s.start + s.end) / 2 / len, me = box(s.end - s.start, s.height, num(w.thickness), wallM, num(w.x1) + dx * t, s.base + s.height / 2, num(w.z1) + dz * t); me.rotation.y = -Math.atan2(dz, dx); me.userData.wallId = w.id; me.userData.side = {far:Math.abs(w.z1)<1&&Math.abs(w.z2)<1,near:Math.abs(w.z1-rm.d)<1&&Math.abs(w.z2-rm.d)<1,left:Math.abs(w.x1)<1&&Math.abs(w.x2)<1,right:Math.abs(w.x1-rm.w)<1&&Math.abs(w.x2-rm.w)<1}; me.userData.idKey = wallKey(me.userData.side, 'wall:' + w.id); V.wallG.add(me); });
@@ -469,7 +469,7 @@ V.snapSize = function(preset, maxTex){
 /* ───────── 캡처(Render로 보내기) 규격 — 3D디자인1팀 render-room-2026-12-11 §1·§3·§8 ─────────
    V.snap(w, h, o): o = {mode, cam, type, q, id, fov, preset, fallback}. 기존처럼 dataURL 문자열을 돌려주고(썸네일 호출 호환, 기본 jpeg),
    o.id가 참이면 캡처 규격으로 찍는다: PNG 기본, 16배수·긴 변 ≤ 2048, FOV 기본 40°(20–65°), 평면도 오버레이·공간 윤곽·외곽선·LED 디스크·선택 표시 숨김,
-   바깥 배경 중성 회색 #8a8a8a, 같은 카메라로 부위 ID 맵 1회 더 → {beauty, id, map, cam, meta}. 큰 크기가 실패하면 1536×1152로 한 번 다시 찍는다 */
+   바깥 배경 중성 회색 #8a8a8a, 같은 카메라로 부위 ID 맵 1회 더 → {beauty, id, map, cam, meta}. 큰 크기가 실패하면 1536×1152로 한 번 다시 찍고, 부위가 128개를 넘으면 ID 맵만 생략한다(id·map null, meta.idSkipped) */
 const ID_LIMIT = 128, ID_HUE = 137.508, ID_L = [50, 32, 68];
 function hslHex(h, s, l){
   h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
@@ -487,7 +487,7 @@ function sceneHash(p){
   return hsh.toString(16).padStart(8, '0');
 }
 const wallKey = (side, alt) => side && side.far ? 'wall:far' : side && side.near ? 'wall:near' : side && side.left ? 'wall:left' : side && side.right ? 'wall:right' : alt;
-const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
+const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽', 'wall:inner': '안쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
 /* 캡처 부위 목록(색 순서): 공간 면(바닥·천장·벽·걸레받이, roomG의 idKey) → 부품(p.parts 순서, 1색 = 1부품 = userData.partId). 개구부는 벽에 뚫린 구멍이라 따로 메쉬가 없다 */
 function idEntries(p){
   const list = [], seen = new Set(), add = (id, kind, name) => { if(id == null || seen.has(String(id))) return; seen.add(String(id)); list.push({id: String(id), kind, name}); };
@@ -524,7 +524,7 @@ function renderIdMap(w, hh, entries){
   }
 }
 /* Capture temporarily changes renderer/camera state. Always restore even on a failed export. */
-function snapOnce(w, hh, o, entries){
+function snapOnce(w, hh, o, entries, skip){
   const r = V.r, size = r.getSize(new THREE.Vector2()), pr = r.getPixelRatio();
   const keep = {aspect: V.cam.aspect, fov: V.cam.fov, cam: V.getCam(), mode: V.mode, mark: V.markG.visible, selection: V.selObjs.map(x => [x, x.visible]), bg: entries ? V.scene.background : null, hidden: []};
   const hide = obj => { if(obj && obj.visible){ keep.hidden.push(obj); obj.visible = false; } };
@@ -542,9 +542,10 @@ function snapOnce(w, hh, o, entries){
     V.cullWalls(); r.render(V.scene, V.cam);
     const beauty = V.canvas.toDataURL(o.type || (entries ? 'image/png' : 'image/jpeg'), o.q || .8);
     if(!entries) return beauty;
-    const idm = renderIdMap(w, hh, entries), cam = V.cameraSnapshot();
-    return {beauty, id: idm.png, map: {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries}, cam,
-      meta: {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback}};
+    const idm = skip ? null : renderIdMap(w, hh, entries), cam = V.cameraSnapshot();   /* 부위가 한도를 넘으면(skip) ID 맵만 생략한다 */
+    const meta = {projectId: S.cur.id, projectName: S.cur.name || '', capturedAt: new Date().toISOString(), camera: {pos: cam.pos, tgt: cam.tgt, fov: cam.fov}, size: [w, hh], sceneHash: sceneHash(S.cur), preset: o.preset || null, fallback: !!o.fallback};
+    if(skip) meta.idSkipped = skip;
+    return {beauty, id: idm ? idm.png : null, map: idm ? {schema: 'klant-idmap/1', width: w, height: hh, background: '#000000', entries: idm.entries} : null, cam, meta};
   } finally {
     keep.hidden.forEach(x => { x.visible = true; });   /* applyMode보다 먼저: 모드 복원이 디스크·윤곽 상자의 보임 여부를 다시 정한다 */
     if(V.mode !== keep.mode){ V.mode = keep.mode; V.applyMode(); }
@@ -558,12 +559,12 @@ V.snap = function(w, hh, o){
   if(!Number.isFinite(w) || !Number.isFinite(hh) || w < 1 || hh < 1 || w > 4096 || hh > 4096) throw new Error('출력 크기는 최대 4096px입니다.');
   if(!o.id) return snapOnce(w, hh, o);
   if(w % 16 || hh % 16 || Math.max(w, hh) > SNAP_LONG) throw new Error('캡처 크기는 16의 배수, 긴 변 ' + SNAP_LONG + 'px 이하여야 합니다.');
-  const entries = idEntries(S.cur);
-  if(entries.length > ID_LIMIT) throw new Error('부위가 ' + entries.length + '개라 ID 맵 한도(' + ID_LIMIT + '개)를 넘습니다. 부품을 줄이거나 나눠서 캡처하세요.');
-  try{ return snapOnce(w, hh, o, entries); }
+  /* 부위가 한도(128)를 넘어도 캡처는 한다: id·map은 null, meta.idSkipped = {count, limit} (Render 쪽은 부위 선택 도구만 숨긴다) */
+  const entries = idEntries(S.cur), skip = entries.length > ID_LIMIT ? {count: entries.length, limit: ID_LIMIT} : null;
+  try{ return snapOnce(w, hh, o, entries, skip); }
   catch(e){
     if(w === SNAP_FALLBACK[0] && hh === SNAP_FALLBACK[1]) throw e;
-    return snapOnce(SNAP_FALLBACK[0], SNAP_FALLBACK[1], Object.assign({}, o, {fallback: true}), entries);   /* 큰 크기 실패(메모리·컨텍스트) → 1536×1152로 한 번만 다시 */
+    return snapOnce(SNAP_FALLBACK[0], SNAP_FALLBACK[1], Object.assign({}, o, {fallback: true}), entries, skip);   /* 큰 크기 실패(메모리·컨텍스트) → 1536×1152로 한 번만 다시 */
   }
 };
 
