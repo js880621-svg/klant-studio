@@ -36,7 +36,7 @@ function harness(){
   vm.runInContext(core + '\n' + workflow + '\n' + setCurSource + '\n' + ui.slice(saveStart, saveEnd) + '\n' + defaultsUi +
     '\nfunction changed(){ reconcileAssembly(S.cur); noteEdit(); }' +
     '\nglobalThis.api={S,Store,HISTORY,historyBegin,noteEdit,historyStep,tidy,estimate,newPart,autoLayout,addBay,makeExample,partFromItem:typeof partFromItem==="function"?partFromItem:null,' +
-    'projectFinish,sameFinish,finishTarget,finishException,finishCounts,setProjectFinish,applyFinishAll,changeDefaults,askApplyAll,renderDefaults};\n})();', context);
+    'blankProject,saveCurrent,projectFinish,sameFinish,finishTarget,finishException,finishCounts,setProjectFinish,applyFinishAll,changeDefaults,askApplyAll,renderDefaults};\n})();', context);
   context.api.Store.mode = 'local';
   return Object.assign({}, context.api, {context, dialogs, toasts});
 }
@@ -184,4 +184,45 @@ test('부품 예외 표시(P-FINISH-EXCEPTION)·공통 사양 구역(S-DEFAULTS)
   assert.ok(JSON.stringify(g, (k, v) => k === 'listeners' ? undefined : v).includes('공통 따름 5개 · 예외 0개'));
   const e = h.renderDefaults({parts: []});
   assert.ok(JSON.stringify(e, (k, v) => k === 'listeners' ? undefined : v).includes('부품을 넣으면 공통 사양이 적용됩니다.'));
+});
+
+/* 개발3팀 PR #27 검토 필수-1·권고 2·3 */
+const fresh = h => { const np = h.blankProject({id: 'n1', name: '새 설계', manager: '담당', room: {w: 3200, d: 2000, h: 2400}}); h.autoLayout(np, 900); return np; };
+test('새 프로젝트: defaults를 만들 때 쓰고, 첫 포스트만 바꾸면 그 포스트만 예외(공통값이 옮겨가지 않음)', () => {
+  const h = harness(); catalog(h);
+  const np = fresh(h); same(np.defaults, {finish: 'titanium', ral: '#2f3a44', ralCode: ''});
+  h.S.cur = np; h.historyBegin();
+  const posts = np.parts.filter(x => x.type === 'post').sort((a, b) => a.x - b.x); posts[0].finish = 'rosegold'; h.noteEdit();
+  const n = np.parts.filter(h.finishTarget).length;
+  same(h.finishCounts(np), {target: n, follow: n - 1, exceptions: 1});
+  assert.equal(h.projectFinish(np).finish, 'titanium');
+});
+test('옛 프로젝트(defaults 없음): 첫 편집 때 편집 전 가장 왼쪽 포스트 마감으로 고정, 배열 순서와 무관', () => {
+  const h = harness(); catalog(h);
+  const p = h.tidy(room('rosegold')); p.parts.reverse();   /* 오른쪽 포스트가 배열 앞 */
+  p.parts.find(x => x.id === 'post2').finish = 'titanium';   /* 오른쪽 포스트만 다른 마감 */
+  assert.equal(h.projectFinish(p).finish, 'rosegold', '가장 왼쪽(post1) 기준');
+  h.S.cur = p; h.historyBegin();
+  p.parts.find(x => x.id === 'post1').finish = 'ral'; h.noteEdit();   /* 첫 편집: 왼쪽 포스트를 바꿈 */
+  assert.equal(p.defaults.finish, 'rosegold', '편집 전 추정값으로 고정');
+  same(h.finishCounts(p), {target: 5, follow: 3, exceptions: 2});
+  h.historyStep(false); assert.equal(h.S.cur.defaults, undefined, '되돌리면 원래대로 defaults 없음');
+});
+test('저장: 새 프로젝트 저장본에 defaults 있음, 옛 프로젝트를 편집 없이 저장하면 defaults 없음·부품·견적 같음', async () => {
+  const h = harness(); catalog(h); h.S.admin = true;
+  const np = fresh(h); h.S.cur = np; h.S.pSel = np.id; h.historyBegin(); h.S.dirty = true;
+  const a = await h.saveCurrent(); assert.ok(a && a.defaults && a.defaults.finish === 'titanium');
+  assert.equal((await h.Store.getProject('n1')).defaults.finish, 'titanium');
+  const raw = Object.assign(room('rosegold'), {manager: '담당'}), parts = JSON.stringify(raw.parts), est = JSON.stringify(h.estimate(raw));
+  const old = h.tidy(JSON.parse(JSON.stringify(raw))); h.S.cur = old; h.S.pSel = old.id; h.historyBegin(); h.S.dirty = true;
+  const r2 = await h.saveCurrent(); assert.ok(r2, JSON.stringify(h.toasts.at(-1))); const got = await h.Store.getProject(r2.id);
+  assert.equal(got.defaults, undefined); assert.equal(JSON.stringify(got.parts), parts); assert.equal(JSON.stringify(h.estimate(got)), est);
+});
+test('칸 추가: 새 포스트는 마지막 포스트가 아니라 공통값으로 시작', () => {
+  const h = harness(); catalog(h);
+  const np = fresh(h); h.S.cur = np; const posts = np.parts.filter(x => x.type === 'post').sort((a, b) => a.x - b.x);
+  posts.at(-1).finish = 'rosegold';   /* 마지막 포스트가 예외 */
+  np.room.w = 6000; assert.equal(h.addBay(np, 600), true, h.addBay.lastError);
+  const added = np.parts.filter(x => x.type === 'post').sort((a, b) => a.x - b.x).at(-1);
+  assert.notEqual(added.id, posts.at(-1).id); assert.equal(added.finish, 'titanium');
 });
