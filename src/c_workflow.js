@@ -220,6 +220,12 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
+/* 견적에 미확정 품목이 하나라도 있으면 고객 제안을 내지 않고, 어떤 품목인지 보여 준다(고객에게 금액이 빠진 제안이 나가지 않게) */
+function showUnresolved(list){
+  const body=h('div',null,h('p',{text:'단가나 품목이 정해지지 않은 항목이 있어 고객 제안을 발행하지 않았습니다. 아래 항목을 확정한 뒤 다시 발행하세요.'}));
+  list.forEach(x=>body.append(h('p',{class:'note',text:(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
+  openDlg('견적 미확정 '+list.length+'건',body);
+}
 /* proposalRefs:start — 고객 제안의 "참고" 이미지(사장 결정 2026-12-12): 프로젝트에 첨부한 Render 이미지 중 AI 결과만(ai:true),
    "가구·소품 추가"(aiTask 'add' 또는 noProposal) 결과와 작업 종류를 모르는 것(불러온 외부 이미지·예전 첨부, aiTask 없음)은 뺀다(개발3팀 N3).
    불러온 이미지는 사람이 "제안서 참고로 넣기"를 체크했을 때만 aiTask 'external'. 이미지 참조만 담고 견적(quote)에는 손대지 않는다. 최근 4장까지 */
@@ -232,6 +238,7 @@ async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
   const v=validateDesign(S.cur);if(v.errors.length)return toast('설계 점검 '+v.errors.length+'건을 먼저 수정하세요.');
+  const open=estimate(S.cur).unresolved;if(open.length)return showUnresolved(open);
   const p=S.cur;if(S.dirty){const saved=await saveCurrent();if(!saved||S.cur!==p||S.dirty)return toast('제안 기준 설계를 먼저 저장해 주세요.');}
   const pending=p.parts.map(q=>V.modelStatus?V.modelStatus(q):null).filter(s=>s&&['loading','error','mismatch','fixed'].includes(s.status));
   if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');

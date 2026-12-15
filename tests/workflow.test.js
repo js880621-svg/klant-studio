@@ -30,10 +30,10 @@ function harness(){
   document:{querySelector:query,querySelectorAll:()=>[],createElement:element,createTextNode:t=>({nodeType:3,textContent:String(t)}),activeElement:null},
   V:{ok:false},
   dwgFlush:async()=>{},dwgSaved:()=>{},toast:(...args)=>toasts.push(args),
-  openDlg:(title,body,foot)=>dialogs.push({title,body,foot}),closeDlg:()=>{},openInfo:()=>{},renderDesign:()=>{},
+  openDlg:(title,body,foot)=>dialogs.push({title,body,foot}),closeDlg:()=>{},openInfo:()=>{},renderDesign:()=>{},changed:()=>{},
  };
  vm.createContext(context);
- vm.runInContext(core+'\n'+workflow+'\n'+setCurSource+'\n'+saveSource+'\nglobalThis.api={S,Store,HISTORY,historyValue,historyBegin,noteEdit,historyStep,setCur,saveCurrent,issueData,estimate};\n})();',context);
+ vm.runInContext(core+'\n'+workflow+'\n'+setCurSource+'\n'+saveSource+'\nglobalThis.api={S,Store,HISTORY,historyValue,historyBegin,noteEdit,historyStep,setCur,saveCurrent,issueData,issueProposal,estimate};\n})();',context);
  const {S,Store}=context.api;Store.mode='local';S.admin=true;
  return {...context.api,context,memory,nodes,dialogs,toasts,timers};
 }
@@ -150,4 +150,25 @@ test('account switch while Firestore transaction awaits read aborts the pending 
  activate(h,project('p1'));const pending=h.saveCurrent();await gate.entered.promise;
  h.Store.uid='bob';const second=project('p2');activate(h,second);gate.wait.resolve();const result=await pending;
  assert.equal(result,null);assert.equal(db.docs.size,0);assert.equal(h.S.cur,second);assert.equal(h.Store.loadDraft('p1'),null);
+});
+
+function shown(node){return node==null?'':typeof node==='string'?node:[node.textContent||''].concat((node.children||[]).flat(9).map(shown)).join(' ');}
+
+test('a customer proposal is not published while a quote item is unresolved, and the items are listed',async()=>{
+ const h=harness(),p=project();p.revision=1;h.S.catalog=[{id:'item-s',code:'TEST-S',key:'shelf-wood',name:'단가 미등록 선반',unit:'EA',price:null}];
+ h.S.cur=p;h.S.dirty=false;
+ await h.issueProposal();
+ assert.equal((p.proposals||[]).length,0);
+ assert.equal(h.dialogs.length,1);
+ assert.match(h.dialogs[0].title,/미확정/);
+ assert.match(shown(h.dialogs[0].body),/TEST-S · 단가 확인 필요/);
+});
+
+test('a customer proposal with a fully confirmed quote is still published',async()=>{
+ const h=harness(),p=project();p.revision=1;catalogue(h,10000);
+ h.S.cur=p;h.S.dirty=false;
+ await h.issueProposal();
+ assert.equal((p.proposals||[]).length,1);
+ assert.equal(p.proposals[0].quote.total,10000);
+ assert.equal(h.dialogs.some(d=>/미확정/.test(d.title)),false);
 });
