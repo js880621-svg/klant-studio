@@ -601,7 +601,7 @@ function renderForm(body){
   };
   const bayPick = () => {
     const bs = bays(p), cur = bs.find(b => b.x === part.x && b.w === part.w);
-    return h('label', {class: 'fld'}, h('span', {text: '포스트 사이에 맞추기'}), h('span', {class: 'inp'}, h('select', {id: 'f_bay', value: cur ? String(cur.i) : 'free', onchange: e => { const b = bs[num(e.target.value, -1)]; if(b){ attachToBay(part,b); S.bay = b.i; changed(); }else{delete part.leftPostId;delete part.rightPostId;part.attachmentMode='free';changed();} }},
+    return h('label', {class: 'fld'}, h('span', {text: '포스트 사이에 맞추기'}), h('span', {class: 'inp'}, h('select', {id: 'f_bay', value: cur ? String(cur.i) : 'free', onchange: e => { const b = bs[num(e.target.value, -1)]; if(b){ attachToBay(part,b); S.bay = b.i; if(locked){ e.target.blur(); changed(); const el = $('#f_bay'); if(el) el.focus(); } else changed(); }else{delete part.leftPostId;delete part.rightPostId;part.attachmentMode='free';changed();} }},
       h('option', {value: 'free', text: '직접 입력'}), bs.map(b => h('option', {value: String(b.i), text: (b.i + 1) + '번 칸 (폭 ' + fmt(b.w) + ')'})))));
   };
   body.append(h('div', {class: 'group'}, h('button', {type: 'button', class: 'btn sm quiet', text: '← 품목 목록으로', onclick: () => { S.editing = false; renderPal(); }}), h('h2', {text: TYPE[part.type] + ' 세부 수정'})));
