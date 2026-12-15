@@ -421,17 +421,33 @@ function validateDesign(p){
     if(Array.isArray(c.incompatibleKeys) && c.incompatibleKeys.length){ const b = bayOfPart(p, part); if(b && inBay(p, b).some(q => q.id !== part.id && c.incompatibleKeys.includes(keyOf(q)))) push(errors, part, 'combination', '같은 칸의 부품 조합이 등록된 조건과 맞지 않습니다.'); }
     if(registeredNumber(c.mountPitch) && Number(c.mountPitch) > 0 && !isPost){ const q = (y - num(c.mountOrigin)) / Number(c.mountPitch); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'mount-pitch', '등록된 설치 간격 ' + c.mountPitch + 'mm에 맞춰 위치를 지정하세요.'); }
   }
-  const solids = all.filter(x => x.type !== 'post');
-  const box = part => { const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
+  /* 겹침 검사(입면 기준 x·높이, mm). 모든 부품이 같은 뒷벽에 붙으므로 깊이는 보지 않는다. 접촉(0.5mm 이하)은 겹침이 아니다.
+     오류마다 겹친 자리 overlap {x0,x1,y0,y1,w,h}를 붙여 평면·입면·3D가 같은 결과로 표시한다 */
+  const box = part => { if(part.type === 'post') return [num(part.x) - POST.w / 2, num(part.x) + POST.w / 2, 0, num(part.h)]; const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
+  const overlapOf = (a, b) => { const x0 = Math.max(a[0], b[0]), x1 = Math.min(a[1], b[1]), y0 = Math.max(a[2], b[2]), y1 = Math.min(a[3], b[3]); return x1 - x0 > .5 && y1 - y0 > .5 ? {x0, x1, y0, y1, w: Math.round((x1 - x0) * 10) / 10, h: Math.round((y1 - y0) * 10) / 10} : null; };
+  const nameOf = part => part.code || TYPE[part.type] || '부품', sizeText = o => '(겹친 자리 가로 ' + fmt(o.w) + ' × 높이 ' + fmt(o.h) + 'mm).';
+  const collide = (list, part, other, code, message, o) => { push(list, part, code, message + sizeText(o)); Object.assign(list[list.length - 1], {relatedPartId: other.id, overlap: o}); };
+  const solids = all.filter(x => x.type !== 'post'), postList = all.filter(x => x.type === 'post');
   for(let i = 0; i < solids.length; i++) for(let j = i + 1; j < solids.length; j++){
-    const a = box(solids[i]), b = box(solids[j]);
-    if(Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > .5 && Math.min(a[3], b[3]) - Math.max(a[2], b[2]) > .5){
-      push(errors, solids[i], 'collision', '다른 부품(' + (solids[j].code || TYPE[solids[j].type]) + ')과 겹칩니다.'); errors[errors.length - 1].relatedPartId = solids[j].id;
-    }
+    const o = overlapOf(box(solids[i]), box(solids[j]));
+    if(o) collide(errors, solids[i], solids[j], 'collision', '다른 부품(' + nameOf(solids[j]) + ')과 겹칩니다', o);
+  }
+  /* 부품 ↔ 포스트: 예전에는 보지 않아 포스트를 가로지르는 자유 배치 부품이 오류 0건이었다.
+     자기 연결 포스트(leftPostId/rightPostId)와의 폭 불일치는 attachment-span이 알리므로 여기서 빼고 */
+  for(const part of solids) for(const post of postList){
+    if(part.leftPostId === post.id || part.rightPostId === post.id) continue;
+    const o = overlapOf(box(part), box(post));
+    if(o) collide(errors, part, post, 'collision', '포스트(' + nameOf(post) + ')와 겹칩니다', o);
   }
   const ps = posts(p);
-  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ push(errors, ps[i], 'post-collision', '포스트가 다른 포스트와 겹칩니다.'); errors[errors.length - 1].relatedPartId = ps[i - 1].id; }
+  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ const o = overlapOf(box(ps[i]), box(ps[i - 1])) || {x0: ps[i].x - POST.w / 2, x1: ps[i - 1].x + POST.w / 2, y0: 0, y1: Math.min(num(ps[i].h), num(ps[i - 1].h)), w: 0, h: 0}; collide(errors, ps[i], ps[i - 1], 'post-collision', '포스트가 다른 포스트(' + nameOf(ps[i - 1]) + ')와 겹칩니다', o); }
   return {valid: errors.length === 0, errors, warnings, checks, issues: errors.concat(warnings)};
+}
+/* 겹침 오류(collision·post-collision)를 화면 표시용 쌍으로 모은다. 같은 쌍은 한 번만 */
+function overlapMarks(v){
+  const seen = new Set();
+  return ((v && v.errors) || []).filter(e => (e.code === 'collision' || e.code === 'post-collision') && e.relatedPartId && e.overlap).filter(e => { const k = [e.partId, e.relatedPartId].sort().join('|'); if(seen.has(k)) return false; seen.add(k); return true; })
+    .map(e => ({aId: e.partId, bId: e.relatedPartId, code: e.code, message: e.message, overlap: e.overlap}));
 }
 function proposalMove(p, id, patch){
   const baseline = clone(p); reconcileAssembly(baseline);
@@ -443,7 +459,7 @@ function proposalMove(p, id, patch){
   Object.assign(part, patch); reconcileAssembly(project);
   const result = validateDesign(project), affected = new Set([id]);
   baseline.parts.concat(project.parts).forEach(q => { if(q.leftPostId === id || q.rightPostId === id) affected.add(q.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const newErrors = result.errors.filter(e => !known.has(fingerprint(e)));
   const touches = e => affected.has(e.partId) || affected.has(e.relatedPartId);
@@ -491,18 +507,32 @@ function addBay(p, wInner, selectedItem){
     const last = ps[ps.length - 1], nx = last.x + Number(wInner) + POST.w;
     next.parts.push(newPart('post', Object.assign({x: nx, h: hgt, finish: last.finish, ral: last.ral, ralCode: last.ralCode}, ref)));
   }
-  const result = validateDesign(next);
-  if(!result.valid){ addBay.lastError = result.errors[0].message; return false; }
+  /* 이미 있던 오류(예: 다른 칸의 옛 겹침)는 칸 추가를 막지 않는다. 새로 생기는 오류만 막는다(proposalMove와 같은 규칙) */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => /collision/.test(e.code)) || added[0]; addBay.lastError = issueText(next, hit, /collision/.test(hit.code) ? '칸을 추가할 수 없습니다. ' : ''); return false; }
   p.parts = next.parts; return true;
 }
+/* 바꾸기 전 배치(연결 재계산 뒤)에 없던 오류만 돌려준다. 겹침처럼 상대가 있는 오류는 두 부품 쌍으로 비교한다 */
+function issueKey(e){ return JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]); }
+function newIssues(before, after){
+  const base = clone(before); reconcileAssembly(base);
+  const known = new Set(validateDesign(base).errors.map(issueKey));
+  return validateDesign(after).errors.filter(e => !known.has(issueKey(e)));
+}
+/* 안내 문구: 겹침이면 어느 부품이 무엇과 겹치는지 */
+function issueText(project, e, lead){ const part = (project.parts || []).find(q => q.id === e.partId), name = part ? (part.code ? TYPE[part.type] + ' ' + part.code : TYPE[part.type]) : '';
+  return lead + (name && /collision/.test(e.code) ? name + ': ' : '') + e.message; }
 function setBayWidth(p, i, wInner){
+  setBayWidth.lastError = '';
   if(!registeredNumber(wInner) || Number(wInner) <= 0) return false;
   const next = clone(p); reconcileAssembly(next); const b = bays(next)[i]; if(!b) return false;
   const delta = Number(wInner) - b.w; if(!delta) return true;
   const detachedRight = next.parts.filter(x => x.type !== 'post' && !x.leftPostId && midX(x) >= b.x1);
   posts(next).filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
   detachedRight.forEach(q => { q.x += delta; }); reconcileAssembly(next);
-  const result = validateDesign(next); if(!result.valid) return false;
+  /* 다른 칸의 옛 오류는 막지 않고 새 오류만 막는다. 새 겹침이 원인이면 그 문구(상대 부품 이름 포함)를 알린다 */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => e.code === 'collision' || e.code === 'post-collision'); setBayWidth.lastError = hit ? issueText(next, hit, '칸 폭을 바꿀 수 없습니다. ') : ''; return false; }
   p.parts = next.parts; return true;
 }
 function removeBay(p, i){
@@ -608,7 +638,7 @@ function currentCatalogItem(item){
 function catalogCandidateCheck(baseline, project, affectedIds){
   const before = validateDesign(baseline), checked = validateDesign(project), affected = new Set(affectedIds);
   project.parts.forEach(part => { if(affected.has(part.leftPostId) || affected.has(part.rightPostId)) affected.add(part.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const errors = checked.errors.filter(e => !known.has(fingerprint(e)) || affected.has(e.partId) || affected.has(e.relatedPartId));
   return {valid: !errors.length, errors, warnings: checked.warnings};

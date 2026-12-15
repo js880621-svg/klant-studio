@@ -585,7 +585,7 @@ function renderCtx(){
     c.append(h('button', {type: 'button', class: 'btn sm danger', text: '삭제', onclick: () => removePart(part.id)}));
   } else if(S.bay != null && bays(p)[S.bay]){
     const b = bays(p)[S.bay]; c.hidden = false;
-    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast('공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
+    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
       h('button', {type: 'button', class: 'btn sm danger', text: '칸 삭제', onclick: () => { const keep = clone(p.parts); removeBay(p, b.i); const n = bays(p).length; S.bay = n ? Math.min(b.i, n - 1) : null; changed(); toast((b.i + 1) + '번 칸을 지웠습니다.', '되돌리기', () => { p.parts = keep; changed(); }); }}));
   } else c.hidden = true;
 }
@@ -834,12 +834,14 @@ function renderElev(){
     if(x.id === S.sel) g.append(svg('rect', {x: bb[0] - 14, y: bb[1] - 14, width: bb[2] + 28, height: bb[3] + 28, fill: 'none', stroke: ELEV.drag&&ELEV.drag.preview?(ELEV.drag.preview.valid?'#2871c7':'#c33232'):'#e9a23b', 'stroke-width': 9, 'stroke-dasharray': '26 14'}));
     root.append(g);
   });
+  /* 남아 있는 겹침 자리(끄는 중이면 후보 배치의 검사 결과) */
+  overlapSvg(root, overlapMarks(ELEV.drag && ELEV.drag.preview || validateDesign(p)).map(m => ({x: m.overlap.x0, y: Y(m.overlap.y1), w: m.overlap.x1 - m.overlap.x0, h: m.overlap.y1 - m.overlap.y0, aId: m.aId, bId: m.bId, message: m.message})), fs);
   const dimH = (x0, x1, y, s, size) => { const t = T((x0 + x1) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(x0, y, x1, y), ln(x0, y - 24, x0, y + 24), ln(x1, y - 24, x1, y + 24), t); return t; };
   const dimV = (x, y0, y1, s) => { const t = T(x - 22, Y((y0 + y1) / 2), s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + Y((y0 + y1) / 2) + ')'); root.append(ln(x, Y(y0), x, Y(y1)), ln(x - 24, Y(y0), x + 24, Y(y0)), ln(x - 24, Y(y1), x + 24, Y(y1)), t); return t; };
   /* 치수 글자 옆에 입력칸을 붙인다(가로 치수는 오른쪽, 세로 치수는 아래). 값을 치면 바로 반영된다 */
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, -120, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'h', kind: 'v', el: dimV(-170, 0, H, fmt(H)), v: H}, roomDim('h')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, H + 130, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   if(ps.length){
     const top = Math.max.apply(null, ps.map(q => q.h));
     marks.push({id: 'post', kind: 'v', el: dimV(W + 200, 0, top, '포스트 ' + fmt(top)), v: top, lo: 600, hi: rm.h, label: '포스트 높이', apply: v => { ps.forEach(q => { q.h = v; }); changed(); }});
@@ -849,6 +851,7 @@ function renderElev(){
   root.append(T(0, H + padB - 60, '정면 입면 · 단위 mm · 조명 12V (1M : 10W) · 조명 합계 ' + (Math.round(e.ledLen / 10) / 100) + 'm, ' + (Math.round(e.ledW * 10) / 10) + 'W', {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 /* 입면 위의 치수 입력칸: 그림은 매번 새로 그리지만 입력칸은 그대로 두어, 치는 도중에 초점을 잃지 않는다 */
 const DIMIN = new Map();
@@ -900,14 +903,19 @@ function renderInteractivePlan(){
     if(dep) root.append(T(b.x + b.w / 2, zb + dep + fs, '깊이 ' + fmt(dep), {size: fs * .75, fill: '#6f6d69'}));
   });
   ps.forEach(q => root.append(svg('rect', {x: q.x - POST.w / 2, y: POST.gap, width: POST.w, height: POST.d, fill: '#000'})));
+  /* 남아 있는 겹침 자리: 가로는 겹친 폭, 세로(깊이)는 두 부품이 차지하는 앞뒤 범위 */
+  const planZ = q => q.type === 'post' ? [POST.gap, POST.gap + POST.d] : [zb, zb + (q.type === 'hanger' ? num(q.z, 280) + 13 : Math.max(num(q.d, 0), 40))];
+  overlapSvg(root, overlapMarks(validateDesign(p)).map(m => { const a = planZ(partById(m.aId) || {}), b = planZ(partById(m.bId) || {}), za = Math.min(a[0], b[0]), zz = Math.max(a[1], b[1]);
+    return {x: m.overlap.x0, y: za, w: m.overlap.x1 - m.overlap.x0, h: zz - za, aId: m.aId, bId: m.bId, message: m.message}; }), fs);
   const dimH = (xa, xb, y, s, size) => { const t = T((xa + xb) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(xa, y, xb, y), ln(xa, y - 24, xa, y + 24), ln(xb, y - 24, xb, y + 24), t); return t; };
   const dimV = (x, ya, yb, s) => { const t = T(x - 22, (ya + yb) / 2, s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + (ya + yb) / 2 + ')'); root.append(ln(x, ya, x, yb), ln(x - 24, ya, x + 24, ya), ln(x - 24, yb, x + 24, yb), t); return t; };
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, z0 - 130, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'd', kind: 'v', el: dimV(x0 - 170, 0, D, fmt(D)), v: D}, roomDim('d')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, z1 + 140, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
