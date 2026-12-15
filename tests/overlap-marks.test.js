@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/a_core.js'), 'utf8')
 function app(){
   const ctx = {console, Date, Math};
   vm.createContext(ctx);
-  vm.runInContext(source + '\nglobalThis.api={S,reconcileAssembly,validateDesign,proposalMove,estimate,overlapMarks};})();', ctx);
+  vm.runInContext(source + '\nglobalThis.api={S,reconcileAssembly,validateDesign,proposalMove,estimate,overlapMarks,setBayWidth,addBay,bays};})();', ctx);
   return ctx.api;
 }
 const catalogue = () => [{id:'post',key:'post',code:'POST',name:'샘플 포스트',unit:'M',price:100,sample:true},{id:'shelf',key:'shelf-wood',code:'SHELF',name:'샘플 선반',unit:'EA',price:1000,sample:true}];
@@ -28,10 +28,39 @@ test('parts attached between their own posts touch but do not collide', () => {
   const a = app(); a.S.catalog = catalogue(); const p = project(); a.reconcileAssembly(p);
   assert.equal(a.validateDesign(p).errors.filter(e => /collision/.test(e.code)).length, 0);
 });
-test('free shelf above post height does not collide; drawer below does', () => {
+test('free shelf above post height does not collide with the post', () => {
   const a = app(); a.S.catalog = catalogue(); const p = project(); p.room.h = 2700;
   p.parts.push({id:'F',type:'shelf',x:1000,w:400,y:2600,d:400,mat:'wood',code:'SHELF',attachmentMode:'free'});
   assert.equal(a.validateDesign(p).errors.filter(e => e.code === 'collision').length, 0);
+});
+test('free drawer crossing a post collides with the post', () => {
+  const a = app(); a.S.catalog = catalogue(); const p = project();
+  p.parts.push({id:'DR',type:'drawer',x:1000,w:400,y:150,h:560,d:450,rows:3,mat:'wood',code:'DR',attachmentMode:'free'});
+  const c = a.validateDesign(p).errors.filter(e => e.code === 'collision');
+  assert.equal(c.length, 1); assert.equal(c[0].partId, 'DR'); assert.equal(c[0].relatedPartId, 'R');
+  assert.deepEqual(plain(c[0].overlap), {x0:1080,x1:1120,y0:150,y1:710,w:40,h:560});
+});
+test('touch tolerance: 0.5mm into a post is contact, 0.6mm is a collision', () => {
+  const a = app(); a.S.catalog = catalogue(); const face = 1100 - 20;   /* R 포스트 왼쪽 면 x 1080 */
+  const edge = d => { const p = project(); p.parts.push({id:'F',type:'shelf',x:face + d - 400,w:400,y:1200,d:400,mat:'wood',code:'SHELF',attachmentMode:'free'}); return a.validateDesign(p).errors.filter(e => e.code === 'collision').length; };
+  assert.equal(edge(0), 0); assert.equal(edge(.5), 0); assert.equal(edge(.6), 1);
+});
+test('shrinking a bay onto a free shelf fails with the overlap reason; an old overlap elsewhere does not block other bays', () => {
+  const a = app(); a.S.catalog = catalogue(); const p = project(); a.reconcileAssembly(p);
+  p.parts.push({id:'R2',type:'post',x:2000,h:2400,code:'POST'});
+  p.parts.push({id:'F',type:'shelf',x:1120,w:860,y:1200,d:400,mat:'wood',code:'FREE',attachmentMode:'free'});
+  assert.equal(a.validateDesign(p).errors.filter(e => /collision/.test(e.code)).length, 0);
+  const before = JSON.stringify(p);
+  assert.equal(a.setBayWidth(p, 1, 800), false);
+  assert.match(a.setBayWidth.lastError, /^칸 폭을 바꿀 수 없습니다\. 선반 FREE: 포스트\(POST\)와 겹칩니다/);
+  assert.equal(JSON.stringify(p), before, 'failed change leaves the project untouched');
+  /* 옛 겹침 1건(F ↔ R2)이 남아 있어도 다른 칸의 폭 변경과 칸 추가는 된다 */
+  p.parts.find(q => q.id === 'F').x = 1150;
+  assert.equal(a.validateDesign(p).errors.filter(e => e.code === 'collision').length, 1);
+  assert.equal(a.setBayWidth(p, 0, 800), true); assert.equal(a.setBayWidth.lastError, '');
+  assert.equal(a.bays(p)[0].w, 800);
+  assert.equal(a.addBay(p, 800), true, a.addBay.lastError);
+  assert.equal(a.validateDesign(p).errors.filter(e => e.code === 'collision').length, 1, 'the old overlap is still reported, not hidden');
 });
 test('moving a free shelf onto a post is now blocked', () => {
   const a = app(); a.S.catalog = catalogue(); const p = project();

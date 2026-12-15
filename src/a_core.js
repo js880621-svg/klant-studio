@@ -412,7 +412,7 @@ function proposalMove(p, id, patch){
   Object.assign(part, patch); reconcileAssembly(project);
   const result = validateDesign(project), affected = new Set([id]);
   baseline.parts.concat(project.parts).forEach(q => { if(q.leftPostId === id || q.rightPostId === id) affected.add(q.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const newErrors = result.errors.filter(e => !known.has(fingerprint(e)));
   const touches = e => affected.has(e.partId) || affected.has(e.relatedPartId);
@@ -460,18 +460,32 @@ function addBay(p, wInner, selectedItem){
     const last = ps[ps.length - 1], nx = last.x + Number(wInner) + POST.w;
     next.parts.push(newPart('post', Object.assign({x: nx, h: hgt, finish: last.finish, ral: last.ral, ralCode: last.ralCode}, ref)));
   }
-  const result = validateDesign(next);
-  if(!result.valid){ addBay.lastError = result.errors[0].message; return false; }
+  /* 이미 있던 오류(예: 다른 칸의 옛 겹침)는 칸 추가를 막지 않는다. 새로 생기는 오류만 막는다(proposalMove와 같은 규칙) */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => /collision/.test(e.code)) || added[0]; addBay.lastError = issueText(next, hit, /collision/.test(hit.code) ? '칸을 추가할 수 없습니다. ' : ''); return false; }
   p.parts = next.parts; return true;
 }
+/* 바꾸기 전 배치(연결 재계산 뒤)에 없던 오류만 돌려준다. 겹침처럼 상대가 있는 오류는 두 부품 쌍으로 비교한다 */
+function issueKey(e){ return JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]); }
+function newIssues(before, after){
+  const base = clone(before); reconcileAssembly(base);
+  const known = new Set(validateDesign(base).errors.map(issueKey));
+  return validateDesign(after).errors.filter(e => !known.has(issueKey(e)));
+}
+/* 안내 문구: 겹침이면 어느 부품이 무엇과 겹치는지 */
+function issueText(project, e, lead){ const part = (project.parts || []).find(q => q.id === e.partId), name = part ? (part.code ? TYPE[part.type] + ' ' + part.code : TYPE[part.type]) : '';
+  return lead + (name && /collision/.test(e.code) ? name + ': ' : '') + e.message; }
 function setBayWidth(p, i, wInner){
+  setBayWidth.lastError = '';
   if(!registeredNumber(wInner) || Number(wInner) <= 0) return false;
   const next = clone(p); reconcileAssembly(next); const b = bays(next)[i]; if(!b) return false;
   const delta = Number(wInner) - b.w; if(!delta) return true;
   const detachedRight = next.parts.filter(x => x.type !== 'post' && !x.leftPostId && midX(x) >= b.x1);
   posts(next).filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
   detachedRight.forEach(q => { q.x += delta; }); reconcileAssembly(next);
-  const result = validateDesign(next); if(!result.valid) return false;
+  /* 다른 칸의 옛 오류는 막지 않고 새 오류만 막는다. 새 겹침이 원인이면 그 문구(상대 부품 이름 포함)를 알린다 */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => e.code === 'collision' || e.code === 'post-collision'); setBayWidth.lastError = hit ? issueText(next, hit, '칸 폭을 바꿀 수 없습니다. ') : ''; return false; }
   p.parts = next.parts; return true;
 }
 function removeBay(p, i){
@@ -577,7 +591,7 @@ function currentCatalogItem(item){
 function catalogCandidateCheck(baseline, project, affectedIds){
   const before = validateDesign(baseline), checked = validateDesign(project), affected = new Set(affectedIds);
   project.parts.forEach(part => { if(affected.has(part.leftPostId) || affected.has(part.rightPostId)) affected.add(part.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const errors = checked.errors.filter(e => !known.has(fingerprint(e)) || affected.has(e.partId) || affected.has(e.relatedPartId));
   return {valid: !errors.length, errors, warnings: checked.warnings};

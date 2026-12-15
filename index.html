@@ -877,7 +877,7 @@ function proposalMove(p, id, patch){
   Object.assign(part, patch); reconcileAssembly(project);
   const result = validateDesign(project), affected = new Set([id]);
   baseline.parts.concat(project.parts).forEach(q => { if(q.leftPostId === id || q.rightPostId === id) affected.add(q.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const newErrors = result.errors.filter(e => !known.has(fingerprint(e)));
   const touches = e => affected.has(e.partId) || affected.has(e.relatedPartId);
@@ -925,18 +925,32 @@ function addBay(p, wInner, selectedItem){
     const last = ps[ps.length - 1], nx = last.x + Number(wInner) + POST.w;
     next.parts.push(newPart('post', Object.assign({x: nx, h: hgt, finish: last.finish, ral: last.ral, ralCode: last.ralCode}, ref)));
   }
-  const result = validateDesign(next);
-  if(!result.valid){ addBay.lastError = result.errors[0].message; return false; }
+  /* 이미 있던 오류(예: 다른 칸의 옛 겹침)는 칸 추가를 막지 않는다. 새로 생기는 오류만 막는다(proposalMove와 같은 규칙) */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => /collision/.test(e.code)) || added[0]; addBay.lastError = issueText(next, hit, /collision/.test(hit.code) ? '칸을 추가할 수 없습니다. ' : ''); return false; }
   p.parts = next.parts; return true;
 }
+/* 바꾸기 전 배치(연결 재계산 뒤)에 없던 오류만 돌려준다. 겹침처럼 상대가 있는 오류는 두 부품 쌍으로 비교한다 */
+function issueKey(e){ return JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]); }
+function newIssues(before, after){
+  const base = clone(before); reconcileAssembly(base);
+  const known = new Set(validateDesign(base).errors.map(issueKey));
+  return validateDesign(after).errors.filter(e => !known.has(issueKey(e)));
+}
+/* 안내 문구: 겹침이면 어느 부품이 무엇과 겹치는지 */
+function issueText(project, e, lead){ const part = (project.parts || []).find(q => q.id === e.partId), name = part ? (part.code ? TYPE[part.type] + ' ' + part.code : TYPE[part.type]) : '';
+  return lead + (name && /collision/.test(e.code) ? name + ': ' : '') + e.message; }
 function setBayWidth(p, i, wInner){
+  setBayWidth.lastError = '';
   if(!registeredNumber(wInner) || Number(wInner) <= 0) return false;
   const next = clone(p); reconcileAssembly(next); const b = bays(next)[i]; if(!b) return false;
   const delta = Number(wInner) - b.w; if(!delta) return true;
   const detachedRight = next.parts.filter(x => x.type !== 'post' && !x.leftPostId && midX(x) >= b.x1);
   posts(next).filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
   detachedRight.forEach(q => { q.x += delta; }); reconcileAssembly(next);
-  const result = validateDesign(next); if(!result.valid) return false;
+  /* 다른 칸의 옛 오류는 막지 않고 새 오류만 막는다. 새 겹침이 원인이면 그 문구(상대 부품 이름 포함)를 알린다 */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => e.code === 'collision' || e.code === 'post-collision'); setBayWidth.lastError = hit ? issueText(next, hit, '칸 폭을 바꿀 수 없습니다. ') : ''; return false; }
   p.parts = next.parts; return true;
 }
 function removeBay(p, i){
@@ -1042,7 +1056,7 @@ function currentCatalogItem(item){
 function catalogCandidateCheck(baseline, project, affectedIds){
   const before = validateDesign(baseline), checked = validateDesign(project), affected = new Set(affectedIds);
   project.parts.forEach(part => { if(affected.has(part.leftPostId) || affected.has(part.rightPostId)) affected.add(part.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const errors = checked.errors.filter(e => !known.has(fingerprint(e)) || affected.has(e.partId) || affected.has(e.relatedPartId));
   return {valid: !errors.length, errors, warnings: checked.warnings};
@@ -6133,7 +6147,7 @@ function renderCtx(){
     c.append(h('button', {type: 'button', class: 'btn sm danger', text: '삭제', onclick: () => removePart(part.id)}));
   } else if(S.bay != null && bays(p)[S.bay]){
     const b = bays(p)[S.bay]; c.hidden = false;
-    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast('공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
+    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
       h('button', {type: 'button', class: 'btn sm danger', text: '칸 삭제', onclick: () => { const keep = clone(p.parts); removeBay(p, b.i); const n = bays(p).length; S.bay = n ? Math.min(b.i, n - 1) : null; changed(); toast((b.i + 1) + '번 칸을 지웠습니다.', '되돌리기', () => { p.parts = keep; changed(); }); }}));
   } else c.hidden = true;
 }
@@ -6333,7 +6347,7 @@ function renderElev(){
   /* 치수 글자 옆에 입력칸을 붙인다(가로 치수는 오른쪽, 세로 치수는 아래). 값을 치면 바로 반영된다 */
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, -120, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'h', kind: 'v', el: dimV(-170, 0, H, fmt(H)), v: H}, roomDim('h')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, H + 130, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   if(ps.length){
     const top = Math.max.apply(null, ps.map(q => q.h));
     marks.push({id: 'post', kind: 'v', el: dimV(W + 200, 0, top, '포스트 ' + fmt(top)), v: top, lo: 600, hi: rm.h, label: '포스트 높이', apply: v => { ps.forEach(q => { q.h = v; }); changed(); }});
@@ -6402,7 +6416,7 @@ function renderInteractivePlan(){
   const dimV = (x, ya, yb, s) => { const t = T(x - 22, (ya + yb) / 2, s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + (ya + yb) / 2 + ')'); root.append(ln(x, ya, x, yb), ln(x - 24, ya, x + 24, ya), ln(x - 24, yb, x + 24, yb), t); return t; };
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, z0 - 130, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'd', kind: 'v', el: dimV(x0 - 170, 0, D, fmt(D)), v: D}, roomDim('d')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, z1 + 140, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
