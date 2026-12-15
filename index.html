@@ -202,7 +202,7 @@ body.locked .top, body.locked #main{display:none}
 /* 치수 입력칸: 공간 막대와 입면의 치수 옆에 같은 모양으로 쓴다 */
 .dimin{width:60px;height:28px;border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:0 6px;text-align:right;font-weight:800;font-size:var(--fs-small)} .dimin:hover{border-color:var(--mute)} .dimin:focus{border-color:var(--ink);outline:0} .dimin.bad{border-color:var(--danger);color:var(--danger)}
 .rooms{display:inline-flex;align-items:center;gap:6px;font-weight:800;white-space:nowrap}
-.dims{position:absolute;inset:0;pointer-events:none;overflow:hidden} .dims .dimin{position:absolute;pointer-events:auto;width:58px;height:26px} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
+.dims{position:absolute;inset:0;pointer-events:none;overflow:hidden} .ovl{position:absolute;inset:0;pointer-events:none} .ovl-b{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:transparent;pointer-events:auto;cursor:pointer;display:flex;align-items:center;justify-content:center} .ovl-b::before{content:'!';display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-weight:800;font-size:var(--fs-small)} .ovl-b:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:50%} .dims .dimin{position:absolute;pointer-events:auto;width:58px;height:26px} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
 .cams{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .lines{display:grid} .lines h3{font-size:var(--fs-small);font-weight:600;color:var(--mute);padding:10px 0 4px;border-bottom:1px solid var(--line)} .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)} .line b{font-weight:600} .line .amt{font-weight:800;text-align:right} .line span{font-size:var(--fs-small);color:var(--mute);grid-column:1/-1;display:flex;gap:8px;align-items:center}
 .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden} .step button{border:0;background:none;width:24px;height:22px;cursor:pointer;font-weight:800}
@@ -3341,14 +3341,31 @@ function overlapSvg(root,rects,fs){
   const id='ovh'+(++OVERLAP_SVG), defs=svg('defs'), pat=svg('pattern',{id,patternUnits:'userSpaceOnUse',width:36,height:36,patternTransform:'rotate(45)'});
   pat.append(svg('line',{x1:0,y1:0,x2:0,y2:36,stroke:'#000','stroke-width':7})); defs.append(pat); root.append(defs);
   rects.forEach(r=>{
-    const min=Math.max(40,fs*.6), w=Math.max(r.w,min), hh=Math.max(r.h,min), x=r.x-(w-r.w)/2, y=r.y-(hh-r.h)/2, rad=fs*.8;
+    const min=Math.max(40,fs*.6), w=Math.max(r.w,min), hh=Math.max(r.h,min), x=r.x-(w-r.w)/2, y=r.y-(hh-r.h)/2;
     const g=svg('g',{class:'overlap-mark','data-parts':r.aId+' '+r.bId});
     g.append(svg('rect',{x,y,width:w,height:hh,fill:'url(#'+id+')',stroke:'#000','stroke-width':6,'stroke-dasharray':'18 10',style:'pointer-events:none'}));
-    const badge=svg('g',{class:'overlap-badge',role:'button','aria-label':r.message,style:'cursor:pointer'},svg('title',null,r.message));
-    badge.append(svg('circle',{cx:x+w,cy:y,r:rad,fill:'#000'}),svg('text',{x:x+w,y:y+rad*.36,'font-size':rad*1.1,'font-weight':800,'text-anchor':'middle',fill:'#fff'},'!'));
-    badge.addEventListener('click',ev=>{ev.stopPropagation();select(r.aId);});
-    g.append(badge); root.append(g);
+    /* "!" 배지는 HTML 버튼으로 도면 위(치수 입력칸보다 위)에 화면 픽셀 크기로 올린다: 지름 24px, 누르는 영역 44px.
+       SVG는 무대 크기에 맞춰 줄어들므로 SVG 안에 그리면 휴대폰에서 몇 px로 작아진다. 여기서는 자리(anchor)만 남긴다 */
+    g.append(svg('circle',{class:'overlap-anchor',cx:x+w,cy:y,r:0,'data-a':r.aId,'data-msg':r.message}));
+    root.append(g);
   });
+}
+function placeOverlapBadges(root){
+  const dims=$('#dims'); if(!dims) return;
+  let layer=$('#overlapBadges'); if(!layer){ layer=h('div',{id:'overlapBadges',class:'ovl'}); }
+  dims.append(layer); layer.textContent='';   /* 맨 뒤에 붙여 치수 입력칸보다 위에 둔다 */
+  const anchors=root?Array.from(root.querySelectorAll('.overlap-anchor')):[], m=anchors.length&&root.getScreenCTM&&root.getScreenCTM(), o=layer.getBoundingClientRect();
+  if(!m||!o.width) return;
+  const placed=[];
+  anchors.forEach(an=>{
+    const pt=new DOMPoint(Number(an.getAttribute('cx')),Number(an.getAttribute('cy'))).matrixTransform(m);
+    let x=clamp(pt.x-o.left,22,o.width-22), y=clamp(pt.y-o.top,22,o.height-22);
+    for(let n=0;n<8&&placed.some(q=>Math.hypot(q[0]-x,q[1]-y)<46);n++) y=y+46>o.height-22?y-46:y+46;   /* 배지끼리 누르는 영역이 겹치지 않게 비켜 놓는다 */
+    placed.push([x,y]); const msg=an.getAttribute('data-msg'), id=an.getAttribute('data-a');
+    const b=h('button',{type:'button',class:'ovl-b','aria-label':msg,title:msg,onclick:ev=>{ev.stopPropagation();select(id);}});
+    b.style.left=Math.round(x)+'px'; b.style.top=Math.round(y)+'px'; layer.append(b);
+  });
+  if(!placeOverlapBadges.ro&&typeof ResizeObserver==='function'){placeOverlapBadges.ro=new ResizeObserver(()=>{const r=$('#elev svg');if(r&&!$('#dims').hidden)placeOverlapBadges(r);});placeOverlapBadges.ro.observe(dims);}
 }
 function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){
@@ -6357,6 +6374,7 @@ function renderElev(){
   root.append(T(0, H + padB - 60, '정면 입면 · 단위 mm · 조명 12V (1M : 10W) · 조명 합계 ' + (Math.round(e.ledLen / 10) / 100) + 'm, ' + (Math.round(e.ledW * 10) / 10) + 'W', {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 /* 입면 위의 치수 입력칸: 그림은 매번 새로 그리지만 입력칸은 그대로 두어, 치는 도중에 초점을 잃지 않는다 */
 const DIMIN = new Map();
@@ -6420,6 +6438,7 @@ function renderInteractivePlan(){
   root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */

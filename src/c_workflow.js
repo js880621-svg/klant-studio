@@ -53,14 +53,31 @@ function overlapSvg(root,rects,fs){
   const id='ovh'+(++OVERLAP_SVG), defs=svg('defs'), pat=svg('pattern',{id,patternUnits:'userSpaceOnUse',width:36,height:36,patternTransform:'rotate(45)'});
   pat.append(svg('line',{x1:0,y1:0,x2:0,y2:36,stroke:'#000','stroke-width':7})); defs.append(pat); root.append(defs);
   rects.forEach(r=>{
-    const min=Math.max(40,fs*.6), w=Math.max(r.w,min), hh=Math.max(r.h,min), x=r.x-(w-r.w)/2, y=r.y-(hh-r.h)/2, rad=fs*.8;
+    const min=Math.max(40,fs*.6), w=Math.max(r.w,min), hh=Math.max(r.h,min), x=r.x-(w-r.w)/2, y=r.y-(hh-r.h)/2;
     const g=svg('g',{class:'overlap-mark','data-parts':r.aId+' '+r.bId});
     g.append(svg('rect',{x,y,width:w,height:hh,fill:'url(#'+id+')',stroke:'#000','stroke-width':6,'stroke-dasharray':'18 10',style:'pointer-events:none'}));
-    const badge=svg('g',{class:'overlap-badge',role:'button','aria-label':r.message,style:'cursor:pointer'},svg('title',null,r.message));
-    badge.append(svg('circle',{cx:x+w,cy:y,r:rad,fill:'#000'}),svg('text',{x:x+w,y:y+rad*.36,'font-size':rad*1.1,'font-weight':800,'text-anchor':'middle',fill:'#fff'},'!'));
-    badge.addEventListener('click',ev=>{ev.stopPropagation();select(r.aId);});
-    g.append(badge); root.append(g);
+    /* "!" 배지는 HTML 버튼으로 도면 위(치수 입력칸보다 위)에 화면 픽셀 크기로 올린다: 지름 24px, 누르는 영역 44px.
+       SVG는 무대 크기에 맞춰 줄어들므로 SVG 안에 그리면 휴대폰에서 몇 px로 작아진다. 여기서는 자리(anchor)만 남긴다 */
+    g.append(svg('circle',{class:'overlap-anchor',cx:x+w,cy:y,r:0,'data-a':r.aId,'data-msg':r.message}));
+    root.append(g);
   });
+}
+function placeOverlapBadges(root){
+  const dims=$('#dims'); if(!dims) return;
+  let layer=$('#overlapBadges'); if(!layer){ layer=h('div',{id:'overlapBadges',class:'ovl'}); }
+  dims.append(layer); layer.textContent='';   /* 맨 뒤에 붙여 치수 입력칸보다 위에 둔다 */
+  const anchors=root?Array.from(root.querySelectorAll('.overlap-anchor')):[], m=anchors.length&&root.getScreenCTM&&root.getScreenCTM(), o=layer.getBoundingClientRect();
+  if(!m||!o.width) return;
+  const placed=[];
+  anchors.forEach(an=>{
+    const pt=new DOMPoint(Number(an.getAttribute('cx')),Number(an.getAttribute('cy'))).matrixTransform(m);
+    let x=clamp(pt.x-o.left,22,o.width-22), y=clamp(pt.y-o.top,22,o.height-22);
+    for(let n=0;n<8&&placed.some(q=>Math.hypot(q[0]-x,q[1]-y)<46);n++) y=y+46>o.height-22?y-46:y+46;   /* 배지끼리 누르는 영역이 겹치지 않게 비켜 놓는다 */
+    placed.push([x,y]); const msg=an.getAttribute('data-msg'), id=an.getAttribute('data-a');
+    const b=h('button',{type:'button',class:'ovl-b','aria-label':msg,title:msg,onclick:ev=>{ev.stopPropagation();select(id);}});
+    b.style.left=Math.round(x)+'px'; b.style.top=Math.round(y)+'px'; layer.append(b);
+  });
+  if(!placeOverlapBadges.ro&&typeof ResizeObserver==='function'){placeOverlapBadges.ro=new ResizeObserver(()=>{const r=$('#elev svg');if(r&&!$('#dims').hidden)placeOverlapBadges(r);});placeOverlapBadges.ro.observe(dims);}
 }
 function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){

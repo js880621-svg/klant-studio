@@ -795,6 +795,7 @@ function renderElev(){
   root.append(T(0, H + padB - 60, '정면 입면 · 단위 mm · 조명 12V (1M : 10W) · 조명 합계 ' + (Math.round(e.ledLen / 10) / 100) + 'm, ' + (Math.round(e.ledW * 10) / 10) + 'W', {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 /* 입면 위의 치수 입력칸: 그림은 매번 새로 그리지만 입력칸은 그대로 두어, 치는 도중에 초점을 잃지 않는다 */
 const DIMIN = new Map();
@@ -858,6 +859,7 @@ function renderInteractivePlan(){
   root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
