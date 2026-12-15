@@ -378,22 +378,22 @@ function validateDesign(p){
      오류마다 겹친 자리 overlap {x0,x1,y0,y1,w,h}를 붙여 평면·입면·3D가 같은 결과로 표시한다 */
   const box = part => { if(part.type === 'post') return [num(part.x) - POST.w / 2, num(part.x) + POST.w / 2, 0, num(part.h)]; const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
   const overlapOf = (a, b) => { const x0 = Math.max(a[0], b[0]), x1 = Math.min(a[1], b[1]), y0 = Math.max(a[2], b[2]), y1 = Math.min(a[3], b[3]); return x1 - x0 > .5 && y1 - y0 > .5 ? {x0, x1, y0, y1, w: Math.round((x1 - x0) * 10) / 10, h: Math.round((y1 - y0) * 10) / 10} : null; };
-  const nameOf = part => part.code || TYPE[part.type] || '부품', sizeText = o => ' · 겹침 가로 ' + fmt(o.w) + ' × 높이 ' + fmt(o.h) + 'mm';
+  const nameOf = part => part.code || TYPE[part.type] || '부품', sizeText = o => '(겹친 자리 가로 ' + fmt(o.w) + ' × 높이 ' + fmt(o.h) + 'mm).';
   const collide = (list, part, other, code, message, o) => { push(list, part, code, message + sizeText(o)); Object.assign(list[list.length - 1], {relatedPartId: other.id, overlap: o}); };
   const solids = all.filter(x => x.type !== 'post'), postList = all.filter(x => x.type === 'post');
   for(let i = 0; i < solids.length; i++) for(let j = i + 1; j < solids.length; j++){
     const o = overlapOf(box(solids[i]), box(solids[j]));
-    if(o) collide(errors, solids[i], solids[j], 'collision', '다른 부품(' + nameOf(solids[j]) + ')과 겹칩니다.', o);
+    if(o) collide(errors, solids[i], solids[j], 'collision', '다른 부품(' + nameOf(solids[j]) + ')과 겹칩니다', o);
   }
   /* 부품 ↔ 포스트: 예전에는 보지 않아 포스트를 가로지르는 자유 배치 부품이 오류 0건이었다.
      자기 연결 포스트(leftPostId/rightPostId)와의 폭 불일치는 attachment-span이 알리므로 여기서 빼고 */
   for(const part of solids) for(const post of postList){
     if(part.leftPostId === post.id || part.rightPostId === post.id) continue;
     const o = overlapOf(box(part), box(post));
-    if(o) collide(errors, part, post, 'collision', '포스트(' + nameOf(post) + ')와 겹칩니다.', o);
+    if(o) collide(errors, part, post, 'collision', '포스트(' + nameOf(post) + ')와 겹칩니다', o);
   }
   const ps = posts(p);
-  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ const o = overlapOf(box(ps[i]), box(ps[i - 1])) || {x0: ps[i].x - POST.w / 2, x1: ps[i - 1].x + POST.w / 2, y0: 0, y1: Math.min(num(ps[i].h), num(ps[i - 1].h)), w: 0, h: 0}; collide(errors, ps[i], ps[i - 1], 'post-collision', '포스트가 다른 포스트(' + nameOf(ps[i - 1]) + ')와 겹칩니다.', o); }
+  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ const o = overlapOf(box(ps[i]), box(ps[i - 1])) || {x0: ps[i].x - POST.w / 2, x1: ps[i - 1].x + POST.w / 2, y0: 0, y1: Math.min(num(ps[i].h), num(ps[i - 1].h)), w: 0, h: 0}; collide(errors, ps[i], ps[i - 1], 'post-collision', '포스트가 다른 포스트(' + nameOf(ps[i - 1]) + ')와 겹칩니다', o); }
   return {valid: errors.length === 0, errors, warnings, checks, issues: errors.concat(warnings)};
 }
 /* 겹침 오류(collision·post-collision)를 화면 표시용 쌍으로 모은다. 같은 쌍은 한 번만 */

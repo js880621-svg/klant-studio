@@ -45,6 +45,23 @@ function drawPlanWalls(root,p){
     (w.openings||[]).forEach(o=>{const a=o.offset/length,b=(o.offset+o.width)/length;root.append(svg('line',{x1:w.x1+(w.x2-w.x1)*a,y1:w.z1+(w.z2-w.z1)*a,x2:w.x1+(w.x2-w.x1)*b,y2:w.z1+(w.z2-w.z1)*b,stroke:o.type==='door'?'#fafafa':'#85bfd3','stroke-width':Math.max(1,num(w.thickness,1))+2}));});
   });
 }
+/* 겹침 표시(D-OVERLAP-MARK): 남아 있는 겹침(validateDesign의 collision·post-collision)의 자리에 검정 사선 빗금 + 검정 점선 윤곽 + "!" 배지.
+   색을 더하지 않는다(선택은 조명 색). rects: [{x,y,w,h,aId,bId,message}] SVG 좌표(mm). 얇은 겹침도 보이게 그림만 최소 크기로 넓힌다 */
+let OVERLAP_SVG=0;
+function overlapSvg(root,rects,fs){
+  if(!rects.length) return;
+  const id='ovh'+(++OVERLAP_SVG), defs=svg('defs'), pat=svg('pattern',{id,patternUnits:'userSpaceOnUse',width:36,height:36,patternTransform:'rotate(45)'});
+  pat.append(svg('line',{x1:0,y1:0,x2:0,y2:36,stroke:'#000','stroke-width':7})); defs.append(pat); root.append(defs);
+  rects.forEach(r=>{
+    const min=Math.max(40,fs*.6), w=Math.max(r.w,min), hh=Math.max(r.h,min), x=r.x-(w-r.w)/2, y=r.y-(hh-r.h)/2, rad=fs*.8;
+    const g=svg('g',{class:'overlap-mark','data-parts':r.aId+' '+r.bId});
+    g.append(svg('rect',{x,y,width:w,height:hh,fill:'url(#'+id+')',stroke:'#000','stroke-width':6,'stroke-dasharray':'18 10',style:'pointer-events:none'}));
+    const badge=svg('g',{class:'overlap-badge',role:'button','aria-label':r.message,style:'cursor:pointer'},svg('title',null,r.message));
+    badge.append(svg('circle',{cx:x+w,cy:y,r:rad,fill:'#000'}),svg('text',{x:x+w,y:y+rad*.36,'font-size':rad*1.1,'font-weight':800,'text-anchor':'middle',fill:'#fff'},'!'));
+    badge.addEventListener('click',ev=>{ev.stopPropagation();select(r.aId);});
+    g.append(badge); root.append(g);
+  });
+}
 function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){
   const r=p.room,root=svg('svg',{viewBox:[-100,-150,r.w+200,r.h+350].join(' '),role:'img','aria-label':'제안 입면도, 단위 mm'});
@@ -61,10 +78,14 @@ function renderInspector(){
   if(!part){ body.append(h('h3',{text:'부품을 선택하세요'}),h('p',{class:'note',text:'평면·입면·3D에서 부품을 누르면 치수, 마감과 제작 조건을 확인할 수 있습니다.'})); renderValidationBadge(); return; }
   const tabs=h('div',{class:'tabs',role:'group','aria-label':'선택 부품 속성'}), detail=h('div');
   const tab=S.inspectorTab||'size'; [['size','치수·연결'],['finish','마감'],['rules','제작 조건']].forEach(a=>tabs.append(chip(a[1],tab===a[0],()=>{S.inspectorTab=a[0];renderInspector();})));
-  body.append(h('b',{text:TYPE[part.type]+' · '+(part.code||'코드 미지정')}),tabs,detail);
+  body.append(h('b',{text:TYPE[part.type]+' · '+(part.code||'코드 미지정')}));
+  /* P-OVERLAP-NOTE: 선택 부품이 겹친 상대(어느 쪽에서 검사됐든)와 겹친 크기, 상대 부품으로 가기 */
+  overlapMarks(validateDesign(S.cur)).filter(m=>m.aId===part.id||m.bId===part.id).forEach(m=>{const other=partById(m.aId===part.id?m.bId:m.aId);if(!other)return;const name=(other.code||TYPE[other.type]||'부품');
+    body.append(h('p',{class:'note overlap-note',role:'status'},h('b',{text:'겹침 '}),name+' · 가로 '+fmt(m.overlap.w)+' × 높이 '+fmt(m.overlap.h)+'mm ',h('button',{type:'button',class:'btn sm quiet',text:'상대 부품 보기',onclick:()=>select(other.id)})));});
+  body.append(tabs,detail);
   const modelStatus=V.modelStatus?V.modelStatus(part):null;if(modelStatus)body.append(h('p',{class:'note',text:'3D 모델: '+(modelStatus.message||modelStatus.status)}));
   if(tab==='rules'){
-    const v=validateDesign(S.cur), list=v.errors.concat(v.warnings).filter(x=>x.partId===part.id);
+    const v=validateDesign(S.cur), list=v.errors.concat(v.warnings).filter(x=>x.partId===part.id||((x.code==='collision'||x.code==='post-collision')&&x.relatedPartId===part.id));
     detail.append(h('p',{class:'note',text:'기하 검토와 등록된 제작 조건을 함께 확인합니다. 미등록 규격은 제작 가능 여부를 보증하지 않습니다.'}));
     list.forEach(x=>detail.append(h('p',{class:'note',text:x.message})));
     const item=catFind(keyOf(part),part.code,part.catalogId);

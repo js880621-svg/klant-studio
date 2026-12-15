@@ -408,13 +408,34 @@ V.rebuild = function(project){
     if(edges) edgeMeshes.forEach(o => { if(o.isMesh && !o.userData.ledBar){ const ls = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 25), V.edgeMat); ls.raycast = function(){}; o.add(ls); } });
     if(g.userData.led && V.leds.length < V.maxLiveLeds){ const L = g.userData.led, light = new THREE.RectAreaLight(0xffffff, LOOK.led, L.w * MM, .016); light.position.set(L.x * MM, L.y * MM, L.z * MM); light.rotation.x = -Math.PI / 2; V.lightsG.add(light); V.leds.push(light); }
   }
+  V.shown = project || null;   /* 끄는 중 후보 배치를 그렸으면 겹침 표시도 그 배치로 */
   V.mark(); V.applyLight(); V.applyMode();
 };
 V.mark = function(){
   if(!V.ok) return; V.selObjs.forEach(o => { V.scene.remove(o); if(o.geometry) o.geometry.dispose(); }); V.selObjs = []; clearGroup(V.markG);
   if(S.sel){ const g = V.partsG.children.find(c => c.userData.partId === S.sel); if(g){ const bh = new THREE.BoxHelper(g, 0xffffff); bh.material.color = col('#e9a23b'); bh.material.depthTest = false; bh.renderOrder = 5; V.scene.add(bh); V.selObjs.push(bh); } }
   else if(S.bay != null && S.cur){ const b = bays(S.cur)[S.bay]; if(b){ const m = new THREE.Mesh(new THREE.PlaneGeometry((b.w + POST.w) * MM, b.top * MM), tmpMat(new THREE.MeshBasicMaterial({color: col('#e9a23b'), transparent: true, opacity: .2, depthWrite: false, toneMapped: false}))); m.position.set((b.x0 + (b.x1 - b.x0) / 2) * MM, b.top / 2 * MM, .004); V.markG.add(m); } }
+  V.markOverlaps(V.shown || S.cur);
   V.need = true;
+};
+/* 남아 있는 겹침(D-OVERLAP-MARK): 겹친 두 부품의 윤곽을 검정 선, 겹친 자리(입면 x·높이 × 두 부품의 앞뒤 범위)를 검정 빗금 상자로.
+   선택(조명 색)과 구분하고, 렌더·캡처 때는 markG·selObjs와 함께 숨는다 */
+function hatchTexture(){
+  if(V.hatchTex) return V.hatchTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.strokeStyle = '#000'; g.lineWidth = 7; for(let k = -64; k <= 128; k += 21){ g.beginPath(); g.moveTo(k, 64); g.lineTo(k + 64, 0); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); V.hatchTex = t; return t;
+}
+V.markOverlaps = function(p){
+  if(!V.ok || !p || typeof validateDesign !== 'function') return;
+  const zb = POST.gap + POST.d, zr = q => q.type === 'post' ? [POST.gap, POST.gap + POST.d] : [zb, zb + (q.type === 'hanger' ? num(q.z, 280) + 13 : Math.max(num(q.d, 0), 40))];
+  overlapMarks(validateDesign(p)).forEach(m => {
+    const a = p.parts.find(q => q.id === m.aId), b = p.parts.find(q => q.id === m.bId); if(!a || !b) return;
+    [a, b].forEach(q => { const g = V.partsG.children.find(c => c.userData.partId === q.id); if(!g) return; const bh = new THREE.BoxHelper(g, 0x000000); bh.material.depthTest = false; bh.renderOrder = 4; bh.visible = V.markG.visible; V.scene.add(bh); V.selObjs.push(bh); });
+    const o = m.overlap, A = zr(a), B = zr(b), z0 = Math.min(A[0], B[0]), z1 = Math.max(A[1], B[1]), w = Math.max(o.x1 - o.x0, 30), hh = Math.max(o.y1 - o.y0, 30);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w * MM, hh * MM, (z1 - z0) * MM), tmpMat(new THREE.MeshBasicMaterial({color: 0xffffff, map: hatchTexture(), transparent: true, opacity: .9, depthTest: false, depthWrite: false, toneMapped: false})));
+    mesh.position.set((o.x0 + o.x1) / 2 * MM, (o.y0 + o.y1) / 2 * MM, (z0 + z1) / 2 * MM); mesh.renderOrder = 6; mesh.raycast = function(){}; mesh.userData.overlap = [m.aId, m.bId]; V.markG.add(mesh);
+  });
 };
 V.applyLight = function(){
   if(!V.ok || !S.cur) return; const rd = S.cur.render || {}, c = kelvin(clamp(num(rd.kelvin, 3000), 3000, 6500));
