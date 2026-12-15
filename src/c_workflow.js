@@ -282,7 +282,7 @@ async function issueProposal(){
   const p=S.cur;if(S.dirty){const saved=await saveCurrent();if(!saved||S.cur!==p||S.dirty)return toast('제안 기준 설계를 먼저 저장해 주세요.');}
   const pending=p.parts.map(q=>V.modelStatus?V.modelStatus(q):null).filter(s=>s&&['loading','error','mismatch','fixed'].includes(s.status));
   if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');
-  const proposal=issueData(p);
+  const proposal=issueData(p);if(!proposal.quote.isComplete)return showUnresolved(proposal.quote.unresolved);   /* 저장을 기다리는 사이 카탈로그가 바뀔 수 있어 발행할 스냅샷으로 다시 판정 */
   if(V.ok){try{const image=V.snap(1280,800,{mode:'render',q:.85});proposal.imageRef=await Store.putImage(image);}catch(e){toast('3D 이미지는 만들지 못했습니다. 도면과 견적 제안은 계속할 수 있습니다.');}}
   /* 참고 이미지는 제안 전용 사본으로 보관한다(첨부를 나중에 "빼기"해도 발행한 제안의 이미지가 남도록). 사본을 못 만들면 그 장은 뺀다 */
   for(const r of proposal.refs){try{const u=await Store.getImage(r.imageRef);r.imageRef=safeImg(u)?await Store.putImage(u):null;}catch(e){r.imageRef=null;}}

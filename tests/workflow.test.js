@@ -185,3 +185,15 @@ test('a customer proposal with a fully confirmed quote is still published',async
  assert.equal(p.proposals[0].quote.total,10000);
  assert.equal(h.dialogs.some(d=>/미확정/.test(d.title)),false);
 });
+
+test('a price removed from the catalogue while the design is being saved still stops the proposal (checked again on the snapshot)',async()=>{
+ const h=harness();catalogue(h,10000);const p=await h.Store.saveProject(project());activate(h,p);p.name='변경';
+ const actual=h.Store.saveProject.bind(h.Store);let n=0;
+ h.Store.saveProject=async(...a)=>{const r=await actual(...a);if(n++===0)h.S.catalog[0]={...h.S.catalog[0],price:null};return r;};
+ await h.issueProposal();
+ assert.equal(n,1);
+ assert.equal((p.proposals||[]).length,0);
+ assert.equal(h.dialogs.length,1);
+ assert.match(h.dialogs[0].title,/견적 미확정 1건/);
+ assert.match(shown(h.dialogs[0].body),/TEST-S · 단가 확인 필요/);
+});
