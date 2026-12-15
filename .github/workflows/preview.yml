@@ -89,6 +89,8 @@ jobs:
           # index.html이 상대 경로로 읽는 정적 파일(vendor/GLTFLoader 등). Firebase SDK는 미리보기판에서 쓰지 않으므로 뺀다.
           mkdir -p "$out/vendor"
           find vendor -maxdepth 1 -type f ! -name 'firebase-*' -exec cp {} "$out/vendor/" \;
+          # 예시 3D 모델(models/examples/*.glb)도 같은 상대 경로로 읽으므로 함께 복사한다. 없으면 미리보기에서만 상자로 보인다.
+          if [ -d models/examples ]; then mkdir -p "$out/models/examples"; cp models/examples/*.glb "$out/models/examples/"; ls -la "$out/models/examples"; fi
           # 안전 확인: 서버 설정·SDK가 들어가면 게시하지 않는다.
           if grep -qE 'window\.KLANT_FIREBASE *=|vendor/firebase-|KLANT_AI_RELAY *=' "$out/index.html"; then
             echo "::error::미리보기판에 서버 설정이 들어 있습니다. 게시하지 않습니다."; exit 1

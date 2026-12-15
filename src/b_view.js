@@ -112,7 +112,8 @@ async function parseGlb(buffer, meta){
   const rotation = Array.isArray(meta.rotation) ? meta.rotation : [0, 0, 0]; holder.rotation.set(...rotation.map(x => num(x) * Math.PI / 180)); holder.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(holder), size = bounds.getSize(new THREE.Vector3());
   if(![size.x, size.y, size.z].every(x => Number.isFinite(x) && x > 0)) throw new Error('부품의 폭·높이·깊이를 읽을 수 없습니다.');
-  return {scene: holder, bounds, size};
+  const finishSlots = []; holder.traverse(o => { if(o.isMesh) [].concat(o.material).forEach(m => { if(m && FINISH_SLOTS.includes(m.name) && !finishSlots.includes(m.name)) finishSlots.push(m.name); }); });
+  return {scene: holder, bounds, size, finishSlots};
 }
 /* 읽은 크기가 가구 부품으로 보기 어려우면(모든 축 10mm 미만, 또는 한 축이라도 10m 초과) 단위를 잘못 골랐을 가능성이 크다. 저장 값 규칙은 그대로, 저장 전에 확인만 받는다 */
 function glbUnitDoubt(n){ const v = [n && n.w, n && n.h, n && n.d].map(Number); return v.every(x => x < 10) || v.some(x => x > 10000); }
@@ -129,24 +130,63 @@ function modelTarget(p, model){
   const n = model.nominal || {}, post = p.type === 'post', shelf = p.type === 'shelf', hanger = p.type === 'hanger';
   return {w: post ? n.w : p.w, h: post ? p.h : (shelf ? n.h : (hanger ? n.h : p.h)), d: post ? n.d : (hanger ? n.d : p.d)};
 }
+/* 모델 파일 열쇠: 자료실 참조(ref) / 저장소 정적 파일(url) / 옛 base64(data) */
+const modelKey = m => m && (m.ref || m.url || m.data);
+/* 정적 모델은 이 저장소의 예시 폴더 상대 경로만 읽는다(스킴·상위 경로·쿼리 금지). 운영 데이터에 임의 주소를 넣어 외부를 부르는 길을 막는다 */
+const MODEL_URL = /^models\/examples\/[a-z0-9_-]+\.glb$/;
+async function fetchModel(url){
+  if(typeof url !== 'string' || !MODEL_URL.test(url)) throw new Error('허용하지 않는 모델 경로입니다.');
+  const res = await fetch(url, {credentials: 'same-origin'});
+  if(!res.ok) throw new Error('모델 파일을 찾을 수 없습니다.');
+  return res.arrayBuffer();
+}
+const nominalOk = m => !!(m && m.format === 'glb' && m.nominal && ['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0));
+const modelMismatch = (p, m) => { const target = modelTarget(p, m), axes = m.stretchAxes || []; return ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001)); };
+/* 고정 규격 여러 개(sizes): 부품 치수에 맞는 파일을 고른다. 맞는 것이 없으면 대표 파일(고정 규격 안내) */
+function sizedModel(p, m){
+  if(!m || !Array.isArray(m.sizes) || !m.sizes.length || !nominalOk(m)) return m;
+  const all = [m].concat(m.sizes.filter(x => x && x.url && x.nominal).map(x => Object.assign({}, m, {url: x.url, nominal: x.nominal})));
+  return all.find(x => nominalOk(x) && !modelMismatch(p, x).length) || m;
+}
 V.modelStatus = function(p){
-  let m = modelData(p); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
-  const c = V.modelCache.get(m.ref || m.data);
+  let m = sizedModel(p, modelData(p)); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
+  const c = V.modelCache.get(modelKey(m));
   if(!m.nominal && c && c.model) m = c.model;
   if(m.ref && !m.nominal) return {status: c ? c.status : 'loading', message: c && c.message || '등록 모델 정보 불러오는 중'};
-  if(m.format !== 'glb' || !m.nominal || !['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
-  const target = modelTarget(p, m), axes = m.stretchAxes || [];
-  const mismatch = ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001));
-  if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(k => ({w:'폭',h:'높이',d:'깊이'})[k]).join('·') + ' 변경 불가'};
-  const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef;
-  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · 원본 재질 유지' : '등록 GLB 형상 · 원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
+  if(!nominalOk(m)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
+  const mismatch = modelMismatch(p, m), axisName = k => ({w:'폭',h:'높이',d:'깊이'})[k];
+  /* 예시 모델은 시연용 형상이다. 규격이 다르거나 아직 못 읽었으면 기본 형상으로 보이고, 제안 발행 같은 다음 단계를 막지 않는다 */
+  if(m.example){
+    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델 규격(' + mismatch.map(k => axisName(k) + ' ' + Math.round(m.nominal[k])).join(', ') + 'mm)과 달라 상자로 표시'};
+    if(!c || c.status !== 'ready') return {status: 'procedural', message: c && c.status === 'error' ? '기본 검토 형상 · 예시 3D 모델을 읽지 못함(' + (c.message || '') + ')' : '기본 검토 형상 · 예시 3D 모델 불러오는 중'};
+    return {status: 'ready', message: '예시 GLB 형상' + (c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length ? ' · 마감 색 적용' : '')};
+  }
+  if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(axisName).join('·') + ' 변경 불가'};
+  const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef, finish = c && c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length;
+  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · ' : '등록 GLB 형상 · ') + (finish ? '마감 색 적용(재질 이름 기준)' : '원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
 };
-function detailedPart(p){
-  let model = modelData(p); if(!model || (!model.data && !model.ref)) return null;
-  const key = model.ref || model.data; let cached = V.modelCache.get(key);
+/* 재질 이름(3D 제작 기준 model-spec 2.3)으로 부품 마감을 입힌다. 이름이 없는 재질과 mat_handle·mat_seam·mat_glass 등은 원본 그대로.
+   mat_frame → 금속 마감(티타늄그레이·로즈골드·RAL, 기본 상자와 같은 재질), mat_body·mat_door → 부품 재질(목재 색·결 / 금속) */
+const FINISH_SLOTS = ['mat_frame', 'mat_body', 'mat_door'];
+function finishMaterial(slot, p, ctx){
+  if(!ctx || !FINISH_SLOTS.includes(slot)) return null;
+  if(slot === 'mat_frame' || p.mat === 'metal') return mMetal(ctx, finHex(p));
+  if(p.mat === 'glass') return null;
+  return mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p);
+}
+function finishModel(root, p, ctx){
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    const pick = m => (m && finishMaterial(m.name, p, ctx)) || m;
+    o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
+  });
+}
+function detailedPart(p, ctx){
+  let model = sizedModel(p, modelData(p)); if(!model || (!model.data && !model.ref && !model.url)) return null;
+  const key = modelKey(model); let cached = V.modelCache.get(key);
   if(!cached){
     cached = {status: 'loading'}; V.modelCache.set(key, cached);
-    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const parsed = await parseGlb(glbBuffer(descriptor.data || descriptor.dataUrl), descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
+    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const buffer = descriptor.url && !descriptor.data && !descriptor.dataUrl ? await fetchModel(descriptor.url) : glbBuffer(descriptor.data || descriptor.dataUrl); const parsed = await parseGlb(buffer, descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
     return null;
   }
   if(V.modelStatus(p).status !== 'ready') return null;
@@ -158,11 +198,12 @@ function detailedPart(p){
   const zb = POST.gap + POST.d;
   wrapper.position.set((p.type === 'post' ? p.x - target.w / 2 : p.x) * MM, (p.type === 'post' ? 0 : (p.type === 'shelf' ? p.y - target.h : (p.type === 'hanger' ? p.y - target.h / 2 : p.y))) * MM, (p.type === 'post' ? POST.gap : (p.type === 'hanger' ? zb + num(p.z, 280) - target.d / 2 : zb)) * MM);
   visual.traverse(o => { if(o.isMesh){ o.geometry = o.geometry.clone(); o.castShadow = true; o.receiveShadow = true; } });
+  finishModel(visual, p, ctx);
   if(p.type === 'shelf' && p.led && lightingLength(p) > 0){ const lw = lightingLength(p), yl = p.y - target.h - 4, zl = zb + p.d - clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)) - 6; wrapper.userData.led = {x:p.x + p.w / 2,y:yl - 3,z:zl,w:lw}; }
   return wrapper;
 }
 function buildPart(p, ctx){
-  const detail = detailedPart(p);
+  const detail = detailedPart(p, ctx);
   if(detail){
     if(detail.userData.led){ const L = detail.userData.led, g = new THREE.Group(), bar = box(L.w, 5, 12, mLed(ctx), L.x, L.y + 3, L.z); bar.castShadow = false; bar.receiveShadow = false; bar.userData.ledBar = true; g.userData.partId = p.id; g.userData.led = L; g.add(detail, bar); return g; }
     return detail;
