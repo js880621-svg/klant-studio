@@ -211,7 +211,9 @@ function catalogueSpecs(it){
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
-  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
+  /* 예시 3D 모델(저장소 models/examples/)이 붙은 제품은 저장하면 그 연결도 실제 카탈로그에 남는다 */
+  const modelNote=it.model&&it.model.example?h('p',{class:'note',id:'specModelNote',text:'예시 3D 모델이 연결되어 있습니다. 제품을 저장하면 이 예시 모델 연결도 카탈로그에 함께 저장됩니다.'}):null;
+  const body=[sampleNote,modelNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
     /* 5단계: 분류·공급 구분·제조사(모두 선택, 보여 주기·찾기 전용). 빈 값은 ''로 저장한다 */
     h('div',{class:'grid2 specpair'},h('label',{class:'fld'},h('span',{text:'분류 (선택)'}),h('span',{class:'inp'},h('input',{id:'specCategory',maxlength:40,list:'specCategoryList',value:d.category||'',onchange:e=>{d.category=e.target.value.trim();}}),h('datalist',{id:'specCategoryList'},[...new Set(S.catalog.map(x=>String(x.category||'').trim()).filter(Boolean))].map(c=>h('option',{value:c}))))),
     h('label',{class:'fld'},h('span',{text:'공급 구분 (선택)'}),h('select',{id:'specSupply',value:SUPPLY[d.supplyType]!=null?(d.supplyType||''):'',onchange:e=>{d.supplyType=e.target.value;}},Object.keys(SUPPLY).map(k=>h('option',{value:k,text:SUPPLY[k]}))))),

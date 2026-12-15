@@ -141,7 +141,9 @@ async function fetchModel(url){
   return res.arrayBuffer();
 }
 const nominalOk = m => !!(m && m.format === 'glb' && m.nominal && ['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0));
-const modelMismatch = (p, m) => { const target = modelTarget(p, m), axes = m.stretchAxes || []; return ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001)); };
+/* 서랍 모델에 단 수(rows)가 적혀 있으면 부품 단 수와 같아야 그 모델을 쓴다(3단 모델을 2·4단 서랍에 그리지 않는다) */
+const drawerRows = p => clamp(Math.round(num(p.rows, 3)), 1, 6);
+const modelMismatch = (p, m) => { const target = modelTarget(p, m), axes = m.stretchAxes || []; const out = ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001)); if(p.type === 'drawer' && m.rows != null && drawerRows(p) !== Number(m.rows)) out.push('rows'); return out; };
 /* 고정 규격 여러 개(sizes): 부품 치수에 맞는 파일을 고른다. 맞는 것이 없으면 대표 파일(고정 규격 안내) */
 function sizedModel(p, m){
   if(!m || !Array.isArray(m.sizes) || !m.sizes.length || !nominalOk(m)) return m;
@@ -154,10 +156,10 @@ V.modelStatus = function(p){
   if(!m.nominal && c && c.model) m = c.model;
   if(m.ref && !m.nominal) return {status: c ? c.status : 'loading', message: c && c.message || '등록 모델 정보 불러오는 중'};
   if(!nominalOk(m)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
-  const mismatch = modelMismatch(p, m), axisName = k => ({w:'폭',h:'높이',d:'깊이'})[k];
+  const mismatch = modelMismatch(p, m), axisName = k => ({w:'폭',h:'높이',d:'깊이',rows:'단 수'})[k];
   /* 예시 모델은 시연용 형상이다. 규격이 다르거나 아직 못 읽었으면 기본 형상으로 보이고, 제안 발행 같은 다음 단계를 막지 않는다 */
   if(m.example){
-    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델 규격(' + mismatch.map(k => axisName(k) + ' ' + Math.round(m.nominal[k])).join(', ') + 'mm)과 달라 상자로 표시'};
+    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델 규격(' + mismatch.map(k => k === 'rows' ? m.rows + '단' : axisName(k) + ' ' + Math.round(m.nominal[k]) + 'mm').join(', ') + ')과 달라 상자로 표시'};
     if(!c || c.status !== 'ready') return {status: 'procedural', message: c && c.status === 'error' ? '기본 검토 형상 · 예시 3D 모델을 읽지 못함(' + (c.message || '') + ')' : '기본 검토 형상 · 예시 3D 모델 불러오는 중'};
     return {status: 'ready', message: '예시 GLB 형상' + (c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length ? ' · 마감 색 적용' : '')};
   }
@@ -166,8 +168,9 @@ V.modelStatus = function(p){
   return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · ' : '등록 GLB 형상 · ') + (finish ? '마감 색 적용(재질 이름 기준)' : '원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
 };
 /* 재질 이름(3D 제작 기준 model-spec 2.3)으로 부품 마감을 입힌다. 이름이 없는 재질과 mat_handle·mat_seam·mat_glass 등은 원본 그대로.
-   mat_frame → 금속 마감(티타늄그레이·로즈골드·RAL, 기본 상자와 같은 재질), mat_body·mat_door → 부품 재질(목재 색·결 / 금속) */
-const FINISH_SLOTS = ['mat_frame', 'mat_body', 'mat_door'];
+   mat_frame → 금속 마감(티타늄그레이·로즈골드·RAL, 기본 상자와 같은 재질), mat_body·mat_door·mat_top·mat_leg → 부품 재질(목재 색·결 / 금속).
+   mat_top·mat_leg는 model-spec 2.3대로 따로 고른 옵션이 없으면 몸통과 같은 마감 */
+const FINISH_SLOTS = ['mat_frame', 'mat_body', 'mat_door', 'mat_top', 'mat_leg'];
 function finishMaterial(slot, p, ctx){
   if(!ctx || !FINISH_SLOTS.includes(slot)) return null;
   if(slot === 'mat_frame' || p.mat === 'metal') return mMetal(ctx, finHex(p));

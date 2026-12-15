@@ -84,7 +84,7 @@ const EXAMPLE_MODELS = {
     [{url: 'models/examples/example_shelf-metal_w600_v02_quantize.glb', nominal: {w: 600, h: 20, d: 400}}]),
   'shelf-wood': EXAMPLE_MODEL('example_shelf-wood_w900_v01_quantize.glb', '예시 목재 선반', {w: 900, h: 22, d: 400}, ['w', 'd']),
   hanger: EXAMPLE_MODEL('example_hanger_w900_v02_quantize.glb', '예시 행거바', {w: 900, h: 25, d: 25}, ['w']),
-  drawer: EXAMPLE_MODEL('example_drawer-3tier_w900_v01_quantize.glb', '예시 서랍 유닛', {w: 900, h: 560, d: 400}, ['d'])
+  drawer: Object.assign(EXAMPLE_MODEL('example_drawer-3tier_w900_v01_quantize.glb', '예시 서랍 유닛', {w: 900, h: 560, d: 400}, ['d']), {rows: 3})
 };
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
@@ -487,7 +487,7 @@ function modelSnapshot(item){
   if(!item || !item.model) return null;
   const out = {}, model = item.model;
   /* 파일 본문은 별도 저장소에 둔다. 프로젝트에는 당시 모델의 참조·규격만 고정한다. */
-  ['format', 'ref', 'url', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'sizes', 'revision', 'hash', 'source', 'example'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
+  ['format', 'ref', 'url', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'sizes', 'rows', 'revision', 'hash', 'source', 'example'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
   return out;
 }
 /* ───────── 프로젝트 공통 사양(마감) ─────────

@@ -134,6 +134,19 @@ test('fixed-size example models pick the file that fits the bay, otherwise show 
   assert.equal(V.modelStatus({type: 'drawer', w: 600, h: 560, d: 450, model: drawer}).status, 'procedural');
 });
 
+test('the 3-tier example drawer model is used only for 3-tier drawers; 2- and 4-tier drawers show the box without blocking', () => {
+  const {V} = viewer(), drawer = core().EXAMPLE_MODELS.drawer;
+  assert.equal(drawer.rows, 3);
+  V.modelCache.set(drawer.url, {status: 'ready', parsed: {finishSlots: ['mat_body']}});
+  const part = rows => Object.assign({type: 'drawer', mat: 'wood', w: 900, h: 560, d: 450, model: drawer}, rows == null ? {} : {rows});
+  assert.equal(V.modelStatus(part(3)).status, 'ready');
+  assert.equal(V.modelStatus(part()).status, 'ready', '단 수가 없으면 기본 3단');
+  for(const rows of [2, 4]){ const s = V.modelStatus(part(rows)); assert.equal(s.status, 'procedural', rows + '단'); assert.match(s.message, /3단/); }
+  const own = Object.assign({}, drawer, {example: false});
+  assert.equal(V.modelStatus(Object.assign(part(2), {model: own})).status, 'fixed', '등록 모델은 고정 규격으로 알린다');
+  assert.equal(core().modelSnapshot({model: drawer}).rows, 3, '배치한 부품에도 단 수 규격이 남는다');
+});
+
 test('placed parts keep the static model reference, sizes and example mark; copying a product keeps it too', () => {
   const a = core(), it = a.SAMPLE_CATALOG.find(x => x.key === 'shelf-metal'), snap = a.modelSnapshot(it);
   assert.equal(snap.url, it.model.url); assert.deepEqual(plain(snap.sizes), plain(it.model.sizes)); assert.equal(snap.example, true);
@@ -178,6 +191,9 @@ test('material names apply the part finish: frame takes the metal finish, body a
   finishModel(tree(drawer), {type: 'drawer', mat: 'wood', woodColor: '#806040', woodTex: null, w: 900, d: 400}, ctx);
   assert.equal(drawer[0].material[0].color.hex, '#806040'); assert.equal(drawer[0].material[1], drawer[0].material[0], '같은 마감은 재질 하나를 함께 쓴다');
   assert.equal(drawer[1].material.name, 'mat_handle', '손잡이는 원본');
+  const top = [mesh(['mat_top']), mesh(['mat_leg'])];
+  finishModel(tree(top), {type: 'drawer', mat: 'wood', woodColor: '#806040', woodTex: null, w: 900, d: 400}, ctx);
+  assert.equal(top[0].material.color.hex, '#806040', '상판은 따로 고른 옵션이 없으면 몸통과 같은 마감'); assert.equal(top[1].material.color.hex, '#806040');
   assert.equal(finishMaterial('mat_glass', {mat: 'glass'}, ctx), null);
   assert.equal(finishMaterial('mat_body', {mat: 'glass'}, ctx), null);
   assert.equal(finishMaterial('mat_frame', {}, null), null, '재질 묶음이 없으면 원본 유지');
