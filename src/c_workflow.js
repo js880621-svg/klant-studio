@@ -6,7 +6,9 @@ function historyButtons(){ const u = $('#historyUndo'), r = $('#historyRedo'); i
 function updateSaveStatus(text){ const el = $('#saveStatus'); if(el) el.textContent = text || (saving ? '저장 중' : (S.dirty ? '저장하지 않은 변경' : '저장됨 · v' + num(S.cur && S.cur.revision))); }
 function noteEdit(){
   if(!S.cur || HISTORY.applying) return;
-  const next = JSON.stringify(historyValue(S.cur)); if(next === HISTORY.last) return;
+  let next = JSON.stringify(historyValue(S.cur)); if(next === HISTORY.last) return;
+  /* 공통 마감이 없는 옛 프로젝트: 첫 편집 때 편집 전 상태의 추정값을 고정한다(편집 없이 저장하면 그대로) */
+  if(!S.cur.defaults && HISTORY.last && typeof projectFinish === 'function'){ S.cur.defaults = projectFinish(JSON.parse(HISTORY.last)); next = JSON.stringify(historyValue(S.cur)); }
   if(HISTORY.last) HISTORY.undo.push(HISTORY.last); if(HISTORY.undo.length > 40) HISTORY.undo.shift();
   HISTORY.last = next; HISTORY.redo = []; HISTORY.edit++; S.dirty = true; historyButtons();
   clearTimeout(HISTORY.timer); HISTORY.timer = setTimeout(() => {

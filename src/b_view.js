@@ -616,7 +616,7 @@ function drawPV(part, w, hh){
 }
 const THUMBS = new Map();
 function partFromItem(it){
-  const k = it.key, base = {finish: S.fin, ral: S.ral, ralCode: S.ralCode, catalogId:it.id, model:it.model || null, modelRef:it.modelRef || null}; let part = null;
+  const k = it.key, fin = projectFinish(S.cur), base = {finish: fin.finish, ral: fin.ral, ralCode: fin.ralCode, catalogId:it.id, model:it.model || null, modelRef:it.modelRef || null}; let part = null;
   if(k === 'post') part = newPart('post', Object.assign({x: 0, h: 620}, base));
   else if(k.indexOf('shelf') === 0) part = newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: num(it.dim, 400) || 400, mat: k.split('-')[1]}, base));
   else if(k === 'hanger') part = newPart('hanger', Object.assign({x: 0, w: 860, y: 100, z: num(it.dim, 280) || 280}, base));
