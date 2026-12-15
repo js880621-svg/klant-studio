@@ -88,6 +88,19 @@ test('issued proposal retains its original design, price, source, and sample sta
  assert.equal(h.estimate(p).total,70000);
 });
 
+test('issued proposal keeps its discount/VAT summary and terms after terms and prices change',()=>{
+ const h=harness();catalogue(h,10000);const p=project();p.terms={discountRate:10,discountAmount:0,vatRate:10};const proposal=h.issueData(p),encoded=JSON.stringify(proposal);
+ assert.equal(proposal.quote.total,10000);assert.deepEqual(JSON.parse(JSON.stringify(proposal.quote.summary)),{subtotal:10000,discount:1000,discountMode:'rate',discountRate:10,supply:9000,vatRate:10,vat:900,grand:9900,provisional:false,errors:[]});
+ assert.deepEqual(JSON.parse(JSON.stringify(proposal.design.terms)),{discountRate:10,discountAmount:0,vatRate:10});
+ h.S.catalog[0].price=70000;p.terms.discountRate=50;p.terms.vatRate=0;
+ assert.equal(JSON.stringify(proposal),encoded);assert.equal(h.estimate(p).summary.grand,35000);
+});
+
+test('a project without terms issues the same design snapshot as before (no terms key)',()=>{
+ const h=harness();catalogue(h,10000);const p=project(),proposal=h.issueData(p);
+ assert.equal('terms' in proposal.design,false);assert.equal(proposal.quote.summary.grand,proposal.quote.total);assert.equal(proposal.quote.summary.vat,0);
+});
+
 test('unregistered manufacturer specifications and prices stay unregistered in issued snapshot',()=>{
  const h=harness(),p=project();h.S.catalog=[{id:'item-s',code:'TEST-S',key:'shelf-wood',name:'사양 미등록 선반',unit:'EA',price:null}];
  const before=JSON.stringify(h.S.catalog),proposal=h.issueData(p),item=proposal.quote.lines[0].item;

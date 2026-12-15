@@ -307,10 +307,55 @@ function estimate(p){
      '마감 따라감' 자동 줄은 마감별로 따로 서서 직접 넣은 줄과 합쳐지지 않으므로, 줄이 아니라 부속(품목 id)마다 센다 */
   const accessoryOverlap = Array.from(autoBy.keys()).filter(id => manualBy.get(id) > 0).map(id => { const it = S.catalog.find(i => i.id === id) || {}, autoQty = autoBy.get(id), manualQty = manualBy.get(id);
     return {ref: id, code: it.code || '', autoQty, manualQty, message: '자동 부속 ' + autoQty + '개에 직접 넣은 ' + manualQty + '개가 더해졌습니다. 여분이 아니면 직접 넣은 수량을 지우세요.'}; });
-  return {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
+  const out = {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
     missing: Array.from(missing), unresolved, confirmedCount: lines.filter(l => l.status === 'confirmed').length,
-    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap};
+    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap, summary: null};
+  out.summary = quoteSummary(out.total, p.terms, out.isComplete);
+  return out;
 }
+/* 견적 합계 단계(2026-12-15 사장 결정): 소계 → 할인 → 공급가 → 부가세 → 합계. 단가는 부가세 별도.
+   규칙·사례: 카탈로그·견적데이터팀 klant-quote-totals-rules / tests/fixtures/klant-quote-totals-cases.json.
+   p.terms = {discountRate(%), discountAmount(원), vatRate(%)}. 없음·빈 값 = 0 → 할인 0, 부가세 0, 합계 = 소계(기존과 같음).
+   율은 0.01% 단위 정수(bp)로 바꿔 정수로만 계산한다(.5 경계 오차 방지). 할인은 반올림(.5 올림), 부가세는 원 미만 절사.
+   금액·율 상수는 코드에 두지 않고 프로젝트 데이터에서만 읽는다. 둘 다 있으면 금액 우선 + 오류 discountBothSet */
+function quoteTermValue(v, max, errors, code){
+  if(v == null || v === '') return 0;
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+  if(!Number.isFinite(n) || n < 0){ errors.push(code); return 0; }
+  if(max != null && n > max){ errors.push(code); return max; }
+  return n;
+}
+function quoteSummary(subtotal, terms, isComplete){
+  const t = terms && typeof terms === 'object' ? terms : {}, errors = [];
+  const sub = Math.max(0, Math.round(Number(subtotal) || 0));
+  const rateBp = Math.round(quoteTermValue(t.discountRate, 100, errors, 'discountRate') * 100);
+  const amount = Math.round(quoteTermValue(t.discountAmount, null, errors, 'discountAmount'));
+  const vatBp = Math.round(quoteTermValue(t.vatRate, null, errors, 'vatRate') * 100);
+  const div = (x, d) => (x - x % d) / d; /* 0 이상 정수의 몫 */
+  let discount = 0, discountMode = null;
+  if(amount > 0){ discount = amount; discountMode = 'amount'; if(rateBp > 0) errors.push('discountBothSet'); }
+  else if(rateBp > 0){ const x = sub * rateBp, q = div(x, 10000); discount = (x - q * 10000) * 2 >= 10000 ? q + 1 : q; discountMode = 'rate'; }
+  discount = Math.min(discount, sub);
+  const supply = sub - discount, vat = div(supply * vatBp, 10000);
+  return {subtotal: sub, discount, discountMode, discountRate: rateBp / 100, supply, vatRate: vatBp / 100, vat, grand: supply + vat,
+    provisional: isComplete === false, errors};
+}
+/* 합계 단계 표시 줄(견적 패널·인쇄·CSV·고객 제안 공용). 할인·부가세가 모두 없으면 소계 한 줄(기존 표시와 같음).
+   showDiscount=false(고객 제안에서 할인 줄 숨김)면 소계·할인 줄을 빼고 공급가부터 보인다 */
+function quoteTermsActive(s){ return !!s && (s.discount > 0 || s.vatRate > 0); }
+function quoteSummaryRows(s, showDiscount){
+  if(!s) return [];
+  const rows = [], hideDisc = showDiscount === false && s.discount > 0;
+  if(!hideDisc) rows.push({key: 'subtotal', label: '확정 소계', value: s.subtotal});
+  if(!quoteTermsActive(s)) return rows;
+  if(s.discount > 0 && !hideDisc) rows.push({key: 'discount', label: '할인' + (s.discountMode === 'rate' ? ' ' + s.discountRate + '%' : ''), value: -s.discount});
+  rows.push({key: 'supply', label: '공급가', value: s.supply});
+  if(s.vatRate > 0) rows.push({key: 'vat', label: '부가세 ' + s.vatRate + '%', value: s.vat});
+  rows.push({key: 'grand', label: s.provisional ? '확정 합계(잠정)' : '합계', value: s.grand});
+  return rows;
+}
+const QUOTE_TERM_ERRORS = {discountRate: '할인 율은 0–100% 사이 숫자로 입력하세요.', discountAmount: '할인 금액은 0원 이상 숫자로 입력하세요.', vatRate: '부가세 율은 0% 이상 숫자로 입력하세요.',
+  discountBothSet: '할인 율과 금액이 함께 저장돼 있습니다. 금액을 적용했습니다. 하나만 남기세요.'};
 
 /* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */
 function attachToBay(part, bay){

@@ -228,6 +228,8 @@ body.locked .top, body.locked #main{display:none}
 .dside{display:grid;gap:12px;align-content:start;font-size:var(--fs-small);min-width:0} .dside h3{font-size:var(--fs-small);font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
 .dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 @container (max-width:620px){.dgrid{grid-template-columns:minmax(0,1fr)}}
+.quote-terms{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:0 18px 12px;font-size:var(--fs-small)} .quote-terms .seg button{height:34px;padding:0 12px} .quote-terms .qt-field{display:inline-flex;align-items:center;gap:6px} .quote-terms .dimin{width:96px;height:34px;text-align:right;font-weight:600} .quote-terms .note{flex-basis:100%;margin:0} .quote-terms .note:empty{display:none} .quote-terms .note.err{color:var(--danger)}
+.qsum{border-top:1px solid var(--ink);margin-top:12px;padding-top:8px;display:grid;gap:2px} .qsum .sumrow{display:flex;justify-content:space-between;gap:10px} .qsum .sumrow b{font-variant-numeric:tabular-nums} .qsum .grand{border-top:1px solid var(--line);padding-top:6px;margin-top:4px} .qsum .grand b{font-size:var(--fs-big);font-weight:800}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:var(--fs-big);font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:1350px){.design{grid-template-columns:248px minmax(0,1fr) 290px}.stage-top{gap:8px}.stage-top #stageName{flex-basis:100%}.stage-top .pill{margin-right:0}.ctx{max-width:calc(100% - 24px)}.now{top:auto;bottom:58px;width:160px}.now canvas{height:90px}}
 @media (max-width:1099px){.design{grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(560px,75dvh) auto auto auto}.stage{grid-column:2;grid-row:1}.pal{grid-column:1;grid-row:1/5}.inspector{grid-column:2;grid-row:2;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.inspector .scroll{max-height:440px}.est{grid-column:2;grid-row:3}.draw{grid-column:2;grid-row:4}}
@@ -271,7 +273,7 @@ body.locked .top, body.locked #main{display:none}
       <span class="note render-lock" id="renderLock" hidden>Render는 렌더링 화면에서 "Render로 보내기(캡처)"를 누르면 열립니다.</span>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
-      <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
+      <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails"><span id="stageQuoteLabel">견적 소계</span> <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
       <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button><button type="button" class="btn quiet" id="roomReset">현재 공간 초기화</button></div></details>
@@ -327,7 +329,14 @@ body.locked .top, body.locked #main{display:none}
   </aside>
   <section class="est" aria-label="견적 및 품목표">
     <details class="quote-details" id="quoteDetails">
-      <summary id="quoteSummary"><span class="quote-meta"><strong>견적 · 품목표</strong><span class="tag" id="sampleTag" hidden>샘플 단가</span><span id="quoteStatus">배치한 품목을 확인합니다</span></span><span class="total"><span>확정 단가 소계</span><b id="totalWon">0원</b></span></summary>
+      <summary id="quoteSummary"><span class="quote-meta"><strong>견적 · 품목표</strong><span class="tag" id="sampleTag" hidden>샘플 단가</span><span id="quoteStatus">배치한 품목을 확인합니다</span></span><span class="total"><span id="totalLabel">확정 단가 소계</span><b id="totalWon">0원</b></span></summary>
+      <div class="quote-terms" id="quoteTerms" role="group" aria-labelledby="quoteTermsTitle">
+        <b id="quoteTermsTitle">견적 조건</b>
+        <span class="seg" role="group" aria-label="할인 방식"><button type="button" id="discModeRate" aria-pressed="true">율</button><button type="button" id="discModeAmt" aria-pressed="false">금액</button></span>
+        <label class="qt-field"><span>할인</span><input class="dimin" id="discValue" type="text" inputmode="decimal" autocomplete="off" aria-label="할인 율(%)" placeholder="0"><span id="discUnit">%</span></label>
+        <label class="qt-field"><span>부가세</span><input class="dimin" id="vatRateIn" type="text" inputmode="decimal" autocomplete="off" aria-label="부가세 율(%)" placeholder="없음"><span>%</span></label>
+        <p class="note" id="termsNote" role="status"></p>
+      </div>
       <div id="estBody"></div>
       <div class="est-foot">
         <p class="note">단가와 제작 조건이 확인되지 않은 항목은 별도로 표시합니다. 고객 제안은 현재 설계와 견적을 함께 보관합니다.</p>
@@ -772,10 +781,55 @@ function estimate(p){
      '마감 따라감' 자동 줄은 마감별로 따로 서서 직접 넣은 줄과 합쳐지지 않으므로, 줄이 아니라 부속(품목 id)마다 센다 */
   const accessoryOverlap = Array.from(autoBy.keys()).filter(id => manualBy.get(id) > 0).map(id => { const it = S.catalog.find(i => i.id === id) || {}, autoQty = autoBy.get(id), manualQty = manualBy.get(id);
     return {ref: id, code: it.code || '', autoQty, manualQty, message: '자동 부속 ' + autoQty + '개에 직접 넣은 ' + manualQty + '개가 더해졌습니다. 여분이 아니면 직접 넣은 수량을 지우세요.'}; });
-  return {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
+  const out = {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
     missing: Array.from(missing), unresolved, confirmedCount: lines.filter(l => l.status === 'confirmed').length,
-    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap};
+    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap, summary: null};
+  out.summary = quoteSummary(out.total, p.terms, out.isComplete);
+  return out;
 }
+/* 견적 합계 단계(2026-12-15 사장 결정): 소계 → 할인 → 공급가 → 부가세 → 합계. 단가는 부가세 별도.
+   규칙·사례: 카탈로그·견적데이터팀 klant-quote-totals-rules / tests/fixtures/klant-quote-totals-cases.json.
+   p.terms = {discountRate(%), discountAmount(원), vatRate(%)}. 없음·빈 값 = 0 → 할인 0, 부가세 0, 합계 = 소계(기존과 같음).
+   율은 0.01% 단위 정수(bp)로 바꿔 정수로만 계산한다(.5 경계 오차 방지). 할인은 반올림(.5 올림), 부가세는 원 미만 절사.
+   금액·율 상수는 코드에 두지 않고 프로젝트 데이터에서만 읽는다. 둘 다 있으면 금액 우선 + 오류 discountBothSet */
+function quoteTermValue(v, max, errors, code){
+  if(v == null || v === '') return 0;
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+  if(!Number.isFinite(n) || n < 0){ errors.push(code); return 0; }
+  if(max != null && n > max){ errors.push(code); return max; }
+  return n;
+}
+function quoteSummary(subtotal, terms, isComplete){
+  const t = terms && typeof terms === 'object' ? terms : {}, errors = [];
+  const sub = Math.max(0, Math.round(Number(subtotal) || 0));
+  const rateBp = Math.round(quoteTermValue(t.discountRate, 100, errors, 'discountRate') * 100);
+  const amount = Math.round(quoteTermValue(t.discountAmount, null, errors, 'discountAmount'));
+  const vatBp = Math.round(quoteTermValue(t.vatRate, null, errors, 'vatRate') * 100);
+  const div = (x, d) => (x - x % d) / d; /* 0 이상 정수의 몫 */
+  let discount = 0, discountMode = null;
+  if(amount > 0){ discount = amount; discountMode = 'amount'; if(rateBp > 0) errors.push('discountBothSet'); }
+  else if(rateBp > 0){ const x = sub * rateBp, q = div(x, 10000); discount = (x - q * 10000) * 2 >= 10000 ? q + 1 : q; discountMode = 'rate'; }
+  discount = Math.min(discount, sub);
+  const supply = sub - discount, vat = div(supply * vatBp, 10000);
+  return {subtotal: sub, discount, discountMode, discountRate: rateBp / 100, supply, vatRate: vatBp / 100, vat, grand: supply + vat,
+    provisional: isComplete === false, errors};
+}
+/* 합계 단계 표시 줄(견적 패널·인쇄·CSV·고객 제안 공용). 할인·부가세가 모두 없으면 소계 한 줄(기존 표시와 같음).
+   showDiscount=false(고객 제안에서 할인 줄 숨김)면 소계·할인 줄을 빼고 공급가부터 보인다 */
+function quoteTermsActive(s){ return !!s && (s.discount > 0 || s.vatRate > 0); }
+function quoteSummaryRows(s, showDiscount){
+  if(!s) return [];
+  const rows = [], hideDisc = showDiscount === false && s.discount > 0;
+  if(!hideDisc) rows.push({key: 'subtotal', label: '확정 소계', value: s.subtotal});
+  if(!quoteTermsActive(s)) return rows;
+  if(s.discount > 0 && !hideDisc) rows.push({key: 'discount', label: '할인' + (s.discountMode === 'rate' ? ' ' + s.discountRate + '%' : ''), value: -s.discount});
+  rows.push({key: 'supply', label: '공급가', value: s.supply});
+  if(s.vatRate > 0) rows.push({key: 'vat', label: '부가세 ' + s.vatRate + '%', value: s.vat});
+  rows.push({key: 'grand', label: s.provisional ? '확정 합계(잠정)' : '합계', value: s.grand});
+  return rows;
+}
+const QUOTE_TERM_ERRORS = {discountRate: '할인 율은 0–100% 사이 숫자로 입력하세요.', discountAmount: '할인 금액은 0원 이상 숫자로 입력하세요.', vatRate: '부가세 율은 0% 이상 숫자로 입력하세요.',
+  discountBothSet: '할인 율과 금액이 함께 저장돼 있습니다. 금액을 적용했습니다. 하나만 남기세요.'};
 
 /* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */
 function attachToBay(part, bay){
@@ -3464,7 +3518,7 @@ const AI_REF_LABEL='참고(AI 실사화 · 실제 제품과 다를 수 있음)';
 const AI_REF_TASKS=['photoreal','material','lighting','remove','external'];
 function proposalRefs(renders){return (Array.isArray(renders)?renders:[]).filter(r=>r&&r.ai===true&&AI_REF_TASKS.includes(r.aiTask)&&r.noProposal!==true&&typeof r.imageRef==='string'&&r.imageRef).slice(-4).map(r=>({imageRef:r.imageRef,label:AI_REF_LABEL,at:r.at||null,size:Array.isArray(r.size)?r.size.slice(0,2):null,demo:r.demo===true}));}
 /* proposalRefs:end */
-function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null}),quote:clone(q),camera:V.ok?V.getCam():null,refs:proposalRefs(p.renders),notes:[]};}
+function issueData(p){const q=estimate(p);return {id:rid('proposal'),revision:num(p.revision),at:Date.now(),design:clone(Object.assign({name:p.name,manager:p.manager,line:p.line,room:p.room,parts:p.parts,acc:p.acc,render:p.render,walls:p.walls||null},p.terms?{terms:p.terms}:{})),quote:clone(q),camera:V.ok?V.getCam():null,refs:proposalRefs(p.renders),notes:[]};}
 async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
@@ -3482,9 +3536,11 @@ async function issueProposal(){
 }
 function showProposalList(){
   const p=S.cur,list=p.proposals||[],body=h('div',null,h('p',{class:'note',text:'각 제안은 발행 당시 설계와 단가를 유지합니다. 저장 공간 제한으로 프로젝트당 5개까지 보관합니다.'}));
-  list.forEach(q=>body.append(h('div',{class:'group'},h('b',{text:day(q.at)+' · 기준 v'+q.revision}),h('p',{text:q.id+' · '+won(q.quote.total)}),h('div',{class:'grid2'},h('button',{class:'btn',text:'제안 열기',onclick:()=>showProposal(q)}),delBtn(()=>{if(S.cur!==p)return;askDelete('제안본 삭제','제안본과 기록한 의견을 프로젝트에서 제거합니다. 필요한 제안은 먼저 제안 파일 저장으로 보관하세요.',async()=>{p.proposals=p.proposals.filter(x=>x.id!==q.id);changed();closeDlg();showProposalList();});},'제안 삭제')))));
+  list.forEach(q=>body.append(h('div',{class:'group'},h('b',{text:day(q.at)+' · 기준 v'+q.revision}),h('p',{text:q.id+' · '+proposalAmount(q.quote)}),h('div',{class:'grid2'},h('button',{class:'btn',text:'제안 열기',onclick:()=>showProposal(q)}),delBtn(()=>{if(S.cur!==p)return;askDelete('제안본 삭제','제안본과 기록한 의견을 프로젝트에서 제거합니다. 필요한 제안은 먼저 제안 파일 저장으로 보관하세요.',async()=>{p.proposals=p.proposals.filter(x=>x.id!==q.id);changed();closeDlg();showProposalList();});},'제안 삭제')))));
   if(!list.length)body.append(h('p',{text:'저장된 제안이 없습니다.'}));openDlg('고객 제안 목록',body,[h('button',{class:'btn primary',text:'새 제안 저장',onclick:issueProposal})]);
 }
+/* 발행 당시 견적 스냅샷의 금액. summary가 없는 옛 제안은 다시 계산하지 않고 확정 소계만 보인다(AGENTS.md) */
+function proposalAmount(quote){const s=quote&&quote.summary;return quoteTermsActive(s)?(s.provisional?'확정 합계(잠정) ':'합계 ')+won(s.grand):'확정 소계 '+won(quote.total);}
 async function showProposal(proposal){
   const p=proposal.design, quote=proposal.quote, body=h('div',{class:'proposal'}), err=h('p',{class:'note'});
   body.append(h('p',{text:'발행 기준 v'+proposal.revision+' · '+day(proposal.at)+' · 제안 '+proposal.id}),h('h2',{text:p.name}),h('p',{text:'담당 '+p.manager+' · '+(p.line||'')}));
@@ -3492,8 +3548,11 @@ async function showProposal(proposal){
   (proposal.refs||[]).forEach(r=>{const im=h('img',{class:'bigimg',alt:r.label});body.append(h('h3',{text:r.label+(r.demo?' · 미리보기 시연(실제 AI 아님)':'')}),im);Store.getImage(r.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});});
   body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));
   const ft=h('table',null,h('thead',null,h('tr',null,['코드','품목','폭×높이×깊이 (mm)','마감'].map(x=>h('th',{text:x}))))),fb=h('tbody');
-  p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · 확정 소계 '+won(quote.total)}));
+  p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · '+proposalAmount(quote)}));
   const table=h('table',null,h('thead',null,h('tr',null,['코드','품목','수량','금액'].map(x=>h('th',{text:x}))))),tb=h('tbody');quote.lines.forEach(l=>tb.append(h('tr',null,h('td',{text:l.item.code}),h('td',{text:l.item.name+(l.item.sample?' [샘플]':'')}),h('td',{text:qtyText(l)}),h('td',{text:l.amount==null?'단가 확인 필요':won(l.amount)}))));table.append(tb);body.append(table);
+  /* 합계 단계(Q-PRINT-TOTAL). 할인 줄 표시는 제안마다 고른다(기본 표시, showDiscount:false면 숨김). 제안 파일 저장은 지금 보이는 대로 */
+  if(quoteTermsActive(quote.summary)){const show=proposal.showDiscount!==false;body.append(quoteSummaryBlock(quote.summary,show,(quote.unresolved||[]).length));
+    if(quote.summary.discount>0){const cb=h('input',{type:'checkbox'});cb.checked=show;cb.addEventListener('change',()=>{const live=(S.cur.proposals||[]).find(x=>x.id===proposal.id);if(!live)return;if(cb.checked)delete live.showDiscount;else live.showDiscount=false;changed();showProposal(live);});body.append(h('label',{class:'check no-export'},cb,h('span',{text:'고객 제안에 할인 줄 표시(끄면 공급가부터 보입니다)'})));}}
   (quote.unresolved||[]).forEach(x=>body.append(h('p',{class:'note',text:'미확정: '+(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
   body.append(h('p',{class:'note',text:'발행 당시 품목·단가를 보관한 제안입니다. 카탈로그 변경은 이 견적을 다시 계산하지 않습니다. 3D 이미지는 형상·마감 검토용이며 제조·전기 확정 자료와 별도로 확인하세요.'}));
   const notes=h('div');(proposal.notes||[]).forEach(x=>notes.append(h('p',{text:day(x.at)+' · '+x.text})));
@@ -3502,8 +3561,8 @@ async function showProposal(proposal){
   openDlg('고객 제안 · 저장된 설계안',body,[h('button',{class:'btn',text:'제안 파일 저장',onclick:()=>downloadProposal(proposal,body)}),h('button',{class:'btn primary',text:'프로젝트에 저장',onclick:saveCurrent})],'wide');
 }
 async function downloadProposal(proposal,body){
-  const view=body.cloneNode(true);view.querySelectorAll('button,input,textarea').forEach(n=>n.remove());
-  const html='<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>KLANT 고객 제안</title><style>body{font:16px/1.7 "Malgun Gothic",sans-serif;max-width:1100px;margin:40px auto;padding:20px;color:#16181b}h2,h3{font-weight:800}img,svg{max-width:100%;max-height:650px}table{border-collapse:collapse;width:100%;margin-bottom:30px}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}p{white-space:pre-wrap}@media print{body{margin:0}}</style><body>'+view.outerHTML+'</body></html>';
+  const view=body.cloneNode(true);view.querySelectorAll('button,input,textarea,.no-export').forEach(n=>n.remove());
+  const html='<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>KLANT 고객 제안</title><style>body{font:16px/1.7 "Malgun Gothic",sans-serif;max-width:1100px;margin:40px auto;padding:20px;color:#16181b}h2,h3{font-weight:800}img,svg{max-width:100%;max-height:650px}table{border-collapse:collapse;width:100%;margin-bottom:30px}td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}p{white-space:pre-wrap}.qsum{max-width:480px;margin:0 0 30px auto;border-top:2px solid #16181b}.qsum .sumrow{display:flex;justify-content:space-between;padding:6px 0}.qsum .grand{border-top:1px solid #ddd;font-weight:800}@media print{body{margin:0}}</style><body>'+view.outerHTML+'</body></html>';
   const name=safeName(proposal.design.name)+'-제안-'+proposal.id+'.html';if(Store.dl)await Store.dl.save({filename:name,data:new Blob([html],{type:'text/html;charset=utf-8'})});else saveBlob(name,new Blob([html],{type:'text/html;charset=utf-8'}));
 }
 function workflowWire(){
@@ -6094,9 +6153,14 @@ function renderEst(){
   const p = S.cur, e = estimate(p), body = $('#estBody'); body.textContent = '';
   const qualifications = [S.catSample ? '샘플' : '', e.unresolved.length ? '미확정 ' + e.unresolved.length + '건' : ''].filter(Boolean);
   $('#sampleTag').hidden = !S.catSample;
-  $('#stageQuoteTotal').textContent = $('#totalWon').textContent = won(e.total);
+  /* 할인·부가세가 없으면 예전 그대로(확정 소계). 있으면 합계, 미확정이 있으면 '확정 합계(잠정)' */
+  const qs = e.summary, termsOn = quoteTermsActive(qs), setText = (sel, t) => { const el = $(sel); if(el) el.textContent = t; };
+  $('#stageQuoteTotal').textContent = $('#totalWon').textContent = won(termsOn ? qs.grand : e.total);
+  setText('#stageQuoteLabel', termsOn ? (qs.provisional ? '견적 합계(잠정)' : '견적 합계') : '견적 소계');
+  setText('#totalLabel', termsOn ? (qs.provisional ? '확정 합계(잠정)' : '합계') : '확정 단가 소계');
   $('#stageQuoteStatus').textContent = qualifications.length ? '· ' + qualifications.join(' · ') : '';
-  $('#quoteStatus').textContent = '확정 소계 · 미확정 ' + e.unresolved.length + '건';
+  $('#quoteStatus').textContent = (termsOn ? '할인·부가세 적용' : '확정 소계') + ' · 미확정 ' + e.unresolved.length + '건' + (termsOn && qs.provisional ? ' 제외 · 잠정' : '');
+  renderTerms(p, e);
   $('#btnPrintQuote').disabled = !e.lines.length && !e.unresolved.length;
   if(e.unresolved.length)body.append(h('div',{class:'validation'},h('b',{text:'미확정 '+e.unresolved.length+'건'}),e.unresolved.map(x=>h('p',{class:'note',text:(x.code||KEYS[x.key]||x.key)+' · '+x.reason}))));
   /* 추가 부속과 직접 넣은 부속이 같으면 더하고(직접 = 여분) 알린다. 자동으로 빼지 않는다 */
@@ -6118,6 +6182,55 @@ function renderEst(){
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
   if(S.catSample) body.append(h('p', {class: 'note', text: "지금 단가는 예시 값입니다. Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다."}));
+  if(termsOn) body.append(quoteSummaryBlock(qs, true, e.unresolved.length));
+}
+/* Q-TOTAL: 합계 단계 블록. 견적 패널(#estBody 안이라 인쇄에도 그대로 들어감)과 고객 제안이 같이 쓴다 */
+function quoteSummaryBlock(s, showDiscount, unresolvedCount){
+  const box = h('div', {class: 'qsum', 'data-id': 'Q-TOTAL'});
+  quoteSummaryRows(s, showDiscount).forEach(r => box.append(h('div', {class: 'sumrow' + (r.key === 'grand' ? ' grand' : '')}, h('span', {text: r.label}), h('b', {text: (r.value < 0 ? '−' : '') + won(Math.abs(r.value))}))));
+  if(s.provisional) box.append(h('p', {class: 'note', text: '미확정 ' + (unresolvedCount || 0) + '건은 합계에 포함되지 않았습니다. 확정되면 금액이 바뀔 수 있습니다(잠정).'}));
+  return box;
+}
+/* Q-TERMS: 견적 조건(할인 율·금액 택1, 부가세 율). 저장은 p.terms = {discountRate, discountAmount, vatRate}, 모두 0이면 지운다.
+   율/금액 전환은 화면 상태(S.discMode)이고, 저장은 한쪽만 0이 아닌 값. 잘못 입력하면 저장하지 않고(합계는 직전 값) 문구를 보인다 */
+function renderTerms(p, e){
+  const box = $('#quoteTerms'); if(!box) return;
+  const t = p.terms || {}, s = e.summary, empty = !e.lines.length && !e.unresolved.length;
+  if(S.discModeFor !== p.id){ S.discModeFor = p.id; S.discMode = 'rate'; S.termsBad = false; }
+  if(Number(t.discountAmount) > 0) S.discMode = 'amount'; else if(Number(t.discountRate) > 0) S.discMode = 'rate'; /* 저장 값(실행 취소 포함)을 따른다 */
+  const amt = S.discMode === 'amount', dv = $('#discValue'), vr = $('#vatRateIn'), note = $('#termsNote');
+  $('#discModeRate').setAttribute('aria-pressed', String(!amt)); $('#discModeAmt').setAttribute('aria-pressed', String(amt));
+  $('#discUnit').textContent = amt ? '원' : '%'; dv.setAttribute('aria-label', amt ? '할인 금액(원)' : '할인 율(%)');
+  const show = v => Number(v) > 0 ? String(v) : '';
+  if(document.activeElement !== dv && !S.termsBad) dv.value = amt ? (Number(t.discountAmount) > 0 ? fmt(Number(t.discountAmount)) : '') : show(t.discountRate);
+  if(document.activeElement !== vr && !S.termsBad) vr.value = show(t.vatRate);
+  [dv, vr, $('#discModeRate'), $('#discModeAmt')].forEach(el => { el.disabled = empty; });
+  if(S.termsBad) return;
+  const msgs = s.errors.map(c => QUOTE_TERM_ERRORS[c] || c);
+  if(s.discountMode === 'amount' && Number(t.discountAmount) > s.subtotal) msgs.push('할인이 소계보다 클 수 없습니다. 소계만큼만 적용했습니다.');
+  note.textContent = empty ? '품목을 넣으면 합계가 계산됩니다.' : msgs.join(' ');
+  note.classList.toggle('err', !!msgs.length && !empty);
+}
+function commitTerms(){
+  const p = S.cur; if(!p) return;
+  const amt = S.discMode === 'amount', note = $('#termsNote');
+  const parse = v => { v = String(v || '').trim().replace(/,/g, ''); if(v === '') return 0; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+  const d = parse($('#discValue').value), vat = parse($('#vatRateIn').value);
+  const bad = Number.isNaN(d) ? (amt ? '할인 금액은 0원 이상 숫자로 입력하세요.' : '할인 율은 0–100% 사이 숫자로 입력하세요.')
+    : !amt && d > 100 ? '할인 율은 0–100% 사이 숫자로 입력하세요.' : amt && !Number.isInteger(d) ? '할인 금액은 원 단위로 입력하세요.'
+    : Number.isNaN(vat) ? '부가세 율은 0% 이상 숫자로 입력하세요.' : '';
+  if(bad){ S.termsBad = true; note.textContent = bad + ' 합계는 이전 값입니다.'; note.classList.add('err'); return; }
+  S.termsBad = false;
+  const next = {discountRate: amt ? 0 : d, discountAmount: amt ? d : 0, vatRate: vat};
+  const before = JSON.stringify(p.terms || null);
+  if(next.discountRate || next.discountAmount || next.vatRate) p.terms = next; else delete p.terms;
+  if(JSON.stringify(p.terms || null) !== before) changed({keepPal: true}); else renderEst();
+}
+function termsWire(){
+  if(!$('#quoteTerms')) return;
+  const mode = m => { if(S.discMode === m) return; S.discMode = m; S.termsBad = false; $('#discValue').value = ''; commitTerms(); };
+  $('#discModeRate').addEventListener('click', () => mode('rate')); $('#discModeAmt').addEventListener('click', () => mode('amount'));
+  [$('#discValue'), $('#vatRateIn')].forEach(el => { el.addEventListener('change', commitTerms); el.addEventListener('keydown', ev => { if(ev.key === 'Enter') el.blur(); }); });
 }
 function openQuote(){
   const details = $('#quoteDetails'), summary = $('#quoteSummary');
@@ -6135,7 +6248,7 @@ function printQuote(){
     h('h2', {text: p.name || '프로젝트'}),
     h('p', {text: [p.manager, p.line, '공간 ' + [p.room.w, p.room.d, p.room.h].map(fmt).join(' × ') + ' mm'].filter(Boolean).join(' · ')}),
     h('p', {text: (S.catSample ? '샘플 단가 · ' : '') + $('#quoteStatus').textContent}),
-    h('p', {text: '확정 단가 소계 ' + $('#totalWon').textContent + ' (미확정 제외)'}),
+    h('p', {text: $('#totalLabel').textContent + ' ' + $('#totalWon').textContent + ' (미확정 제외)'}),
     lines
   );
   document.body.classList.add('print-estimate');
@@ -6147,6 +6260,8 @@ function estRows(){
   e.lines.forEach(L => rows.push([L.item.code, L.item.name+(L.sample?' [샘플]':''), (L.item.spec||'')+' '+JSON.stringify(L.dimensions||{})+' '+(L.finishName||''), Math.round(L.qty * 100) / 100, L.item.unit, L.amount==null?'단가 확인 필요':L.item.price,L.amount==null?'미확정':L.amount]));
   e.unresolved.forEach(x=>rows.push([x.code||'',KEYS[x.key]||x.key,x.reason,'','','','미확정']));
   rows.push([], ['조명 12V (1M : 10W)', '', '', Math.round(e.ledLen / 10) / 100, 'M', '', (Math.round(e.ledW * 10) / 10) + 'W'], ['확정 소계 (미확정 제외)', '', '', '', '', '', e.total]);
+  /* 할인·부가세가 있을 때만 단계 줄을 더한다(없으면 예전 CSV와 같음) */
+  if(quoteTermsActive(e.summary)) quoteSummaryRows(e.summary, true).slice(1).forEach(r => rows.push([r.label + (r.key === 'grand' && e.summary.provisional ? ' (미확정 제외)' : ''), '', '', '', '', '', r.value]));
   return rows;
 }
 const cell = v => { let s = String(v == null ? '' : v); if(typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s; return s; };
@@ -6836,6 +6951,7 @@ function wire(){
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
   dwgInit();
+  termsWire();
   dimWire($('#rmW'), () => roomDim('w')); dimWire($('#rmD'), () => roomDim('d')); dimWire($('#rmH'), () => roomDim('h'));
   if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && (S.stage === 'elev'||S.stage==='plan')) redrawFlat(); }); }).observe($('#elev')); }
   $('#btnSave').addEventListener('click', saveCurrent);
