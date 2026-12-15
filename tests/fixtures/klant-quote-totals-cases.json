@@ -1,0 +1,691 @@
+{
+ "version": "2026-12-15.2",
+ "status": "가정(단가 전부 시험용 가공값, 실제 단가 아님). 규칙: klant-quote-totals-rules-2026-12-15.md",
+ "formulas": {
+  "line": "Math.round(qty*price) (기존 estimate와 동일; M은 lengthMm/1000)",
+  "subtotal": "확정 줄 금액 합",
+  "discount": "amount>0 ? amount : rate>0 ? roundHalfUp(subtotal*rateBp/10000) : 0; min(discount, subtotal)",
+  "supply": "subtotal-discount",
+  "vat": "floor(supply*vatBp/10000)",
+  "grand": "supply+vat",
+  "rateBp": "round(rate*100)"
+ },
+ "cases": [
+  {
+   "id": "C01",
+   "title": "기존 프로젝트: 할인·부가세 필드 자체가 없음 -> 현재 total과 동일",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {}
+   },
+   "rationale": "필드 없음=0 (규칙 3절). 소계=240000+133200",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 0,
+     "supply": 373200,
+     "vat": 0,
+     "grand": 373200,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C02",
+   "title": "필드가 명시적으로 0",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 0,
+      "discountAmount": 0,
+      "vatRate": 0
+     }
+    }
+   },
+   "rationale": "0과 없음은 같은 결과",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 0,
+     "supply": 373200,
+     "vat": 0,
+     "grand": 373200,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C03",
+   "title": "할인율 10%, 부가세 0",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 10
+     }
+    }
+   },
+   "rationale": "37320=373200x10%",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 37320,
+     "supply": 335880,
+     "vat": 0,
+     "grand": 335880,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C04",
+   "title": "할인 금액 50,000원, 부가세 0",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountAmount": 50000
+     }
+    }
+   },
+   "rationale": "금액 할인은 그대로 차감",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 50000,
+     "supply": 323200,
+     "vat": 0,
+     "grand": 323200,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C05",
+   "title": "부가세 10%만 (할인 없음)",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "vat=373200x10%=37320",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 0,
+     "supply": 373200,
+     "vat": 37320,
+     "grand": 410520,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C06",
+   "title": "할인율 10% + 부가세 10% (할인 후 공급가에 부가세)",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 10,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "부가세 기준은 할인 후 공급가",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 37320,
+     "supply": 335880,
+     "vat": 33588,
+     "grand": 369468,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C07a",
+   "title": "할인율 반올림 경계 아래: 10005 x 5% = 500.25 -> 500",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 10005,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 5
+     }
+    }
+   },
+   "rationale": "half-up",
+   "expected": {
+    "lineAmounts": [
+     10005
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 10005,
+     "discount": 500,
+     "supply": 9505,
+     "vat": 0,
+     "grand": 9505,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C07b",
+   "title": "할인율 반올림 경계 정확히 .5: 10010 x 5% = 500.5 -> 501",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 10010,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 5
+     }
+    }
+   },
+   "rationale": "half-up, 부동소수점 금지(정수 계산)",
+   "expected": {
+    "lineAmounts": [
+     10010
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 10010,
+     "discount": 501,
+     "supply": 9509,
+     "vat": 0,
+     "grand": 9509,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C08",
+   "title": "부가세 원 미만 절사: 공급가 10005 x 10% = 1000.5 -> 1000",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 10005,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "절사(추정 관행, 사장 결정 1). 반올림이면 1001",
+   "expected": {
+    "lineAmounts": [
+     10005
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 10005,
+     "discount": 0,
+     "supply": 10005,
+     "vat": 1000,
+     "grand": 11005,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C09",
+   "title": "할인 금액이 소계보다 큼: 소계로 제한",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 30000,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountAmount": 50000,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "공급가 0, 부가세 0, 합계 0, 음수 금지",
+   "expected": {
+    "lineAmounts": [
+     30000
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 30000,
+     "discount": 30000,
+     "supply": 0,
+     "vat": 0,
+     "grand": 0,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C10",
+   "title": "율과 금액을 둘 다 입력(잘못된 입력): 금액 우선, 오류 표시",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 10,
+      "discountAmount": 50000
+     }
+    }
+   },
+   "rationale": "저장 데이터에 둘 다 있을 때의 안전 규칙. 화면은 한쪽만 입력받는 것을 권장",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 50000,
+     "supply": 323200,
+     "vat": 0,
+     "grand": 323200,
+     "provisional": false,
+     "errors": [
+      "discountBothSet"
+     ]
+    }
+   }
+  },
+  {
+   "id": "C11",
+   "title": "미확정 품목 포함: 단가 없음 1줄. 확정분 기준 잠정 계산",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     },
+     {
+      "code": "TEST-NOPRICE",
+      "unit": "EA",
+      "price": null,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 10,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "미확정 줄은 소계에서 제외, provisional=true, 최종 합계 표시 금지(규칙 4절)",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200,
+     null
+    ],
+    "unresolvedCount": 1,
+    "isComplete": false,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 37320,
+     "supply": 335880,
+     "vat": 33588,
+     "grand": 369468,
+     "provisional": true,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C12",
+   "title": "음수 할인 입력: 0으로 보고 오류",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": -5,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "음수는 0 처리 + errors",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 0,
+     "supply": 373200,
+     "vat": 37320,
+     "grand": 410520,
+     "provisional": false,
+     "errors": [
+      "discountRate"
+     ]
+    }
+   }
+  },
+  {
+   "id": "C13",
+   "title": "m당 줄 반올림 후 소수 할인율 12.5%: 12345원/m x 0.3333m = 4114.5885 -> 4115, 99999 소계 사례 병행",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 12345,
+      "lengthMm": 333.3
+     },
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 95884,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 12.5
+     }
+    }
+   },
+   "rationale": "줄 4115 + 95884 = 99999; 99999x12.5%=12499.875 -> 12500",
+   "expected": {
+    "lineAmounts": [
+     4115,
+     95884
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 99999,
+     "discount": 12500,
+     "supply": 87499,
+     "vat": 0,
+     "grand": 87499,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C14",
+   "title": "할인율 100%: 합계 0",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 100,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "공급가 0",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 373200,
+     "supply": 0,
+     "vat": 0,
+     "grand": 0,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "C15",
+   "title": "큰 금액 + 부가세 10%: 소계 12,345,678 x 할인 3.3%",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 12345678,
+      "qty": 1
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 3.3,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "407407.374->407407; 공급가 11938271; vat 1193827.1->1193827",
+   "expected": {
+    "lineAmounts": [
+     12345678
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 12345678,
+     "discount": 407407,
+     "supply": 11938271,
+     "vat": 1193827,
+     "grand": 13132098,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  }
+ ],
+ "changes": [
+  {
+   "date": "2026-12-15",
+   "by": "web-dev-2",
+   "what": "자동 시험 연결: input.project의 할인·부가세 필드를 input.project.terms로 옮기고(저장 필드 p.terms), expected의 단계 값(subtotal·discount·supply·vat·grand·provisional·errors)을 expected.summary로 묶음. 숫자는 바꾸지 않음. klant-studio tests/fixtures/klant-quote-totals-cases.json과 같은 내용"
+  }
+ ]
+}

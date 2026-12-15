@@ -37,7 +37,7 @@ for(const c of cases.estimateCases){
     for(const r of x.unresolvedReasons || []) assert.ok(e.unresolved.some(u => u.reason === r), 'reason ' + r);
     assert.equal(e.accessoryOverlap.length, x.overlapCount || 0, 'overlap count');
     if(x.sameAsCurrentEstimate){
-      assert.deepEqual(Object.keys(e).filter(k => k !== 'accessoryOverlap').sort(), OLD_RESULT_KEYS, 'only accessoryOverlap is new');
+      assert.deepEqual(Object.keys(e).filter(k => k !== 'accessoryOverlap' && k !== 'summary').sort(), OLD_RESULT_KEYS, 'only accessoryOverlap and summary are new');
       for(const L of e.lines) assert.deepEqual(Object.keys(L).sort(), OLD_LINE_KEYS, 'no automatic-accessory fields on ' + L.item.id);
     }
   });
