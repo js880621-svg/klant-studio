@@ -92,7 +92,7 @@ const S = {
   view: 'hub', pcat: 'wardrobe', seg: 'B2C', projects: [], pSel: null, example: null, stage: 'elev', stage3: 'design',
   catalog: SAMPLE_CATALOG, catalogDb: [], catalogInitialized: false, catSample: true, library: [], libCats: LIB_CATS, libFolder: null, libPick: null,
   cur: null, dirty: false, sel: null, bay: null, form: null,
-  ptab: 'add', cat: 'all', fin: 'titanium', ral: '#2f3a44', ralCode: '', bayW: 900,
+  ptab: 'add', cat: 'all', bayW: 900,
   admin: false, role: null, prod: 'items', prodZone: 'all', prodQ: '', prodMiss: false, lastGone: null, codeText: '', codeMsg: null
 };
 
@@ -307,10 +307,57 @@ function estimate(p){
      '마감 따라감' 자동 줄은 마감별로 따로 서서 직접 넣은 줄과 합쳐지지 않으므로, 줄이 아니라 부속(품목 id)마다 센다 */
   const accessoryOverlap = Array.from(autoBy.keys()).filter(id => manualBy.get(id) > 0).map(id => { const it = S.catalog.find(i => i.id === id) || {}, autoQty = autoBy.get(id), manualQty = manualBy.get(id);
     return {ref: id, code: it.code || '', autoQty, manualQty, message: '자동 부속 ' + autoQty + '개에 직접 넣은 ' + manualQty + '개가 더해졌습니다. 여분이 아니면 직접 넣은 수량을 지우세요.'}; });
-  return {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
+  const out = {lines, total: lines.reduce((sum, l) => sum + (l.amount == null ? 0 : l.amount), 0), ledLen, ledW: ledLen / 1000 * LED_W_PER_M,
     missing: Array.from(missing), unresolved, confirmedCount: lines.filter(l => l.status === 'confirmed').length,
-    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap};
+    isComplete: unresolved.length === 0, sample: lines.some(l => l.sample), accessoryOverlap, summary: null};
+  out.summary = quoteSummary(out.total, p.terms, out.isComplete);
+  return out;
 }
+/* 견적 합계 단계(2026-12-15 사장 결정): 소계 → 할인 → 공급가 → 부가세 → 합계. 단가는 부가세 별도.
+   규칙·사례: 카탈로그·견적데이터팀 klant-quote-totals-rules / tests/fixtures/klant-quote-totals-cases.json.
+   p.terms = {discountRate(%), discountAmount(원), vatRate(%)}. 없음·빈 값 = 0 → 할인 0, 부가세 0, 합계 = 소계(기존과 같음).
+   율은 0.01% 단위 정수(bp)로 바꿔 정수로만 계산한다(.5 경계 오차 방지). 할인은 반올림(.5 올림), 부가세는 원 미만 절사.
+   금액·율 상수는 코드에 두지 않고 프로젝트 데이터에서만 읽는다. 둘 다 있으면 금액 우선 + 오류 discountBothSet */
+function quoteTermValue(v, max, errors, code){
+  if(v == null || v === '') return 0;
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+  if(!Number.isFinite(n) || n < 0){ errors.push(code); return 0; }
+  if(max != null && n > max){ errors.push(code); return max; }
+  return n;
+}
+function quoteSummary(subtotal, terms, isComplete){
+  const t = terms && typeof terms === 'object' ? terms : {}, errors = [];
+  const sub = Math.max(0, Math.round(Number(subtotal) || 0));
+  const rateBp = Math.round(quoteTermValue(t.discountRate, 100, errors, 'discountRate') * 100);
+  const amount = Math.round(quoteTermValue(t.discountAmount, null, errors, 'discountAmount'));
+  const vatBp = Math.round(quoteTermValue(t.vatRate, 100, errors, 'vatRate') * 100);
+  const div = (x, d) => (x - x % d) / d; /* 0 이상 정수의 몫 */
+  let discount = 0, discountMode = null;
+  if(amount > 0){ discount = amount; discountMode = 'amount'; if(rateBp > 0) errors.push('discountBothSet'); }
+  else if(rateBp > 0){ const x = sub * rateBp, q = div(x, 10000); discount = (x - q * 10000) * 2 >= 10000 ? q + 1 : q; discountMode = 'rate'; }
+  discount = Math.min(discount, sub);
+  const supply = sub - discount, vat = div(supply * vatBp, 10000);
+  return {subtotal: sub, discount, discountMode, discountRate: rateBp / 100, supply, vatRate: vatBp / 100, vat, grand: supply + vat,
+    provisional: isComplete === false, errors};
+}
+/* 합계 단계 표시 줄(견적 패널·인쇄·CSV·고객 제안 공용). 할인·부가세가 모두 없으면 소계 한 줄(기존 표시와 같음).
+   showDiscount=false(고객 제안에서 할인 줄 숨김)면 소계·할인 줄을 빼고 공급가부터 보인다 */
+function quoteTermsActive(s){ return !!s && (s.discount > 0 || s.vatRate > 0); }
+/* 목록 카드·요약 금액: 할인·부가세가 있으면 합계, 없으면 확정 소계(예전 그대로). estimate()가 summary를 함께 내므로 추가 계산 없음 */
+function quoteShown(e){ return quoteTermsActive(e && e.summary) ? e.summary.grand : e.total; }
+function quoteSummaryRows(s, showDiscount){
+  if(!s) return [];
+  const rows = [], hideDisc = showDiscount === false && s.discount > 0;
+  if(!hideDisc) rows.push({key: 'subtotal', label: '확정 소계', value: s.subtotal});
+  if(!quoteTermsActive(s)) return rows;
+  if(s.discount > 0 && !hideDisc) rows.push({key: 'discount', label: '할인' + (s.discountMode === 'rate' ? ' ' + s.discountRate + '%' : ''), value: -s.discount});
+  rows.push({key: 'supply', label: '공급가', value: s.supply});
+  if(s.vatRate > 0) rows.push({key: 'vat', label: '부가세 ' + s.vatRate + '%', value: s.vat});
+  rows.push({key: 'grand', label: s.provisional ? '확정 합계(잠정)' : '합계', value: s.grand});
+  return rows;
+}
+const QUOTE_TERM_ERRORS = {discountRate: '할인 율은 0–100% 사이 숫자로 입력하세요.', discountAmount: '할인 금액은 0원 이상 숫자로 입력하세요.', vatRate: '부가세 율은 0–100% 사이 숫자로 입력하세요.',
+  discountBothSet: '할인 율과 금액이 함께 저장돼 있습니다. 금액을 적용했습니다. 하나만 남기세요.'};
 
 /* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */
 function attachToBay(part, bay){
@@ -374,17 +421,33 @@ function validateDesign(p){
     if(Array.isArray(c.incompatibleKeys) && c.incompatibleKeys.length){ const b = bayOfPart(p, part); if(b && inBay(p, b).some(q => q.id !== part.id && c.incompatibleKeys.includes(keyOf(q)))) push(errors, part, 'combination', '같은 칸의 부품 조합이 등록된 조건과 맞지 않습니다.'); }
     if(registeredNumber(c.mountPitch) && Number(c.mountPitch) > 0 && !isPost){ const q = (y - num(c.mountOrigin)) / Number(c.mountPitch); if(Math.abs(q - Math.round(q)) > .001) push(errors, part, 'mount-pitch', '등록된 설치 간격 ' + c.mountPitch + 'mm에 맞춰 위치를 지정하세요.'); }
   }
-  const solids = all.filter(x => x.type !== 'post');
-  const box = part => { const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
+  /* 겹침 검사(입면 기준 x·높이, mm). 모든 부품이 같은 뒷벽에 붙으므로 깊이는 보지 않는다. 접촉(0.5mm 이하)은 겹침이 아니다.
+     오류마다 겹친 자리 overlap {x0,x1,y0,y1,w,h}를 붙여 평면·입면·3D가 같은 결과로 표시한다 */
+  const box = part => { if(part.type === 'post') return [num(part.x) - POST.w / 2, num(part.x) + POST.w / 2, 0, num(part.h)]; const y = num(part.y), low = part.type === 'shelf' ? y - (THICK[part.mat] || THICK.metal) : part.type === 'hanger' ? y - 12.5 : y; return [num(part.x), num(part.x) + num(part.w), low, part.type === 'drawer' ? y + num(part.h) : part.type === 'hanger' ? y + 12.5 : y]; };
+  const overlapOf = (a, b) => { const x0 = Math.max(a[0], b[0]), x1 = Math.min(a[1], b[1]), y0 = Math.max(a[2], b[2]), y1 = Math.min(a[3], b[3]); return x1 - x0 > .5 && y1 - y0 > .5 ? {x0, x1, y0, y1, w: Math.round((x1 - x0) * 10) / 10, h: Math.round((y1 - y0) * 10) / 10} : null; };
+  const nameOf = part => part.code || TYPE[part.type] || '부품', sizeText = o => '(겹친 자리 가로 ' + fmt(o.w) + ' × 높이 ' + fmt(o.h) + 'mm).';
+  const collide = (list, part, other, code, message, o) => { push(list, part, code, message + sizeText(o)); Object.assign(list[list.length - 1], {relatedPartId: other.id, overlap: o}); };
+  const solids = all.filter(x => x.type !== 'post'), postList = all.filter(x => x.type === 'post');
   for(let i = 0; i < solids.length; i++) for(let j = i + 1; j < solids.length; j++){
-    const a = box(solids[i]), b = box(solids[j]);
-    if(Math.min(a[1], b[1]) - Math.max(a[0], b[0]) > .5 && Math.min(a[3], b[3]) - Math.max(a[2], b[2]) > .5){
-      push(errors, solids[i], 'collision', '다른 부품(' + (solids[j].code || TYPE[solids[j].type]) + ')과 겹칩니다.'); errors[errors.length - 1].relatedPartId = solids[j].id;
-    }
+    const o = overlapOf(box(solids[i]), box(solids[j]));
+    if(o) collide(errors, solids[i], solids[j], 'collision', '다른 부품(' + nameOf(solids[j]) + ')과 겹칩니다', o);
+  }
+  /* 부품 ↔ 포스트: 예전에는 보지 않아 포스트를 가로지르는 자유 배치 부품이 오류 0건이었다.
+     자기 연결 포스트(leftPostId/rightPostId)와의 폭 불일치는 attachment-span이 알리므로 여기서 빼고 */
+  for(const part of solids) for(const post of postList){
+    if(part.leftPostId === post.id || part.rightPostId === post.id) continue;
+    const o = overlapOf(box(part), box(post));
+    if(o) collide(errors, part, post, 'collision', '포스트(' + nameOf(post) + ')와 겹칩니다', o);
   }
   const ps = posts(p);
-  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ push(errors, ps[i], 'post-collision', '포스트가 다른 포스트와 겹칩니다.'); errors[errors.length - 1].relatedPartId = ps[i - 1].id; }
+  for(let i = 1; i < ps.length; i++) if(ps[i].x - ps[i - 1].x < POST.w - .5){ const o = overlapOf(box(ps[i]), box(ps[i - 1])) || {x0: ps[i].x - POST.w / 2, x1: ps[i - 1].x + POST.w / 2, y0: 0, y1: Math.min(num(ps[i].h), num(ps[i - 1].h)), w: 0, h: 0}; collide(errors, ps[i], ps[i - 1], 'post-collision', '포스트가 다른 포스트(' + nameOf(ps[i - 1]) + ')와 겹칩니다', o); }
   return {valid: errors.length === 0, errors, warnings, checks, issues: errors.concat(warnings)};
+}
+/* 겹침 오류(collision·post-collision)를 화면 표시용 쌍으로 모은다. 같은 쌍은 한 번만 */
+function overlapMarks(v){
+  const seen = new Set();
+  return ((v && v.errors) || []).filter(e => (e.code === 'collision' || e.code === 'post-collision') && e.relatedPartId && e.overlap).filter(e => { const k = [e.partId, e.relatedPartId].sort().join('|'); if(seen.has(k)) return false; seen.add(k); return true; })
+    .map(e => ({aId: e.partId, bId: e.relatedPartId, code: e.code, message: e.message, overlap: e.overlap}));
 }
 function proposalMove(p, id, patch){
   const baseline = clone(p); reconcileAssembly(baseline);
@@ -396,7 +459,7 @@ function proposalMove(p, id, patch){
   Object.assign(part, patch); reconcileAssembly(project);
   const result = validateDesign(project), affected = new Set([id]);
   baseline.parts.concat(project.parts).forEach(q => { if(q.leftPostId === id || q.rightPostId === id) affected.add(q.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const newErrors = result.errors.filter(e => !known.has(fingerprint(e)));
   const touches = e => affected.has(e.partId) || affected.has(e.relatedPartId);
@@ -415,20 +478,69 @@ function modelSnapshot(item){
   ['format', 'ref', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'revision', 'hash', 'source'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
   return out;
 }
+/* ───────── 프로젝트 공통 사양(마감) ─────────
+   p.defaults = {finish, ral, ralCode}. 새 부품은 이 값으로 시작한다.
+   예외는 부품에 따로 저장하지 않고 공통값과 비교해 계산한다.
+   새 프로젝트는 만들 때 p.defaults를 쓴다. p.defaults가 없는 옛 프로젝트는 읽기만 해서는 저장 값을 바꾸지 않고
+   가장 왼쪽 포스트의 마감을 공통값으로 보며, 첫 편집 때 편집 전 상태의 이 추정값을 p.defaults로 고정한다(noteEdit). */
+const FIN_DEFAULT = {finish: 'titanium', ral: FIN.ral.hex, ralCode: ''};
+/* 마감(티타늄그레이·로즈골드·RAL)이 붙는 품목: 포스트, 행거, 금속 선반, 금속 서랍. 목재·유리 선반(받침 마감)과 목재 서랍은 일괄 변경 대상이 아니다. */
+const finishTarget = x => !!x && (x.type === 'post' || x.type === 'hanger' || ((x.type === 'shelf' || x.type === 'drawer') && x.mat === 'metal'));
+const finishOf = x => ({finish: x.finish, ral: x.ral || FIN.ral.hex, ralCode: String(x.ralCode || '').trim()});
+function projectFinish(p){
+  const d = p && p.defaults;
+  if(d && Object.prototype.hasOwnProperty.call(FIN, d.finish)) return finishOf(d);
+  const parts = p && Array.isArray(p.parts) ? p.parts : [];
+  const known = parts.filter(x => finishTarget(x) && Object.prototype.hasOwnProperty.call(FIN, x.finish));
+  const left = known.filter(x => x.type === 'post').sort((a, b) => num(a.x) - num(b.x))[0], first = left || known[0];
+  return first ? finishOf(first) : Object.assign({}, FIN_DEFAULT);
+}
+/* 같은 마감인가: RAL이면 색과 번호까지 같아야 같다 */
+function sameFinish(a, b){
+  if(!a || !b || a.finish !== b.finish) return false;
+  return a.finish !== 'ral' || (String(a.ral || FIN.ral.hex).toLowerCase() === String(b.ral || FIN.ral.hex).toLowerCase() && String(a.ralCode || '').trim() === String(b.ralCode || '').trim());
+}
+const finishException = (p, x) => finishTarget(x) && !sameFinish(x, projectFinish(p));
+function finishCounts(p){
+  const d = projectFinish(p), list = (p && p.parts || []).filter(finishTarget);
+  const exceptions = list.filter(x => !sameFinish(x, d));
+  return {target: list.length, follow: list.length - exceptions.length, exceptions: exceptions.length};
+}
+const setFinish = (x, d) => { x.finish = d.finish; x.ral = d.ral; x.ralCode = d.ralCode; };
+/* 공통값 바꾸기: 옛 공통값을 따르던 대상 부품만 새 값으로 바꾸고 예외는 둔다 */
+function setProjectFinish(p, next){
+  const old = projectFinish(p), d = finishOf(Object.assign({}, old, next));
+  if(!Object.prototype.hasOwnProperty.call(FIN, d.finish)) return {changed: 0, kept: 0, defaults: old};
+  let changed = 0, kept = 0;
+  (p.parts || []).forEach(x => { if(!finishTarget(x)) return; if(sameFinish(x, old)){ if(!sameFinish(x, d)) changed++; setFinish(x, d); } else kept++; });
+  p.defaults = Object.assign({}, p.defaults || {}, d);
+  return {changed, kept, defaults: d};
+}
+/* 전체에 적용: 예외를 포함한 대상 부품 모두를 공통값으로 */
+function applyFinishAll(p){
+  const d = projectFinish(p); let changed = 0;
+  (p.parts || []).forEach(x => { if(finishTarget(x) && !sameFinish(x, d)){ setFinish(x, d); changed++; } });
+  return changed;
+}
+/* 새 부품 마감의 기준 프로젝트(정하지 않으면 지금 연 프로젝트) */
+let finSource = null;
+function withFinishSource(p, fn){ const prev = finSource; finSource = {defaults: projectFinish(p)}; try{ return fn(); } finally { finSource = prev; } }
 function newPart(type, o){
   o = o || {};
+  const fin = projectFinish(finSource || S.cur);
   const key = type === 'shelf' ? 'shelf-' + (o.mat || 'metal') : type;
   const item = o.catalogId || o.code ? catFind(key, o.code, o.catalogId) : null;
   const model = Object.prototype.hasOwnProperty.call(o, 'model') ? modelSnapshot({model: o.model}) : modelSnapshot(item);
   o = Object.assign({}, o, {model});
-  const base = {id: rid('q'), type, finish: S.fin, ral: S.ral, ralCode: S.ralCode, code: '', model: null, brand: item && item.brand || '', modelName: item && (item.modelName || item.line) || '', catalogSource: item && item.source || ''};
+  const base = {id: rid('q'), type, finish: fin.finish, ral: fin.ral, ralCode: fin.ralCode, code: '', model: null, brand: item && item.brand || '', modelName: item && (item.modelName || item.line) || '', catalogSource: item && item.source || ''};
   if(type === 'post') return Object.assign(base, {x: 200, h: 2300}, o);
   if(type === 'shelf') return Object.assign(base, {x: 220, w: 860, y: 1800, d: 400, mat: 'metal', woodColor: '#b08d6a', woodTex: null, glass: 'clear', gOpacity: GLASS.clear.opacity, gReflect: GLASS.clear.reflect, led: false, ledOff: 30}, o);
   if(type === 'hanger') return Object.assign(base, {x: 220, w: 860, y: 1900, z: 280}, o);
   return Object.assign(base, {x: 220, w: 860, y: 150, h: 560, d: 450, rows: 3, mat: 'wood', woodColor: '#b08d6a', woodTex: null}, o);
 }
 /* 칸 추가: 필요한 포스트를 자동으로 세운다 */
-function addBay(p, wInner, selectedItem){
+function addBay(p, wInner, selectedItem){ return withFinishSource(p, () => addBayParts(p, wInner, selectedItem)); }
+function addBayParts(p, wInner, selectedItem){
   addBay.lastError = '';
   if(!registeredNumber(wInner) || Number(wInner) <= 0){ addBay.lastError = '칸 폭은 0보다 커야 합니다.'; return false; }
   const next = clone(p), ps = posts(next), r = next.room;
@@ -442,20 +554,34 @@ function addBay(p, wInner, selectedItem){
     next.parts.push(newPart('post', Object.assign({x: x0 + Number(wInner) + POST.w, h: hgt}, ref)));
   } else {
     const last = ps[ps.length - 1], nx = last.x + Number(wInner) + POST.w;
-    next.parts.push(newPart('post', Object.assign({x: nx, h: hgt, finish: last.finish, ral: last.ral, ralCode: last.ralCode}, ref)));
+    next.parts.push(newPart('post', Object.assign({x: nx, h: hgt}, ref)));
   }
-  const result = validateDesign(next);
-  if(!result.valid){ addBay.lastError = result.errors[0].message; return false; }
+  /* 이미 있던 오류(예: 다른 칸의 옛 겹침)는 칸 추가를 막지 않는다. 새로 생기는 오류만 막는다(proposalMove와 같은 규칙) */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => /collision/.test(e.code)) || added[0]; addBay.lastError = issueText(next, hit, /collision/.test(hit.code) ? '칸을 추가할 수 없습니다. ' : ''); return false; }
   p.parts = next.parts; return true;
 }
+/* 바꾸기 전 배치(연결 재계산 뒤)에 없던 오류만 돌려준다. 겹침처럼 상대가 있는 오류는 두 부품 쌍으로 비교한다 */
+function issueKey(e){ return JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]); }
+function newIssues(before, after){
+  const base = clone(before); reconcileAssembly(base);
+  const known = new Set(validateDesign(base).errors.map(issueKey));
+  return validateDesign(after).errors.filter(e => !known.has(issueKey(e)));
+}
+/* 안내 문구: 겹침이면 어느 부품이 무엇과 겹치는지 */
+function issueText(project, e, lead){ const part = (project.parts || []).find(q => q.id === e.partId), name = part ? (part.code ? TYPE[part.type] + ' ' + part.code : TYPE[part.type]) : '';
+  return lead + (name && /collision/.test(e.code) ? name + ': ' : '') + e.message; }
 function setBayWidth(p, i, wInner){
+  setBayWidth.lastError = '';
   if(!registeredNumber(wInner) || Number(wInner) <= 0) return false;
   const next = clone(p); reconcileAssembly(next); const b = bays(next)[i]; if(!b) return false;
   const delta = Number(wInner) - b.w; if(!delta) return true;
   const detachedRight = next.parts.filter(x => x.type !== 'post' && !x.leftPostId && midX(x) >= b.x1);
   posts(next).filter(q => q.x >= b.x1).forEach(q => { q.x += delta; });
   detachedRight.forEach(q => { q.x += delta; }); reconcileAssembly(next);
-  const result = validateDesign(next); if(!result.valid) return false;
+  /* 다른 칸의 옛 오류는 막지 않고 새 오류만 막는다. 새 겹침이 원인이면 그 문구(상대 부품 이름 포함)를 알린다 */
+  const added = newIssues(p, next);
+  if(added.length){ const hit = added.find(e => e.code === 'collision' || e.code === 'post-collision'); setBayWidth.lastError = hit ? issueText(next, hit, '칸 폭을 바꿀 수 없습니다. ') : ''; return false; }
   p.parts = next.parts; return true;
 }
 function removeBay(p, i){
@@ -561,7 +687,7 @@ function currentCatalogItem(item){
 function catalogCandidateCheck(baseline, project, affectedIds){
   const before = validateDesign(baseline), checked = validateDesign(project), affected = new Set(affectedIds);
   project.parts.forEach(part => { if(affected.has(part.leftPostId) || affected.has(part.rightPostId)) affected.add(part.id); });
-  const fingerprint = e => JSON.stringify([e.code, e.relatedPartId ? [e.partId, e.relatedPartId].sort() : e.partId, e.relatedPartId ? null : e.message]);
+  const fingerprint = issueKey;
   const known = new Set(before.errors.map(fingerprint));
   const errors = checked.errors.filter(e => !known.has(fingerprint(e)) || affected.has(e.partId) || affected.has(e.relatedPartId));
   return {valid: !errors.length, errors, warnings: checked.warnings};
@@ -635,7 +761,8 @@ function swapPart(p, part, it){
   p.parts = project.parts; return {part: q, errors: [], warnings: checked.warnings};
 }
 /* 공간 폭에 맞춰 칸을 나누고 기본 구성을 채운다 */
-function autoLayout(p, bayW){
+function autoLayout(p, bayW){ return withFinishSource(p, () => autoLayoutParts(p, bayW)); }
+function autoLayoutParts(p, bayW){
   const r = p.room, margin = Math.min(200, r.w * 0.08), span = r.w - margin * 2;
   const n = Math.max(1, Math.round(span / (bayW + POST.w))), pitch = Math.floor(span / n / 10) * 10;
   const x0 = Math.round((r.w - pitch * n) / 2 / 10) * 10, hgt = Math.min(2300, r.h - 50);
@@ -657,13 +784,11 @@ function autoLayout(p, bayW){
 function blankProject(o){
   return Object.assign({id: rid('p'), kind: 'project', v: 1, name: '', manager: '', cat: S.pcat, seg: S.seg, line: S.pcat === 'kitchen' ? '' : 'PAAVO', wall: 'white',
     room: {w: 3200, d: 2000, h: 2400, left: true, right: true, base: 80, plan: null}, memo: '', photos: [], parts: [], acc: [],
-    render: {kelvin: 3000, bright: 100, edges: false, cams: []}, thumb: '', total: 0, count: 0, createdAt: Date.now(), updatedAt: Date.now()}, o);
+    render: {kelvin: 3000, bright: 100, edges: false, cams: []}, defaults: Object.assign({}, FIN_DEFAULT), thumb: '', total: 0, count: 0, createdAt: Date.now(), updatedAt: Date.now()}, o);
 }
 function makeExample(){
-  const keep = [S.fin, S.ral, S.ralCode]; S.fin = 'titanium';
   const p = blankProject({id: 'example', example: true, name: '예시 구성', manager: '', cat: 'wardrobe', line: 'PAAVO+LASDUN'});
   autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
-  S.fin = keep[0]; S.ral = keep[1]; S.ralCode = keep[2];
   return p;
 }
 function stats(list){
