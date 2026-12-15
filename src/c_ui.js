@@ -1,10 +1,24 @@
 
 /* ───────── 공통 UI ───────── */
 let toastTimer = null;
-function toast(msg, act, fn){
+function toast(msg, act, fn, ms){
   const t = $('#toast'); t.textContent = ''; t.append(h('span', {text: msg}));
   if(act) t.append(h('button', {type: 'button', text: act, onclick: () => { t.hidden = true; fn(); }}));
-  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, act ? 8000 : 3800);
+  t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms || (act ? 8000 : 3800));
+}
+/* 겹침이 남은 부품(포스트와 겹친 선반·행거·서랍)은 가로 위치·폭 외 수정·세로 끌기가 막힌다(개발3팀 PR #28 R3, 웹디자인 명세 3-1).
+   조용히 되돌리지 않고 이유와 해소 방법을 알린다 */
+const OVERLAP_DRAG_MSG = '겹침이 남아 있어 위아래로 옮길 수 없습니다. 아래 방법으로 겹침을 먼저 해소하세요.';
+const OVERLAP_FIELD_TITLE = '겹침이 있어 지금은 바꿀 수 없습니다.';
+function overlapBlocked(p, part){ return !!(p && part && part.type !== 'post' && validateDesign(p).errors.some(e => e.partId === part.id && e.code === 'collision')); }
+/* 속성 패널 겹침 줄 아래 해소 방법(겹침이 남은 동안 항상). ②는 포스트 사이에 맞추기 칸으로 데려간다 */
+function overlapFixNote(part){
+  const go = h('button', {type: 'button', class: 'btn sm quiet', text: '포스트 사이에 맞추기', onclick: () => { S.inspectorTab = 'size'; renderInspector(); const el = $('#f_bay'); if(el) el.focus(); }});
+  return h('p', {class: 'note overlap-fix', id: 'P-OVERLAP-FIX'}, '겹침 해소: ① 가로 위치나 폭 고치기 ② ', go, ' ③ 부품 삭제.');
+}
+function overlapDropNote(p, part, fallback){
+  if(overlapBlocked(p, part)){ toast(OVERLAP_DRAG_MSG, null, null, 8000); return; }
+  if(fallback) toast(fallback);
 }
 const press = (el, on) => el.setAttribute('aria-pressed', on ? 'true' : 'false');
 const chip = (label, on, fn) => h('button', {type: 'button', 'aria-pressed': on ? 'true' : 'false', text: label, onclick: fn});
@@ -21,7 +35,7 @@ function delBtn(fn, label, warn){
   return b;
 }
 function swatches(cur, ral, onPick){
-  return h('div', {class: 'sw', role: 'group', 'aria-label': '마감'}, Object.keys(FIN).map(k => h('button', {type: 'button', 'aria-pressed': cur === k ? 'true' : 'false', onclick: () => onPick(k)},
+  return h('div', {class: 'sw', role: 'group', 'aria-label': '마감'}, Object.keys(FIN).map(k => h('button', {type: 'button', title: FIN[k].name, 'aria-pressed': cur === k ? 'true' : 'false', onclick: () => onPick(k)},
     h('i', {style: 'background:' + (k === 'ral' ? (ral || FIN.ral.hex) : FIN[k].hex)}), h('span', {text: FIN[k].name}))));
 }
 function ralFields(o, done){
@@ -351,21 +365,41 @@ function previewItem(it){
   const part = partFromItem(it); if(!part){ return; }
   $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, priceText(it)].filter(Boolean).join(' · '); drawPV(part);
 }
-/* 공통 사양(S-DEFAULTS): 새 부품에 적용되는 마감. 바꾸면 공통을 따르던 부품만 바뀌고 예외는 남는다(되돌리기 한 칸). */
+/* 공통 사양(S-DEFAULTS): 새 부품에 적용되는 마감. 바꾸면 공통을 따르던 부품만 바뀌고 예외는 남는다(되돌리기 한 칸).
+   문구는 조사를 붙이지 않는 "항목: 값" 꼴(RAL 비규격처럼 영문·숫자로 끝나는 이름에도 맞게, 웹디자인 명세 2-4).
+   견적 변동(명세 2-3): 바꾸기 전·후 확정 소계(estimate().total)의 차이와 미확정 줄 수의 변화. 계산이 실패해도 적용은 막지 않는다 */
+function finishQuoteBefore(p){ try{ const e = estimate(p); return {total: e.total, open: e.unresolved.length}; } catch(_){ return null; } }
+function finishQuoteDelta(before, p){
+  if(!before) return null;
+  try{ const e = estimate(p); return {from: before.total, to: e.total, diff: e.total - before.total, openFrom: before.open, open: e.unresolved.length}; } catch(_){ return null; }
+}
+const signedWon = n => (n > 0 ? '+' : n < 0 ? '−' : '') + won(Math.abs(n));
+function finishDeltaText(d){
+  if(!d) return '견적 변동을 계산하지 못했습니다. 적용 후 견적에서 확인하세요.';
+  return (d.diff ? '확정 소계 ' + signedWon(d.diff) : '확정 소계 변동 없음') + (d.open > d.openFrom ? ' · 미확정 ' + (d.open - d.openFrom) + '건 늘었습니다' : '');
+}
+/* 결과 기준 건수(명세 2-6): 새 공통값과 같아진 옛 예외는 "따름"으로 센다 */
+function finishResultText(p){
+  const c = finishCounts(p);
+  return c.follow + '개 부품 · ' + (c.exceptions ? '예외 ' + c.exceptions + '개 유지' : '예외 없음');
+}
 function changeDefaults(next){
-  const p = S.cur, mark = HISTORY.edit, r = setProjectFinish(p, next); THUMBS.clear(); changed(); if(HISTORY.edit === mark) return;
-  toast('마감을 ' + finName(r.defaults) + '(으)로 바꿨습니다 · ' + r.changed + '개 부품' + (r.kept ? ' · 예외 ' + r.kept + '개 유지' : ''), '되돌리기', undoOnce(p));
+  const p = S.cur, mark = HISTORY.edit, before = finishQuoteBefore(p), r = setProjectFinish(p, next); THUMBS.clear(); changed(); if(HISTORY.edit === mark) return;
+  toast('공통 마감을 바꿨습니다: ' + finName(r.defaults) + ' · ' + finishResultText(p) + ' · ' + finishDeltaText(finishQuoteDelta(before, p)), '되돌리기', undoOnce(p));
 }
 /* 토스트의 되돌리기: 그 뒤에 다른 편집이 없을 때만 한 칸 되돌린다 */
 function undoOnce(p){ const mark = HISTORY.edit; return () => { if(S.cur === p && HISTORY.edit === mark) historyStep(false); else toast('그 뒤에 다른 편집이 있어 위쪽 실행 취소(↶)로 되돌려 주세요.'); }; }
 function askApplyAll(){
   const p = S.cur, d = projectFinish(p), n = finishCounts(p).exceptions; if(!n) return;
-  const next = clone(p); applyFinishAll(next);
-  const before = estimate(p), after = estimate(next), diff = after.total - before.total, open = after.lines.filter(l => l.amount == null).length;
-  const ok = h('button', {type: 'button', class: 'btn primary', text: '예외도 모두 바꾸기', onclick: () => { closeDlg(); const c = applyFinishAll(S.cur); THUMBS.clear(); changed(); toast('예외 ' + c + '개 부품을 ' + finName(d) + '(으)로 바꿨습니다.', '되돌리기', undoOnce(p)); }});
-  openDlg('전체에 적용', [h('div', {id: 'S-APPLY-ALL'},
-    h('p', {text: '예외 ' + n + '개 부품의 마감을 공통 마감 ' + finName(d) + '(으)로 바꿉니다. 목재·유리 선반과 목재 서랍은 바꾸지 않습니다.'}),
-    h('p', {class: 'note', text: '확정 견적 변동 ' + (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmt(Math.abs(diff)) + '원' + (open ? ' · 미확정 ' + open + '줄(단가 확인 필요)' : '')}))],
+  let delta = null;
+  try{ const next = clone(p); applyFinishAll(next); delta = finishQuoteDelta(finishQuoteBefore(p), next); } catch(_){ delta = null; }
+  const ok = h('button', {type: 'button', class: 'btn primary', text: '예외도 모두 바꾸기', onclick: () => { closeDlg(); const before = finishQuoteBefore(S.cur), c = applyFinishAll(S.cur); THUMBS.clear(); changed();
+    toast('예외 부품의 마감을 바꿨습니다: ' + finName(d) + ' · ' + c + '개 부품 · ' + finishDeltaText(finishQuoteDelta(before, S.cur)), '되돌리기', undoOnce(p)); }});
+  const money = delta ? h('p', {class: 'note num', id: 'S-APPLY-DELTA'}, '확정 소계 ' + won(delta.from) + ' → ' + won(delta.to) + ' (', h('b', {text: delta.diff ? signedWon(delta.diff) : '변동 없음'}), ')')
+    : h('p', {class: 'note', id: 'S-APPLY-DELTA', text: '견적 변동을 계산하지 못했습니다. 적용 후 견적에서 확인하세요.'});
+  const openLine = delta && (delta.open || delta.openFrom) ? h('p', {class: 'note num', text: '미확정 항목: ' + delta.openFrom + '건 → ' + delta.open + '건'}) : null;
+  openDlg('예외 ' + n + '개 부품의 마감을 바꿉니다', [h('div', {id: 'S-APPLY-ALL'},
+    h('p', {text: '공통 마감: ' + finName(d) + '. 목재·유리 선반과 목재 서랍은 바꾸지 않습니다.'}), money, openLine)],
     [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), ok]);
 }
 function renderDefaults(p){
@@ -544,11 +578,12 @@ function renderForm(body){
     }
     part[k] = v;if(k==='code'){const it=S.catalog.find(x=>x.key===keyOf(part)&&x.code===v);part.catalogId=it?it.id:null;part.model=modelSnapshot(it);part.brand=it&&it.brand||'';part.modelName=it&&(it.modelName||it.line)||'';part.catalogSource=it&&it.source||'';}changed({keepPal: !redraw});
   };
+  const locked = overlapBlocked(p, part);
   const nf = (k, label, unit, lo, hi, step) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'},
-    h('input', {type: 'number', id: 'f_' + k, min: lo, max: hi, step: step || 10, inputmode: 'numeric', value: String(part[k]), oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)) set(k, clamp(v, lo, hi)); }, onchange: e => { e.target.value = part[k]; }}), unit ? h('i', {text: unit}) : null));
+    h('input', {type: 'number', id: 'f_' + k, min: lo, max: hi, step: step || 10, inputmode: 'numeric', value: String(part[k]), disabled: locked && ['y', 'h', 'd', 'z'].includes(k), title: locked && ['y', 'h', 'd', 'z'].includes(k) ? OVERLAP_FIELD_TITLE : null, oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)) set(k, clamp(v, lo, hi)); }, onchange: e => { e.target.value = part[k]; }}), unit ? h('i', {text: unit}) : null));
   const segBtns = (opts, cur, fn) => h('div', {class: 'chips'}, opts.map(o => chip(o[1], cur === o[0], () => fn(o[0]))));
   const finishMark = () => !finishTarget(part) ? null : finishException(p, part)
-    ? h('p', {class: 'note', id: 'P-FINISH-EXCEPTION'}, h('b', {text: '예외'}), ' · 공통 마감은 ' + finName(projectFinish(p)) + '입니다. ', h('button', {type: 'button', class: 'btn sm quiet', text: '공통으로 되돌리기', onclick: () => { setFinish(part, projectFinish(p)); changed(); }}))
+    ? h('p', {class: 'note', id: 'P-FINISH-EXCEPTION'}, h('b', {text: '예외'}), ' · 공통 마감: ' + finName(projectFinish(p)) + ' ', h('button', {type: 'button', class: 'btn sm quiet', text: '공통으로 되돌리기', onclick: () => { setFinish(part, projectFinish(p)); changed(); }}))
     : h('p', {class: 'note', text: '공통 따름'});
   const finishBox = title => h('div', {class: 'group'}, h('h3', {text: title}), finishMark(), swatches(part.finish, part.ral, k => set('finish', k, true)), part.finish === 'ral' ? ralFields(part, () => changed()) : null);
   const woodBox = () => {
@@ -566,7 +601,7 @@ function renderForm(body){
   };
   const bayPick = () => {
     const bs = bays(p), cur = bs.find(b => b.x === part.x && b.w === part.w);
-    return h('label', {class: 'fld'}, h('span', {text: '포스트 사이에 맞추기'}), h('span', {class: 'inp'}, h('select', {value: cur ? String(cur.i) : 'free', onchange: e => { const b = bs[num(e.target.value, -1)]; if(b){ attachToBay(part,b); S.bay = b.i; changed(); }else{delete part.leftPostId;delete part.rightPostId;part.attachmentMode='free';changed();} }},
+    return h('label', {class: 'fld'}, h('span', {text: '포스트 사이에 맞추기'}), h('span', {class: 'inp'}, h('select', {id: 'f_bay', value: cur ? String(cur.i) : 'free', onchange: e => { const b = bs[num(e.target.value, -1)]; if(b){ attachToBay(part,b); S.bay = b.i; changed(); }else{delete part.leftPostId;delete part.rightPostId;part.attachmentMode='free';changed();} }},
       h('option', {value: 'free', text: '직접 입력'}), bs.map(b => h('option', {value: String(b.i), text: (b.i + 1) + '번 칸 (폭 ' + fmt(b.w) + ')'})))));
   };
   body.append(h('div', {class: 'group'}, h('button', {type: 'button', class: 'btn sm quiet', text: '← 품목 목록으로', onclick: () => { S.editing = false; renderPal(); }}), h('h2', {text: TYPE[part.type] + ' 세부 수정'})));
@@ -642,7 +677,8 @@ function renderEst(){
   if(e.unresolved.length)body.append(h('div',{class:'validation'},h('b',{text:'미확정 '+e.unresolved.length+'건'}),e.unresolved.map(x=>h('p',{class:'note',text:(x.code||KEYS[x.key]||x.key)+' · '+x.reason}))));
   /* 추가 부속과 직접 넣은 부속이 같으면 더하고(직접 = 여분) 알린다. 자동으로 빼지 않는다 */
   (e.accessoryOverlap||[]).forEach(o=>{const it=S.catalog.find(i=>i.id===o.ref)||{};body.append(h('div',{class:'validation overlap',role:'status'},h('b',{text:(it.name||o.code)+' · 추가 부속과 직접 넣은 부속이 겹칩니다'}),h('p',{class:'note',text:'추가 부속 '+qtyFmt(o.autoQty)+unitWord(it)+' + 직접 넣은 부속 '+qtyFmt(o.manualQty)+unitWord(it)+'. 예전 방식으로 직접 넣은 부속이면 직접 넣은 쪽을 빼세요.'})));});
-  if(!e.lines.length){ body.append(h('p', {class: 'note', text: catOf(p) === 'kitchen' ? 'Kitchen 품목이 준비되면 견적이 여기에 계산됩니다.' : '부품을 넣으면 수량과 금액이 자동으로 계산됩니다.'})); return; }
+  const kit = catOf(p) === 'kitchen';
+  if(!e.lines.length){ body.append(h('p', {class: 'note', text: kit ? 'Kitchen 품목이 준비되면 견적이 여기에 계산됩니다.' : '부품을 넣으면 수량과 금액이 자동으로 계산됩니다.'})); if(!kit) body.append(renderSpecSummary(p, e)); return; }
   const box = h('div', {class: 'lines'});
   GROUPS.forEach(g => {
     const ls = e.lines.filter(L => g[2].indexOf(L.item.key) >= 0); if(!ls.length) return;
@@ -660,6 +696,37 @@ function renderEst(){
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
   if(S.catSample) body.append(h('p', {class: 'note', text: "지금 단가는 예시 값입니다. Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다."}));
   if(termsOn) body.append(quoteSummaryBlock(qs, true, e.unresolved.length));
+  if(!kit) body.append(renderSpecSummary(p, e));
+}
+/* S-SUMMARY: 공통 사양 요약(웹디자인 명세 2-1). 견적 패널 아래 접이식, 처음엔 접힘(S.specOpen). 지금 항목은 마감 한 행.
+   예외 칸: 부품 이름 · 값을 누르면 그 부품 선택, 부품별 '공통으로 되돌리기'. '전체에 적용'은 왼쪽 공통 사양 구역과 같은 동작.
+   직원용 인쇄(printQuote)는 펼친 표 전체(.no-print 버튼 제외), 고객 제안은 한 줄만(c_workflow.js showProposal) */
+function partPlace(p, x){
+  if(x.type === 'post') return '왼쪽에서 ' + fmt(x.x);
+  const b = bayOfPart(p, x); return b ? (b.i + 1) + '번 칸' : '';
+}
+const partLabel = (p, x) => [TYPE[x.type] + (x.type === 'shelf' && MAT[x.mat] ? ' ' + MAT[x.mat] : '') + (x.type === 'drawer' && x.mat ? ' ' + (MAT[x.mat] || '') : ''), partPlace(p, x)].filter(Boolean).join(' ');
+function specSummaryLine(p){
+  const d = projectFinish(p), c = finishCounts(p);
+  return '마감 ' + finName(d) + ' · 공통 따름 ' + c.follow + '개 · 예외 ' + c.exceptions + '개';
+}
+function renderSpecSummary(p, e){
+  const d = projectFinish(p), c = finishCounts(p), ex = (p.parts || []).filter(x => finishException(p, x)).sort((a, b) => num(a.x) - num(b.x) || num(b.y) - num(a.y));
+  const box = h('details', {class: 'spec-sum', id: 'S-SUMMARY'}); box.open = !!S.specOpen;
+  box.addEventListener('toggle', () => { S.specOpen = box.open; });
+  box.append(h('summary', null, h('b', {text: '사양 요약'}), h('span', {class: 'note', text: c.target ? specSummaryLine(p) : '부품을 넣으면 공통 사양이 적용됩니다.'})));
+  if(!c.target){ box.append(h('p', {class: 'note', text: '부품을 넣으면 공통 사양이 적용됩니다.'})); return box; }
+  const cell = h('td');
+  if(!ex.length) cell.append('없음');
+  ex.forEach((x, i) => { if(i) cell.append(', '); cell.append(h('span', {class: 'spec-ex'},
+    h('button', {type: 'button', class: 'linkbtn', title: '이 부품 선택', text: partLabel(p, x) + ' · ' + finName(x), onclick: () => select(x.id)}),
+    h('button', {type: 'button', class: 'btn sm quiet no-print', text: '공통으로 되돌리기', 'aria-label': partLabel(p, x) + ' 공통으로 되돌리기', onclick: () => { setFinish(x, projectFinish(p)); THUMBS.clear(); changed(); }}))); });
+  box.append(h('table', {class: 'spec-table'},
+    h('thead', null, h('tr', null, ['항목', '공통값', '따르는 부품', '예외'].map(t => h('th', {scope: 'col', text: t})))),
+    h('tbody', null, h('tr', null, h('th', {scope: 'row', text: '마감'}), h('td', {text: finName(d)}), h('td', {class: 'num', text: c.follow + '개'}), cell))));
+  if(e && e.lines.some(l => l.amount == null && l.finish === d.finish)) box.append(h('p', {class: 'note', text: '이 마감은 일부 품목에 단가가 없습니다. 견적에서 미확정으로 표시됩니다.'}));
+  if(c.exceptions) box.append(h('button', {type: 'button', class: 'btn sm quiet no-print', text: '전체에 적용', onclick: () => askApplyAll()}));
+  return box;
 }
 /* Q-TOTAL: 합계 단계 블록. 견적 패널(#estBody 안이라 인쇄에도 그대로 들어감)과 고객 제안이 같이 쓴다 */
 function quoteSummaryBlock(s, showDiscount, unresolvedCount){
@@ -752,7 +819,8 @@ function printQuote(){
   const p = S.cur, output = $('#printEstimate');
   const lines = $('#estBody').cloneNode(true);
   lines.removeAttribute('id');
-  lines.querySelectorAll('.step').forEach(el => el.remove());
+  lines.querySelectorAll('.step,.no-print').forEach(el => el.remove());
+  lines.querySelectorAll('details').forEach(el => { el.open = true; });   /* 사양 요약 표는 직원용 인쇄에 전체로 */
   output.replaceChildren(
     h('h1', {text: 'KLANT 견적 · 품목표'}),
     h('h2', {text: p.name || '프로젝트'}),
@@ -844,7 +912,7 @@ function elevUp(ev){
   ELEV.skip = true; setTimeout(() => { ELEV.skip = false; }, 0);   /* 끌기를 끝낸 자리에서 누르기로 잘못 읽히지 않게 */
   if(ev&&ev.type==='pointercancel'){renderElev();return;}
   if(d.preview&&d.preview.valid){S.cur.parts=d.preview.project.parts;changed();}
-  else{renderElev();if(d.preview)toast((d.preview.errors[0]||{}).message||'이 위치에는 놓을 수 없습니다.');}
+  else{renderElev();if(d.preview)overlapDropNote(S.cur,partById(d.id),(d.preview.errors[0]||{}).message||'이 위치에는 놓을 수 없습니다.');}
 }
 /* 입면 */
 function renderElev(){
@@ -869,7 +937,7 @@ function renderElev(){
   });
   const order = {drawer: 0, shelf: 1, hanger: 2, post: 3};
   p.parts.slice().sort((a, b) => order[a.type] - order[b.type]).forEach(x => {
-    const g = svg('g', {style: 'cursor:' + (x.type === 'post' ? 'ew-resize' : 'ns-resize') + ';touch-action:none'}), hex = finHex(x); let bb;
+    const g = svg('g', {style: 'cursor:' + (x.type === 'post' ? 'ew-resize' : overlapBlocked(p, x) ? 'not-allowed' : 'ns-resize') + ';touch-action:none'}), hex = finHex(x); let bb;
     g.addEventListener('click', ev => { ev.stopPropagation(); if(!ELEV.skip) select(x.id); });
     g.addEventListener('pointerdown', ev => elevDown(ev, x, root));
     if(x.type === 'shelf' || x.type === 'hanger') g.append(svg('rect', {x: x.x, y: Y(x.y) - 45, width: x.w, height: 110, fill: 'transparent'})); /* 얇은 부품도 쉽게 눌리도록 넓힌 영역 */
@@ -1337,13 +1405,13 @@ function renameCat(id, el){
   const cur = S.libCats.find(c => c.id === id), name = el.value.trim().slice(0, 30); if(!cur) return;
   if(!name){ el.value = cur.name; return; }
   if(name === cur.name){ el.value = name; return; }
-  Store.saveCats(S.libCats.map(c => c.id === id ? Object.assign({}, c, {name}) : c)).then(() => toast('분류 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = cur.name; toast(saveError(e)); });
+  Store.saveCats(S.libCats.map(c => c.id === id ? Object.assign({}, c, {name}) : c)).then(() => toast('분류 이름을 바꿨습니다: ' + name)).catch(e => { el.value = cur.name; toast(saveError(e)); });
 }
 function renameFolder(catId, id, el){
   const o = findFolder(id), name = el.value.trim().slice(0, 30); if(!o) return;
   if(!name){ el.value = o.folder.name; return; }
   if(name === o.folder.name){ el.value = name; return; }
-  Store.saveCats(S.libCats.map(c => c.id === catId ? Object.assign({}, c, {folders: c.folders.map(f => f.id === id ? {id, name} : f)}) : c)).then(() => toast('폴더 이름을 "' + name + '"(으)로 바꿨습니다.')).catch(e => { el.value = o.folder.name; toast(saveError(e)); });
+  Store.saveCats(S.libCats.map(c => c.id === catId ? Object.assign({}, c, {folders: c.folders.map(f => f.id === id ? {id, name} : f)}) : c)).then(() => toast('폴더 이름을 바꿨습니다: ' + name)).catch(e => { el.value = o.folder.name; toast(saveError(e)); });
 }
 function focusName(sel){ setTimeout(() => { const f = $(sel); if(f){ f.scrollIntoView({block: 'center'}); f.focus(); f.select(); } }, 400); }
 function addCat(){
@@ -1520,7 +1588,8 @@ function onCatalog(){
 function start(data){
   useCatalog(); S.example = makeExample();
   const ok3d = initMain(); initPV();
-  V.onPick = select; V.onDrag = part => { syncForm(part); $('#nowCap').textContent = describe(part) + ' · ' + finName(part); }; V.onDrop = () => changed();V.onAssets=()=>{if(S.cur&&inWork()){renderInspector();}};
+  V.onPick = select; V.onDrag = (part, state) => { syncForm(part); $('#nowCap').textContent = describe(part) + ' · ' + finName(part); const gl = $('#gl'); if(gl) gl.style.cursor = state && !state.valid && overlapBlocked(S.cur, partById(part.id)) ? 'not-allowed' : ''; };
+  V.onInvalidMove = issues => overlapDropNote(S.cur, partById(S.sel), issues && issues[0] && issues[0].message); V.onDrop = () => changed();V.onAssets=()=>{if(S.cur&&inWork()){renderInspector();}};
   wire(); prodPressWire(document);
   Store.hooks = {
     mode: onMode, catalog: onCatalog, caps: () => { $('#btnCsv').hidden = !Store.dl; },

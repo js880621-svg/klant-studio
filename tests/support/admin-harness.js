@@ -57,6 +57,7 @@ function dom(){
     return e;
   }
   document.createElement = element;
+  document.createElementNS = (ns, tag) => element(tag);
   document.createTextNode = text => ({nodeType: 3, textContent: String(text), parentNode: null, remove(){ if(this.parentNode){ const l = this.parentNode.children; l.splice(l.indexOf(this), 1); this.parentNode = null; } }});
   document.body = element('body');
   document.querySelector = s => document.body.querySelector(s);
@@ -78,7 +79,7 @@ function harness(rows, admin = true){
   };
   vm.createContext(context);
   vm.runInContext(core + '\n' + workflow + '\n' + uiSource + `
-globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, copyDialog, estimate, renderEst, commitTerms, termsWire, HISTORY};
+globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, copyDialog, estimate, renderEst, commitTerms, termsWire, HISTORY, showProposal, issueData, overlapBlocked, overlapDropNote, overlapFixNote};
 })();`, context);
   const a = context.api, saves = [];
   a.S.admin = admin; a.Store.mode = 'local';
