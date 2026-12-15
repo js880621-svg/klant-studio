@@ -150,6 +150,11 @@ function sizedModel(p, m){
   const all = [m].concat(m.sizes.filter(x => x && x.url && x.nominal).map(x => Object.assign({}, m, {url: x.url, nominal: x.nominal})));
   return all.find(x => nominalOk(x) && !modelMismatch(p, x).length) || m;
 }
+/* 예시 모델이 보이는 규격(고정 규격 여러 개면 모두): '폭 600 또는 900mm', '3단' */
+function exampleFit(m, axes){
+  const all = [m].concat((m.sizes || []).filter(x => x && x.nominal)), name = {w: '폭', h: '높이', d: '깊이'};
+  return axes.map(k => k === 'rows' ? m.rows + '단' : name[k] + ' ' + [...new Set(all.map(x => Math.round(x.nominal[k])))].sort((a, b) => a - b).join(' 또는 ') + 'mm').join(', ');
+}
 V.modelStatus = function(p){
   let m = sizedModel(p, modelData(p)); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
   const c = V.modelCache.get(modelKey(m));
@@ -159,13 +164,13 @@ V.modelStatus = function(p){
   const mismatch = modelMismatch(p, m), axisName = k => ({w:'폭',h:'높이',d:'깊이',rows:'단 수'})[k];
   /* 예시 모델은 시연용 형상이다. 규격이 다르거나 아직 못 읽었으면 기본 형상으로 보이고, 제안 발행 같은 다음 단계를 막지 않는다 */
   if(m.example){
-    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델 규격(' + mismatch.map(k => k === 'rows' ? m.rows + '단' : axisName(k) + ' ' + Math.round(m.nominal[k]) + 'mm').join(', ') + ')과 달라 상자로 표시'};
-    if(!c || c.status !== 'ready') return {status: 'procedural', message: c && c.status === 'error' ? '기본 검토 형상 · 예시 3D 모델을 읽지 못함(' + (c.message || '') + ')' : '기본 검토 형상 · 예시 3D 모델 불러오는 중'};
-    return {status: 'ready', message: '예시 GLB 형상' + (c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length ? ' · 마감 색 적용' : '')};
+    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델은 ' + exampleFit(m, mismatch) + '일 때만 보여 상자로 표시합니다'};
+    if(!c || c.status !== 'ready') return {status: 'procedural', message: c && c.status === 'error' ? '기본 검토 형상 · 예시 3D 모델을 읽지 못해 상자로 표시합니다' : '기본 검토 형상 · 예시 3D 모델 불러오는 중'};
+    return {status: 'ready', message: '예시 3D 모델' + (c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length ? ' · 마감 색 적용' : '')};
   }
   if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(axisName).join('·') + ' 변경 불가'};
   const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef, finish = c && c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length;
-  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · ' : '등록 GLB 형상 · ') + (finish ? '마감 색 적용(재질 이름 기준)' : '원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
+  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · ' : '등록 3D 모델 형상 · ') + (finish ? '마감 색 적용(재질 이름 기준)' : '원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
 };
 /* 재질 이름(3D 제작 기준 model-spec 2.3)으로 부품 마감을 입힌다. 이름이 없는 재질과 mat_handle·mat_seam·mat_glass 등은 원본 그대로.
    mat_frame → 금속 마감(티타늄그레이·로즈골드·RAL, 기본 상자와 같은 재질), mat_body·mat_door·mat_top·mat_leg → 부품 재질(목재 색·결 / 금속).
@@ -189,7 +194,7 @@ function detailedPart(p, ctx){
   const key = modelKey(model); let cached = V.modelCache.get(key);
   if(!cached){
     cached = {status: 'loading'}; V.modelCache.set(key, cached);
-    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const buffer = descriptor.url && !descriptor.data && !descriptor.dataUrl ? await fetchModel(descriptor.url) : glbBuffer(descriptor.data || descriptor.dataUrl); const parsed = await parseGlb(buffer, descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
+    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const buffer = descriptor.url && !descriptor.data && !descriptor.dataUrl ? await fetchModel(descriptor.url) : glbBuffer(descriptor.data || descriptor.dataUrl); const parsed = await parseGlb(buffer, descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { if(model.example && typeof console !== 'undefined') console.warn('예시 3D 모델을 읽지 못했습니다:', key, e && e.message); Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
     return null;
   }
   if(V.modelStatus(p).status !== 'ready') return null;

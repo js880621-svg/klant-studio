@@ -102,7 +102,7 @@ test('a part reads its example model from the static path once, by same-origin f
   assert.deepEqual(calls, [[model.url, 'same-origin']]);
   assert.deepEqual(parsed, [[buf.byteLength, model.url]]);
   assert.equal(V.modelCache.get(model.url).status, 'ready');
-  assert.deepEqual(plain(V.modelStatus(part)), {status: 'ready', message: '예시 GLB 형상 · 마감 색 적용'});
+  assert.deepEqual(plain(V.modelStatus(part)), {status: 'ready', message: '예시 3D 모델 · 마감 색 적용'});
   assert.equal(V.modelStatus(Object.assign({}, part, {id: 's2', w: 600})).status, 'ready', '같은 파일은 다시 읽지 않고 늘이기 축(폭)만 맞춘다');
   assert.equal(calls.length, 1);
 });
@@ -112,7 +112,7 @@ test('a missing example file falls back to the plain box without blocking, a reg
   const model = core().EXAMPLE_MODELS.hanger, part = {id: 'h', type: 'hanger', x: 220, w: 900, y: 1900, z: 280, model};
   detailedPart(part); await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
   assert.equal(V.modelCache.get(model.url).status, 'error');
-  const s = V.modelStatus(part); assert.equal(s.status, 'procedural'); assert.match(s.message, /예시 3D 모델을 읽지 못함/);
+  const s = V.modelStatus(part); assert.equal(s.status, 'procedural'); assert.equal(s.message, '기본 검토 형상 · 예시 3D 모델을 읽지 못해 상자로 표시합니다', '오류 원문(영어)은 화면에 내지 않는다');
   const own = Object.assign({}, model, {example: undefined});
   assert.equal(V.modelStatus(Object.assign({}, part, {model: own})).status, 'error');
 });
@@ -125,7 +125,7 @@ test('fixed-size example models pick the file that fits the bay, otherwise show 
   for(const f of ['models/examples/example_shelf-metal_w600_v02_quantize.glb', 'models/examples/example_shelf-metal_w900_v02_quantize.glb']) V.modelCache.set(f, {status: 'ready', parsed: {finishSlots: ['mat_frame']}});
   assert.equal(V.modelStatus(shelf(600)).status, 'ready'); assert.equal(V.modelStatus(shelf(900)).status, 'ready');
   const odd = V.modelStatus(shelf(890));
-  assert.equal(odd.status, 'procedural'); assert.match(odd.message, /폭 900mm/);
+  assert.equal(odd.status, 'procedural'); assert.equal(odd.message, '기본 검토 형상 · 예시 3D 모델은 폭 600 또는 900mm일 때만 보여 상자로 표시합니다');
   /* 예시가 아닌 등록 모델의 고정 규격 판정은 그대로 */
   assert.equal(V.modelStatus(Object.assign(shelf(890), {model: Object.assign({}, m, {example: false, sizes: undefined})})).status, 'fixed');
   const drawer = core().EXAMPLE_MODELS.drawer;
@@ -141,7 +141,7 @@ test('the 3-tier example drawer model is used only for 3-tier drawers; 2- and 4-
   const part = rows => Object.assign({type: 'drawer', mat: 'wood', w: 900, h: 560, d: 450, model: drawer}, rows == null ? {} : {rows});
   assert.equal(V.modelStatus(part(3)).status, 'ready');
   assert.equal(V.modelStatus(part()).status, 'ready', '단 수가 없으면 기본 3단');
-  for(const rows of [2, 4]){ const s = V.modelStatus(part(rows)); assert.equal(s.status, 'procedural', rows + '단'); assert.match(s.message, /3단/); }
+  for(const rows of [2, 4]){ const s = V.modelStatus(part(rows)); assert.equal(s.status, 'procedural', rows + '단'); assert.match(s.message, /예시 3D 모델은 3단일 때만 보여/); }
   const own = Object.assign({}, drawer, {example: false});
   assert.equal(V.modelStatus(Object.assign(part(2), {model: own})).status, 'fixed', '등록 모델은 고정 규격으로 알린다');
   assert.equal(core().modelSnapshot({model: drawer}).rows, 3, '배치한 부품에도 단 수 규격이 남는다');
