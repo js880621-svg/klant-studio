@@ -187,7 +187,7 @@ function renderProjects(){
     rows.append(h('button', {type: 'button', class: 'row', 'aria-current': sel && p.id === sel.id ? 'true' : null, onclick: () => { S.pSel = p.id; renderProjects(); }, ondblclick: () => openProject(p)},
       t ? h('img', {src: t, alt: ''}) : h('span', {class: 'noimg'}),
       h('span', null, h('b', {class: 'name', text: p.name || '이름 없음'}), h('span', {class: 'meta'}, p.example ? h('span', {class: 'tag', text: '예시 · 저장 전'}) : h('span', {text: '담당 ' + (p.manager || '미정')}), p.line ? h('span', {text: p.line}) : null, h('span', {text: '부품 ' + fmt((p.parts || []).length) + '개'}))),
-      h('span', {class: 'sum'}, h('b', {text: won(estimate(tidy(p)).total)}), h('span', {text: p.example ? '샘플 단가' : day(p.updatedAt)}))));
+      h('span', {class: 'sum'}, h('b', {text: won(quoteShown(estimate(tidy(p))))}), h('span', {text: p.example ? '샘플 단가' : day(p.updatedAt)}))));
   });
   const img = $('#pShot'), cap = $('#pShotCap'), facts = $('#pFacts'), tags = $('#pTags'); facts.textContent = ''; tags.textContent = ''; $('#pConfirm').hidden = true;
   $('#pOpen').hidden = !sel; $('#pDel').hidden = !sel || !!sel.example;
@@ -198,7 +198,7 @@ function renderProjects(){
     if(t){ img.src = t; img.hidden = false; cap.textContent = sel.example ? '예시 구성 · 3000K 실내 렌더링' : '마지막으로 저장한 구성의 실내 렌더링'; }
     else { img.hidden = true; cap.textContent = V.ok ? '저장하면 실내 렌더링이 여기에 표시됩니다' : '3D 화면을 불러오지 못해 미리보기가 없습니다'; }
     const fact = (k, v) => h('div', null, h('dt', {text: k}), h('dd', {text: v}));
-    facts.append(fact('공간 폭 × 높이', fmt(sel.room.w) + ' × ' + fmt(sel.room.h)), fact('칸', bays(sel).length + '개'), fact('조명', (Math.round(e.ledW * 10) / 10) + 'W'), fact(S.catSample ? '예상 견적(샘플)' : '예상 견적', won(e.total)));
+    facts.append(fact('공간 폭 × 높이', fmt(sel.room.w) + ' × ' + fmt(sel.room.h)), fact('칸', bays(sel).length + '개'), fact('조명', (Math.round(e.ledW * 10) / 10) + 'W'), fact((quoteTermsActive(e.summary) ? '예상 견적 합계' : '예상 견적') + (S.catSample ? '(샘플)' : ''), won(quoteShown(e))));
   } else { $('#pName').textContent = ''; img.hidden = true; cap.textContent = '선택한 프로젝트가 없습니다'; }
   const st = kit ? null : stats(S.projects.filter(p => catOf(p) === S.pcat)), box = $('#pStats'); box.textContent = ''; box.hidden = !st;
   if(st){
@@ -611,7 +611,7 @@ function renderCtx(){
     c.append(h('button', {type: 'button', class: 'btn sm danger', text: '삭제', onclick: () => removePart(part.id)}));
   } else if(S.bay != null && bays(p)[S.bay]){
     const b = bays(p)[S.bay]; c.hidden = false;
-    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast('공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
+    c.append(h('b', {text: (b.i + 1) + '번 칸'}), chipset('폭', [600, 800, 900, 1000], b.w, v => { if(setBayWidth(p, b.i, v)) changed(); else toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); }), sep(),
       h('button', {type: 'button', class: 'btn sm danger', text: '칸 삭제', onclick: () => { const keep = clone(p.parts); removeBay(p, b.i); const n = bays(p).length; S.bay = n ? Math.min(b.i, n - 1) : null; changed(); toast((b.i + 1) + '번 칸을 지웠습니다.', '되돌리기', () => { p.parts = keep; changed(); }); }}));
   } else c.hidden = true;
 }
@@ -630,9 +630,14 @@ function renderEst(){
   const p = S.cur, e = estimate(p), body = $('#estBody'); body.textContent = '';
   const qualifications = [S.catSample ? '샘플' : '', e.unresolved.length ? '미확정 ' + e.unresolved.length + '건' : ''].filter(Boolean);
   $('#sampleTag').hidden = !S.catSample;
-  $('#stageQuoteTotal').textContent = $('#totalWon').textContent = won(e.total);
+  /* 할인·부가세가 없으면 예전 그대로(확정 소계). 있으면 합계, 미확정이 있으면 '확정 합계(잠정)' */
+  const qs = e.summary, termsOn = quoteTermsActive(qs), setText = (sel, t) => { const el = $(sel); if(el) el.textContent = t; };
+  $('#stageQuoteTotal').textContent = $('#totalWon').textContent = won(termsOn ? qs.grand : e.total);
+  setText('#stageQuoteLabel', termsOn ? (qs.provisional ? '견적 합계(잠정)' : '견적 합계') : '견적 소계');
+  setText('#totalLabel', termsOn ? (qs.provisional ? '확정 합계(잠정)' : '합계') : '확정 단가 소계');
   $('#stageQuoteStatus').textContent = qualifications.length ? '· ' + qualifications.join(' · ') : '';
-  $('#quoteStatus').textContent = '확정 소계 · 미확정 ' + e.unresolved.length + '건';
+  $('#quoteStatus').textContent = (termsOn ? '할인·부가세 적용' : '확정 소계') + ' · 미확정 ' + e.unresolved.length + '건' + (termsOn && qs.provisional ? ' 제외 · 잠정' : '');
+  renderTerms(p, e);
   $('#btnPrintQuote').disabled = !e.lines.length && !e.unresolved.length;
   if(e.unresolved.length)body.append(h('div',{class:'validation'},h('b',{text:'미확정 '+e.unresolved.length+'건'}),e.unresolved.map(x=>h('p',{class:'note',text:(x.code||KEYS[x.key]||x.key)+' · '+x.reason}))));
   /* 추가 부속과 직접 넣은 부속이 같으면 더하고(직접 = 여분) 알린다. 자동으로 빼지 않는다 */
@@ -654,6 +659,55 @@ function renderEst(){
   if(e.ledLen > 0) body.append(h('div', {class: 'sumrow'}, h('span', {text: '조명 12V (1M : 10W)'}), h('b', {text: (Math.round(e.ledLen / 10) / 100) + 'm · 총 ' + (Math.round(e.ledW * 10) / 10) + 'W'})));
   if(e.missing.length) body.append(h('p', {class: 'note', text: '단가가 없어 빠진 품목: ' + e.missing.map(k => KEYS[k] || k).join(', ') + '. Products에서 등록하세요.'}));
   if(S.catSample) body.append(h('p', {class: 'note', text: "지금 단가는 예시 값입니다. Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다."}));
+  if(termsOn) body.append(quoteSummaryBlock(qs, true, e.unresolved.length));
+}
+/* Q-TOTAL: 합계 단계 블록. 견적 패널(#estBody 안이라 인쇄에도 그대로 들어감)과 고객 제안이 같이 쓴다 */
+function quoteSummaryBlock(s, showDiscount, unresolvedCount){
+  const box = h('div', {class: 'qsum', 'data-id': 'Q-TOTAL'});
+  quoteSummaryRows(s, showDiscount).forEach(r => box.append(h('div', {class: 'sumrow' + (r.key === 'grand' ? ' grand' : '')}, h('span', {text: r.label}), h('b', {text: (r.value < 0 ? '−' : '') + won(Math.abs(r.value))}))));
+  if(s.provisional) box.append(h('p', {class: 'note', text: '미확정 ' + (unresolvedCount || 0) + '건은 합계에 포함되지 않았습니다. 확정되면 금액이 바뀔 수 있습니다(잠정).'}));
+  return box;
+}
+/* Q-TERMS: 견적 조건(할인 율·금액 택1, 부가세 율). 저장은 p.terms = {discountRate, discountAmount, vatRate}, 모두 0이면 지운다.
+   율/금액 전환은 화면 상태(S.discMode)이고, 저장은 한쪽만 0이 아닌 값. 잘못 입력하면 저장하지 않고(합계는 직전 값) 문구를 보인다 */
+function renderTerms(p, e){
+  const box = $('#quoteTerms'); if(!box) return;
+  const t = p.terms || {}, s = e.summary, empty = !e.lines.length && !e.unresolved.length;
+  if(S.discModeFor !== p.id){ S.discModeFor = p.id; S.discMode = 'rate'; S.termsBad = false; }
+  if(Number(t.discountAmount) > 0) S.discMode = 'amount'; else if(Number(t.discountRate) > 0) S.discMode = 'rate'; /* 저장 값(실행 취소 포함)을 따른다 */
+  const amt = S.discMode === 'amount', dv = $('#discValue'), vr = $('#vatRateIn'), note = $('#termsNote');
+  $('#discModeRate').setAttribute('aria-pressed', String(!amt)); $('#discModeAmt').setAttribute('aria-pressed', String(amt));
+  $('#discUnit').textContent = amt ? '원' : '%'; dv.setAttribute('aria-label', amt ? '할인 금액(원)' : '할인 율(%)');
+  const show = v => Number(v) > 0 ? String(v) : '';
+  if(document.activeElement !== dv && !S.termsBad) dv.value = amt ? (Number(t.discountAmount) > 0 ? fmt(Number(t.discountAmount)) : '') : show(t.discountRate);
+  if(document.activeElement !== vr && !S.termsBad) vr.value = show(t.vatRate);
+  [dv, vr, $('#discModeRate'), $('#discModeAmt')].forEach(el => { el.disabled = empty; });
+  if(S.termsBad) return;
+  const msgs = s.errors.map(c => QUOTE_TERM_ERRORS[c] || c);
+  if(s.discountMode === 'amount' && Number(t.discountAmount) > s.subtotal) msgs.push('할인이 소계보다 클 수 없습니다. 소계만큼만 적용했습니다.');
+  note.textContent = empty ? '품목을 넣으면 합계가 계산됩니다.' : msgs.join(' ');
+  note.classList.toggle('err', !!msgs.length && !empty);
+}
+function commitTerms(){
+  const p = S.cur; if(!p) return;
+  const amt = S.discMode === 'amount', note = $('#termsNote');
+  const parse = v => { v = String(v || '').trim().replace(/,/g, ''); if(v === '') return 0; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+  const d = parse($('#discValue').value), vat = parse($('#vatRateIn').value);
+  const bad = Number.isNaN(d) ? (amt ? '할인 금액은 0원 이상 숫자로 입력하세요.' : '할인 율은 0–100% 사이 숫자로 입력하세요.')
+    : !amt && d > 100 ? '할인 율은 0–100% 사이 숫자로 입력하세요.' : amt && !Number.isInteger(d) ? '할인 금액은 원 단위로 입력하세요.'
+    : Number.isNaN(vat) || vat > 100 ? '부가세 율은 0–100% 사이 숫자로 입력하세요.' : '';
+  if(bad){ S.termsBad = true; note.textContent = bad + ' 합계는 이전 값입니다.'; note.classList.add('err'); return; }
+  S.termsBad = false;
+  const next = {discountRate: amt ? 0 : d, discountAmount: amt ? d : 0, vatRate: vat};
+  const before = JSON.stringify(p.terms || null);
+  if(next.discountRate || next.discountAmount || next.vatRate) p.terms = next; else delete p.terms;
+  if(JSON.stringify(p.terms || null) !== before) changed({keepPal: true}); else renderEst();
+}
+function termsWire(){
+  if(!$('#quoteTerms')) return;
+  const mode = m => { if(S.discMode === m) return; S.discMode = m; S.termsBad = false; $('#discValue').value = ''; commitTerms(); };
+  $('#discModeRate').addEventListener('click', () => mode('rate')); $('#discModeAmt').addEventListener('click', () => mode('amount'));
+  [$('#discValue'), $('#vatRateIn')].forEach(el => { el.addEventListener('change', commitTerms); el.addEventListener('keydown', ev => { if(ev.key === 'Enter') el.blur(); }); });
 }
 function openQuote(){
   const details = $('#quoteDetails'), summary = $('#quoteSummary');
@@ -671,7 +725,7 @@ function printQuote(){
     h('h2', {text: p.name || '프로젝트'}),
     h('p', {text: [p.manager, p.line, '공간 ' + [p.room.w, p.room.d, p.room.h].map(fmt).join(' × ') + ' mm'].filter(Boolean).join(' · ')}),
     h('p', {text: (S.catSample ? '샘플 단가 · ' : '') + $('#quoteStatus').textContent}),
-    h('p', {text: '확정 단가 소계 ' + $('#totalWon').textContent + ' (미확정 제외)'}),
+    h('p', {text: $('#totalLabel').textContent + ' ' + $('#totalWon').textContent + ' (미확정 제외)'}),
     lines
   );
   document.body.classList.add('print-estimate');
@@ -683,6 +737,8 @@ function estRows(){
   e.lines.forEach(L => rows.push([L.item.code, L.item.name+(L.sample?' [샘플]':''), (L.item.spec||'')+' '+JSON.stringify(L.dimensions||{})+' '+(L.finishName||''), Math.round(L.qty * 100) / 100, L.item.unit, L.amount==null?'단가 확인 필요':L.item.price,L.amount==null?'미확정':L.amount]));
   e.unresolved.forEach(x=>rows.push([x.code||'',KEYS[x.key]||x.key,x.reason,'','','','미확정']));
   rows.push([], ['조명 12V (1M : 10W)', '', '', Math.round(e.ledLen / 10) / 100, 'M', '', (Math.round(e.ledW * 10) / 10) + 'W'], ['확정 소계 (미확정 제외)', '', '', '', '', '', e.total]);
+  /* 할인·부가세가 있을 때만 단계 줄을 더한다(없으면 예전 CSV와 같음) */
+  if(quoteTermsActive(e.summary)) quoteSummaryRows(e.summary, true).slice(1).forEach(r => rows.push([r.label + (r.key === 'grand' && e.summary.provisional ? ' (미확정 제외)' : ''), '', '', '', '', '', r.value]));
   return rows;
 }
 const cell = v => { let s = String(v == null ? '' : v); if(typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s; return s; };
@@ -804,12 +860,14 @@ function renderElev(){
     if(x.id === S.sel) g.append(svg('rect', {x: bb[0] - 14, y: bb[1] - 14, width: bb[2] + 28, height: bb[3] + 28, fill: 'none', stroke: ELEV.drag&&ELEV.drag.preview?(ELEV.drag.preview.valid?'#2871c7':'#c33232'):'#e9a23b', 'stroke-width': 9, 'stroke-dasharray': '26 14'}));
     root.append(g);
   });
+  /* 남아 있는 겹침 자리(끄는 중이면 후보 배치의 검사 결과) */
+  overlapSvg(root, overlapMarks(ELEV.drag && ELEV.drag.preview || validateDesign(p)).map(m => ({x: m.overlap.x0, y: Y(m.overlap.y1), w: m.overlap.x1 - m.overlap.x0, h: m.overlap.y1 - m.overlap.y0, aId: m.aId, bId: m.bId, message: m.message})), fs);
   const dimH = (x0, x1, y, s, size) => { const t = T((x0 + x1) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(x0, y, x1, y), ln(x0, y - 24, x0, y + 24), ln(x1, y - 24, x1, y + 24), t); return t; };
   const dimV = (x, y0, y1, s) => { const t = T(x - 22, Y((y0 + y1) / 2), s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + Y((y0 + y1) / 2) + ')'); root.append(ln(x, Y(y0), x, Y(y1)), ln(x - 24, Y(y0), x + 24, Y(y0)), ln(x - 24, Y(y1), x + 24, Y(y1)), t); return t; };
   /* 치수 글자 옆에 입력칸을 붙인다(가로 치수는 오른쪽, 세로 치수는 아래). 값을 치면 바로 반영된다 */
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, -120, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'h', kind: 'v', el: dimV(-170, 0, H, fmt(H)), v: H}, roomDim('h')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, H + 130, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   if(ps.length){
     const top = Math.max.apply(null, ps.map(q => q.h));
     marks.push({id: 'post', kind: 'v', el: dimV(W + 200, 0, top, '포스트 ' + fmt(top)), v: top, lo: 600, hi: rm.h, label: '포스트 높이', apply: v => { ps.forEach(q => { q.h = v; }); changed(); }});
@@ -819,6 +877,7 @@ function renderElev(){
   root.append(T(0, H + padB - 60, '정면 입면 · 단위 mm · 조명 12V (1M : 10W) · 조명 합계 ' + (Math.round(e.ledLen / 10) / 100) + 'm, ' + (Math.round(e.ledW * 10) / 10) + 'W', {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 /* 입면 위의 치수 입력칸: 그림은 매번 새로 그리지만 입력칸은 그대로 두어, 치는 도중에 초점을 잃지 않는다 */
 const DIMIN = new Map();
@@ -870,14 +929,19 @@ function renderInteractivePlan(){
     if(dep) root.append(T(b.x + b.w / 2, zb + dep + fs, '깊이 ' + fmt(dep), {size: fs * .75, fill: '#6f6d69'}));
   });
   ps.forEach(q => root.append(svg('rect', {x: q.x - POST.w / 2, y: POST.gap, width: POST.w, height: POST.d, fill: '#000'})));
+  /* 남아 있는 겹침 자리: 가로는 겹친 폭, 세로(깊이)는 두 부품이 차지하는 앞뒤 범위 */
+  const planZ = q => q.type === 'post' ? [POST.gap, POST.gap + POST.d] : [zb, zb + (q.type === 'hanger' ? num(q.z, 280) + 13 : Math.max(num(q.d, 0), 40))];
+  overlapSvg(root, overlapMarks(validateDesign(p)).map(m => { const a = planZ(partById(m.aId) || {}), b = planZ(partById(m.bId) || {}), za = Math.min(a[0], b[0]), zz = Math.max(a[1], b[1]);
+    return {x: m.overlap.x0, y: za, w: m.overlap.x1 - m.overlap.x0, h: zz - za, aId: m.aId, bId: m.bId, message: m.message}; }), fs);
   const dimH = (xa, xb, y, s, size) => { const t = T((xa + xb) / 2, y - 20, s, {size: size || fs, bold: true}); root.append(ln(xa, y, xb, y), ln(xa, y - 24, xa, y + 24), ln(xb, y - 24, xb, y + 24), t); return t; };
   const dimV = (x, ya, yb, s) => { const t = T(x - 22, (ya + yb) / 2, s, {bold: true}); t.setAttribute('transform', 'rotate(-90 ' + (x - 22) + ' ' + (ya + yb) / 2 + ')'); root.append(ln(x, ya, x, yb), ln(x - 24, ya, x + 24, ya), ln(x - 24, yb, x + 24, yb), t); return t; };
   marks.push(Object.assign({id: 'w', kind: 'h', el: dimH(0, W, z0 - 130, fmt(W)), v: W}, roomDim('w')), Object.assign({id: 'd', kind: 'v', el: dimV(x0 - 170, 0, D, fmt(D)), v: D}, roomDim('d')));
   bs.forEach(b => marks.push({id: 'bay' + b.i, kind: 'h', swap: true, el: dimH(b.x, b.x + b.w, z1 + 140, fmt(b.w), fs * .9), v: b.w, lo: 300, hi: 1500, label: (b.i + 1) + '번 칸 폭',
-    apply: v => { if(!setBayWidth(p, b.i, v)){ toast('공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
+    apply: v => { if(!setBayWidth(p, b.i, v)){ toast(setBayWidth.lastError || '공간 폭을 넘어서 바꿀 수 없습니다.'); return false; } changed(); }}));
   root.append(T(x0, z1 + padB - 60, '평면 · 위에서 본 그림 · 단위 mm · 굵은 주황 선이 정면 벽' + (WB ? ' · 짙은 회색 구조벽, 옅은 회색 경량벽·마감, 초록 문·통로' : ''), {anchor: 'start', size: fs * .85, fill: '#6f6d69'}));
   host.append(root);
   placeDims(marks, root);
+  placeOverlapBadges(root);
 }
 
 /* ───────── 프로젝트 정보 대화상자 ───────── */
@@ -1372,6 +1436,7 @@ function wire(){
   $('#camSave').addEventListener('click', () => { const c = S.cur.render.cams; if(c.length >= 4){ toast('시점은 4개까지 저장됩니다. 필요 없는 시점을 지운 뒤 저장하세요.'); return; } c.push(V.getCam()); noteEdit(); renderBar(); toast('시점 ' + c.length + '번을 저장했습니다.'); });
   $('#btnInfo').addEventListener('click', () => openInfo('edit'));
   dwgInit();
+  termsWire();
   dimWire($('#rmW'), () => roomDim('w')); dimWire($('#rmD'), () => roomDim('d')); dimWire($('#rmH'), () => roomDim('h'));
   if(window.ResizeObserver){ let q = false; new ResizeObserver(() => { if(q) return; q = true; requestAnimationFrame(() => { q = false; if(S.cur && inWork() && (S.stage === 'elev'||S.stage==='plan')) redrawFlat(); }); }).observe($('#elev')); }
   $('#btnSave').addEventListener('click', saveCurrent);

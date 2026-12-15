@@ -202,7 +202,7 @@ body.locked .top, body.locked #main{display:none}
 /* 치수 입력칸: 공간 막대와 입면의 치수 옆에 같은 모양으로 쓴다 */
 .dimin{width:60px;height:28px;border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:0 6px;text-align:right;font-weight:800;font-size:var(--fs-small)} .dimin:hover{border-color:var(--mute)} .dimin:focus{border-color:var(--ink);outline:0} .dimin.bad{border-color:var(--danger);color:var(--danger)}
 .rooms{display:inline-flex;align-items:center;gap:6px;font-weight:800;white-space:nowrap}
-.dims{position:absolute;inset:0;pointer-events:none;overflow:hidden} .dims .dimin{position:absolute;pointer-events:auto;width:58px;height:26px} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
+.dims{position:absolute;inset:0;pointer-events:none;overflow:hidden} .ovl{position:absolute;inset:0;pointer-events:none} .ovl-b{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:transparent;pointer-events:auto;cursor:pointer;display:flex;align-items:center;justify-content:center} .ovl-b::before{content:'!';display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-weight:800;font-size:var(--fs-small)} .ovl-b:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:50%} .dims .dimin{position:absolute;pointer-events:auto;width:58px;height:26px} .walls{display:flex;gap:6px;align-items:center} .walls button{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);cursor:pointer;padding:0} .walls button[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
 .cams{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .lines{display:grid} .lines h3{font-size:var(--fs-small);font-weight:600;color:var(--mute);padding:10px 0 4px;border-bottom:1px solid var(--line)} .line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line)} .line b{font-weight:600} .line .amt{font-weight:800;text-align:right} .line span{font-size:var(--fs-small);color:var(--mute);grid-column:1/-1;display:flex;gap:8px;align-items:center}
 .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden} .step button{border:0;background:none;width:24px;height:22px;cursor:pointer;font-weight:800}
@@ -228,6 +228,8 @@ body.locked .top, body.locked #main{display:none}
 .dside{display:grid;gap:12px;align-content:start;font-size:var(--fs-small);min-width:0} .dside h3{font-size:var(--fs-small);font-weight:600;color:var(--mute);margin-bottom:4px} .dside .big{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:800} .dside .big .dimin{width:66px}
 .dside .file{display:flex;gap:8px;align-items:center;min-width:0} .dside .file b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0} .dside .warn{color:var(--danger)} .dside .pager{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 @container (max-width:620px){.dgrid{grid-template-columns:minmax(0,1fr)}}
+.quote-terms{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:0 18px 12px;font-size:var(--fs-small)} .quote-terms .seg button{height:34px;padding:0 12px} .quote-terms .qt-field{display:inline-flex;align-items:center;gap:6px} .quote-terms .dimin{width:96px;height:34px;text-align:right;font-weight:600} .quote-terms .note{flex-basis:100%;margin:0} .quote-terms .note:empty{display:none} .quote-terms .note.err{color:var(--danger)}
+.qsum{border-top:1px solid var(--ink);margin-top:12px;padding-top:8px;display:grid;gap:2px} .qsum .sumrow{display:flex;justify-content:space-between;gap:10px} .qsum .sumrow b{font-variant-numeric:tabular-nums} .qsum .grand{border-top:1px solid var(--line);padding-top:6px;margin-top:4px} .qsum .grand b{font-size:var(--fs-big);font-weight:800}
 .est-foot{flex:none;border-top:1px solid var(--ink);padding:12px 16px 16px;display:grid;gap:10px} .total{display:flex;align-items:baseline;justify-content:space-between;gap:10px} .total span{font-weight:600} .total b{font-size:var(--fs-big);font-weight:800;letter-spacing:-.03em} .est-foot .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:1350px){.design{grid-template-columns:248px minmax(0,1fr) 290px}.stage-top{gap:8px}.stage-top #stageName{flex-basis:100%}.stage-top .pill{margin-right:0}.ctx{max-width:calc(100% - 24px)}.now{top:auto;bottom:58px;width:160px}.now canvas{height:90px}}
 @media (max-width:1099px){.design{grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(560px,75dvh) auto auto auto}.stage{grid-column:2;grid-row:1}.pal{grid-column:1;grid-row:1/5}.inspector{grid-column:2;grid-row:2;position:static;height:auto;border-left:0;border-top:1px solid var(--line)}.inspector .scroll{max-height:440px}.est{grid-column:2;grid-row:3}.draw{grid-column:2;grid-row:4}}
@@ -271,7 +273,7 @@ body.locked .top, body.locked #main{display:none}
       <span class="note render-lock" id="renderLock" hidden>Render는 렌더링 화면에서 "Render로 보내기(캡처)"를 누르면 열립니다.</span>
       <div class="pill" id="pill"></div>
       <button type="button" class="btn sm quiet" id="btnSwap">2D 도면 보기</button>
-      <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails">견적 소계 <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
+      <button type="button" class="btn sm stage-quote" id="openQuote" aria-controls="quoteDetails"><span id="stageQuoteLabel">견적 소계</span> <b id="stageQuoteTotal">0원</b> <span id="stageQuoteStatus"></span></button>
       <span id="saveStatus" class="save-status" role="status" aria-live="polite">저장 상태 확인 중</span>
       <button type="button" class="btn primary stage-save" id="btnSave">프로젝트 저장</button>
       <details class="toolbar-more"><summary class="btn sm quiet" aria-label="프로젝트 추가 작업">더보기</summary><div class="more-actions"><button type="button" class="btn quiet" id="projectVersions">저장 이력</button><button type="button" class="btn quiet" id="customerProposal">고객 제안 확인</button><button type="button" class="btn quiet" id="roomReset">현재 공간 초기화</button></div></details>
@@ -327,7 +329,14 @@ body.locked .top, body.locked #main{display:none}
   </aside>
   <section class="est" aria-label="견적 및 품목표">
     <details class="quote-details" id="quoteDetails">
-      <summary id="quoteSummary"><span class="quote-meta"><strong>견적 · 품목표</strong><span class="tag" id="sampleTag" hidden>샘플 단가</span><span id="quoteStatus">배치한 품목을 확인합니다</span></span><span class="total"><span>확정 단가 소계</span><b id="totalWon">0원</b></span></summary>
+      <summary id="quoteSummary"><span class="quote-meta"><strong>견적 · 품목표</strong><span class="tag" id="sampleTag" hidden>샘플 단가</span><span id="quoteStatus">배치한 품목을 확인합니다</span></span><span class="total"><span id="totalLabel">확정 단가 소계</span><b id="totalWon">0원</b></span></summary>
+      <div class="quote-terms" id="quoteTerms" role="group" aria-labelledby="quoteTermsTitle">
+        <b id="quoteTermsTitle">견적 조건</b>
+        <span class="seg" role="group" aria-label="할인 방식"><button type="button" id="discModeRate" aria-pressed="true">율</button><button type="button" id="discModeAmt" aria-pressed="false">금액</button></span>
+        <label class="qt-field"><span>할인</span><input class="dimin" id="discValue" type="text" inputmode="decimal" autocomplete="off" aria-label="할인 율(%)" placeholder="0"><span id="discUnit">%</span></label>
+        <label class="qt-field"><span>부가세</span><input class="dimin" id="vatRateIn" type="text" inputmode="decimal" autocomplete="off" aria-label="부가세 율(%)" placeholder="없음"><span>%</span></label>
+        <p class="note" id="termsNote" role="status"></p>
+      </div>
       <div id="estBody"></div>
       <div class="est-foot">
         <p class="note">단가와 제작 조건이 확인되지 않은 항목은 별도로 표시합니다. 고객 제안은 현재 설계와 견적을 함께 보관합니다.</p>
