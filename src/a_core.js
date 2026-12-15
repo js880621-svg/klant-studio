@@ -249,12 +249,16 @@ function estimate(p){
   const by = new Map(), missing = new Set(), unresolved = [], autoBy = new Map(), manualBy = new Map(); let ledLen = 0;
   const issue = (key, part, reason) => { missing.add(key); unresolved.push({partId: part && part.id || null, key, code: part && part.code || '', reason}); };
   /* src: 'auto' = 추가 부속, 'manual' = 직접 넣은 부속. 자동 부속이 들어간 줄에만 autoQty·manualQty를 남긴다 */
+  /* 길이 품목(M)은 mm 정수로 더한 뒤 m로 바꾼다(버그 8번, 2026-12-11 결정 2-4). m로 더하면 0.83m 다섯 번이 4.1499999999999995가 된다 */
+  const lengthMm = new Map();
   const add = (it, qty, part, key, src) => {
     const dims = part && part.type ? {w: part.w == null ? null : part.w, h: part.h == null ? null : part.h, d: part.d == null ? null : part.d} : null;
     const finish = part && part.finish || '', token = JSON.stringify([it.id, dims, finish, part && part.ralCode || '']);
     const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && (part.type || part.finishOf) ? finName(part) : '', sample: !!it.sample};
     if(!registeredNumber(qty) || Number(qty) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
-    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id);
+    if(it.unit === 'M'){ const mm = (lengthMm.get(token) || 0) + Math.round(Number(qty) * 1000); lengthMm.set(token, mm); L.qty = mm / 1000; }
+    else L.qty += Number(qty);
+    if(part && part.id) L.partIds.push(part.id);
     const tally = src === 'auto' ? autoBy : src === 'manual' ? manualBy : null; if(tally) tally.set(it.id, round6((tally.get(it.id) || 0) + Number(qty)));
     if(src === 'auto' || L.autoQty != null){
       if(L.autoQty == null){ L.autoQty = 0; L.manualQty = round6(L.qty - Number(qty)); }
