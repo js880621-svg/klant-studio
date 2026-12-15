@@ -669,43 +669,76 @@ function quoteSummaryBlock(s, showDiscount, unresolvedCount){
   return box;
 }
 /* Q-TERMS: 견적 조건(할인 율·금액 택1, 부가세 율). 저장은 p.terms = {discountRate, discountAmount, vatRate}, 모두 0이면 지운다.
-   율/금액 전환은 화면 상태(S.discMode)이고, 저장은 한쪽만 0이 아닌 값. 잘못 입력하면 저장하지 않고(합계는 직전 값) 문구를 보인다 */
+   율/금액 전환 버튼은 보는 방식(S.discPick)만 바꾸고 저장 값은 그대로 둔다. 새 방식 칸에 값을 넣어 확정할 때만 저장하고 이전 방식 값은 지운다(저장은 늘 한쪽만).
+   잘못 입력하면 저장하지 않고(합계는 직전 값) 문구를 보인다. 되돌리기·다시 실행(HISTORY.applying)은 오류·전환 상태를 풀고 칸을 저장 값으로 다시 채운다.
+   율은 소수 둘째 자리까지(0.01% = 계산 단위 bp). 칸에는 계산에 쓰는 값(bp/100)을 보이므로 칸과 합계 줄이 같다. 옛 저장 값은 바꾸지 않는다 */
+const termsRateShow = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100) : ''; };
+const termsStoredMode = t => Number(t.discountAmount) > 0 ? 'amount' : Number(t.discountRate) > 0 ? 'rate' : null;
+function termsFieldValue(t, mode){ return mode === 'amount' ? (Number(t.discountAmount) > 0 ? fmt(Number(t.discountAmount)) : '') : termsRateShow(t.discountRate); }
+function termsMark(bad){ /* bad: 'disc' | 'vat' | null */
+  [['disc', $('#discValue')], ['vat', $('#vatRateIn')]].forEach(([k, el]) => { if(bad === k){ el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'termsNote'); } else { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); } });
+}
 function renderTerms(p, e){
   const box = $('#quoteTerms'); if(!box) return;
-  const t = p.terms || {}, s = e.summary, empty = !e.lines.length && !e.unresolved.length;
-  if(S.discModeFor !== p.id){ S.discModeFor = p.id; S.discMode = 'rate'; S.termsBad = false; }
-  if(Number(t.discountAmount) > 0) S.discMode = 'amount'; else if(Number(t.discountRate) > 0) S.discMode = 'rate'; /* 저장 값(실행 취소 포함)을 따른다 */
-  const amt = S.discMode === 'amount', dv = $('#discValue'), vr = $('#vatRateIn'), note = $('#termsNote');
+  const t = p.terms || {}, s = e.summary, empty = !e.lines.length && !e.unresolved.length, back = typeof HISTORY !== 'undefined' && HISTORY.applying;
+  if(S.discModeFor !== p.id || back){ S.discModeFor = p.id; S.discPick = null; S.termsBad = false; termsMark(null); }
+  const stored = termsStoredMode(t);
+  if(S.discPick && (!stored || S.discPick === stored)) S.discPick = stored ? null : S.discPick; /* 저장 방식과 같아지면 전환 상태 끝 */
+  S.discMode = S.discPick || stored || 'rate';
+  const amt = S.discMode === 'amount', pending = !!stored && S.discMode !== stored, dv = $('#discValue'), vr = $('#vatRateIn'), note = $('#termsNote'), hint = $('#termsHint');
   $('#discModeRate').setAttribute('aria-pressed', String(!amt)); $('#discModeAmt').setAttribute('aria-pressed', String(amt));
   $('#discUnit').textContent = amt ? '원' : '%'; dv.setAttribute('aria-label', amt ? '할인 금액(원)' : '할인 율(%)');
-  const show = v => Number(v) > 0 ? String(v) : '';
-  if(document.activeElement !== dv && !S.termsBad) dv.value = amt ? (Number(t.discountAmount) > 0 ? fmt(Number(t.discountAmount)) : '') : show(t.discountRate);
-  if(document.activeElement !== vr && !S.termsBad) vr.value = show(t.vatRate);
+  if(hint) hint.textContent = !pending || empty ? '' : stored === 'rate'
+    ? '지금은 할인 율 ' + s.discountRate + '%가 적용 중입니다. 금액을 입력하면 율 대신 적용됩니다.'
+    : '지금은 할인 금액 ' + won(Number(t.discountAmount)) + '이 적용 중입니다. 율을 입력하면 금액 대신 적용됩니다.';
+  if(back || (document.activeElement !== dv && !S.termsBad)) dv.value = pending ? '' : termsFieldValue(t, S.discMode);
+  if(back || (document.activeElement !== vr && !S.termsBad)) vr.value = termsRateShow(t.vatRate);
   [dv, vr, $('#discModeRate'), $('#discModeAmt')].forEach(el => { el.disabled = empty; });
   if(S.termsBad) return;
+  termsMark(null);
   const msgs = s.errors.map(c => QUOTE_TERM_ERRORS[c] || c);
   if(s.discountMode === 'amount' && Number(t.discountAmount) > s.subtotal) msgs.push('할인이 소계보다 클 수 없습니다. 소계만큼만 적용했습니다.');
   note.textContent = empty ? '품목을 넣으면 합계가 계산됩니다.' : msgs.join(' ');
   note.classList.toggle('err', !!msgs.length && !empty);
 }
+/* 율 입력이 소수 둘째 자리 안인가(0.01% 단위). 12.345, 1.005처럼 bp로 떨어지지 않으면 거절 */
+const termsTwoPlaces = n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 function commitTerms(){
   const p = S.cur; if(!p) return;
-  const amt = S.discMode === 'amount', note = $('#termsNote');
+  const t = p.terms || {}, stored = termsStoredMode(t), amt = S.discMode === 'amount', note = $('#termsNote'), dv = $('#discValue'), vr = $('#vatRateIn');
   const parse = v => { v = String(v || '').trim().replace(/,/g, ''); if(v === '') return 0; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : NaN; };
-  const d = parse($('#discValue').value), vat = parse($('#vatRateIn').value);
-  const bad = Number.isNaN(d) ? (amt ? '할인 금액은 0원 이상 숫자로 입력하세요.' : '할인 율은 0–100% 사이 숫자로 입력하세요.')
-    : !amt && d > 100 ? '할인 율은 0–100% 사이 숫자로 입력하세요.' : amt && !Number.isInteger(d) ? '할인 금액은 원 단위로 입력하세요.'
-    : Number.isNaN(vat) || vat > 100 ? '부가세 율은 0–100% 사이 숫자로 입력하세요.' : '';
-  if(bad){ S.termsBad = true; note.textContent = bad + ' 합계는 이전 값입니다.'; note.classList.add('err'); return; }
-  S.termsBad = false;
-  const next = {discountRate: amt ? 0 : d, discountAmount: amt ? d : 0, vatRate: vat};
+  const dRaw = String(dv.value || '').trim(), d = parse(dv.value), vat = parse(vr.value);
+  const PLACES = '율은 소수 둘째 자리까지 입력하세요.';
+  let bad = '', where = null, places = false;
+  if(Number.isNaN(d)) { bad = amt ? '할인 금액은 0원 이상 숫자로 입력하세요.' : '할인 율은 0–100% 사이 숫자로 입력하세요.'; where = 'disc'; }
+  else if(!amt && d > 100) { bad = '할인 율은 0–100% 사이 숫자로 입력하세요.'; where = 'disc'; }
+  else if(amt && !Number.isInteger(d)) { bad = '할인 금액은 원 단위로 입력하세요.'; where = 'disc'; }
+  else if(!amt && !termsTwoPlaces(d)) { bad = PLACES; where = 'disc'; places = true; }
+  else if(Number.isNaN(vat) || vat > 100) { bad = '부가세 율은 0–100% 사이 숫자로 입력하세요.'; where = 'vat'; }
+  else if(!termsTwoPlaces(vat)) { bad = PLACES; where = 'vat'; places = true; }
+  if(bad){
+    S.termsBad = true; note.textContent = bad + ' 합계는 이전 값입니다.'; note.classList.add('err'); termsMark(where);
+    /* 소수 자리 오류는 칸을 직전(저장) 값으로 돌린다 */
+    if(places){ if(where === 'disc') dv.value = stored && S.discMode !== stored ? '' : termsFieldValue(t, S.discMode); else vr.value = termsRateShow(t.vatRate); }
+    return;
+  }
+  S.termsBad = false; termsMark(null);
+  /* 전환 중(저장 방식과 다른 칸)이고 새 칸이 비어 있으면 기존 할인을 그대로 둔다 */
+  const keep = !!stored && S.discMode !== stored && dRaw === '';
+  const next = keep ? {discountRate: Number(t.discountRate) > 0 ? t.discountRate : 0, discountAmount: Number(t.discountAmount) > 0 ? t.discountAmount : 0, vatRate: vat}
+    : {discountRate: amt ? 0 : d, discountAmount: amt ? d : 0, vatRate: vat};
+  if(!keep) S.discPick = null;
+  /* 칸을 건드리지 않은 옛 값(소수 3자리 등)은 그대로 둔다: 칸에 보인 값과 계산 값이 같으면 저장 값 유지 */
+  if(!keep && !amt && Number(t.discountRate) > 0 && termsRateShow(t.discountRate) === dRaw) next.discountRate = t.discountRate;
+  if(Number(t.vatRate) > 0 && termsRateShow(t.vatRate) === String(vr.value || '').trim()) next.vatRate = t.vatRate;
   const before = JSON.stringify(p.terms || null);
   if(next.discountRate || next.discountAmount || next.vatRate) p.terms = next; else delete p.terms;
   if(JSON.stringify(p.terms || null) !== before) changed({keepPal: true}); else renderEst();
 }
 function termsWire(){
   if(!$('#quoteTerms')) return;
-  const mode = m => { if(S.discMode === m) return; S.discMode = m; S.termsBad = false; $('#discValue').value = ''; commitTerms(); };
+  /* 방식 버튼: 보는 방식만 바꾼다. 저장 값·합계는 새 값을 넣어 확정할 때 바뀐다 */
+  const mode = m => { if(S.discMode === m) return; S.discPick = m; S.termsBad = false; termsMark(null); $('#discValue').value = ''; renderEst(); };
   $('#discModeRate').addEventListener('click', () => mode('rate')); $('#discModeAmt').addEventListener('click', () => mode('amount'));
   [$('#discValue'), $('#vatRateIn')].forEach(el => { el.addEventListener('change', commitTerms); el.addEventListener('keydown', ev => { if(ev.key === 'Enter') el.blur(); }); });
 }
