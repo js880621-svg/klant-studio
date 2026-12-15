@@ -187,7 +187,7 @@ function renderProjects(){
     rows.append(h('button', {type: 'button', class: 'row', 'aria-current': sel && p.id === sel.id ? 'true' : null, onclick: () => { S.pSel = p.id; renderProjects(); }, ondblclick: () => openProject(p)},
       t ? h('img', {src: t, alt: ''}) : h('span', {class: 'noimg'}),
       h('span', null, h('b', {class: 'name', text: p.name || '이름 없음'}), h('span', {class: 'meta'}, p.example ? h('span', {class: 'tag', text: '예시 · 저장 전'}) : h('span', {text: '담당 ' + (p.manager || '미정')}), p.line ? h('span', {text: p.line}) : null, h('span', {text: '부품 ' + fmt((p.parts || []).length) + '개'}))),
-      h('span', {class: 'sum'}, h('b', {text: won(estimate(tidy(p)).total)}), h('span', {text: p.example ? '샘플 단가' : day(p.updatedAt)}))));
+      h('span', {class: 'sum'}, h('b', {text: won(quoteShown(estimate(tidy(p))))}), h('span', {text: p.example ? '샘플 단가' : day(p.updatedAt)}))));
   });
   const img = $('#pShot'), cap = $('#pShotCap'), facts = $('#pFacts'), tags = $('#pTags'); facts.textContent = ''; tags.textContent = ''; $('#pConfirm').hidden = true;
   $('#pOpen').hidden = !sel; $('#pDel').hidden = !sel || !!sel.example;
@@ -198,7 +198,7 @@ function renderProjects(){
     if(t){ img.src = t; img.hidden = false; cap.textContent = sel.example ? '예시 구성 · 3000K 실내 렌더링' : '마지막으로 저장한 구성의 실내 렌더링'; }
     else { img.hidden = true; cap.textContent = V.ok ? '저장하면 실내 렌더링이 여기에 표시됩니다' : '3D 화면을 불러오지 못해 미리보기가 없습니다'; }
     const fact = (k, v) => h('div', null, h('dt', {text: k}), h('dd', {text: v}));
-    facts.append(fact('공간 폭 × 높이', fmt(sel.room.w) + ' × ' + fmt(sel.room.h)), fact('칸', bays(sel).length + '개'), fact('조명', (Math.round(e.ledW * 10) / 10) + 'W'), fact(S.catSample ? '예상 견적(샘플)' : '예상 견적', won(e.total)));
+    facts.append(fact('공간 폭 × 높이', fmt(sel.room.w) + ' × ' + fmt(sel.room.h)), fact('칸', bays(sel).length + '개'), fact('조명', (Math.round(e.ledW * 10) / 10) + 'W'), fact((quoteTermsActive(e.summary) ? '예상 견적 합계' : '예상 견적') + (S.catSample ? '(샘플)' : ''), won(quoteShown(e))));
   } else { $('#pName').textContent = ''; img.hidden = true; cap.textContent = '선택한 프로젝트가 없습니다'; }
   const st = kit ? null : stats(S.projects.filter(p => catOf(p) === S.pcat)), box = $('#pStats'); box.textContent = ''; box.hidden = !st;
   if(st){
@@ -669,7 +669,7 @@ function commitTerms(){
   const d = parse($('#discValue').value), vat = parse($('#vatRateIn').value);
   const bad = Number.isNaN(d) ? (amt ? '할인 금액은 0원 이상 숫자로 입력하세요.' : '할인 율은 0–100% 사이 숫자로 입력하세요.')
     : !amt && d > 100 ? '할인 율은 0–100% 사이 숫자로 입력하세요.' : amt && !Number.isInteger(d) ? '할인 금액은 원 단위로 입력하세요.'
-    : Number.isNaN(vat) ? '부가세 율은 0% 이상 숫자로 입력하세요.' : '';
+    : Number.isNaN(vat) || vat > 100 ? '부가세 율은 0–100% 사이 숫자로 입력하세요.' : '';
   if(bad){ S.termsBad = true; note.textContent = bad + ' 합계는 이전 값입니다.'; note.classList.add('err'); return; }
   S.termsBad = false;
   const next = {discountRate: amt ? 0 : d, discountAmount: amt ? d : 0, vatRate: vat};

@@ -330,7 +330,7 @@ function quoteSummary(subtotal, terms, isComplete){
   const sub = Math.max(0, Math.round(Number(subtotal) || 0));
   const rateBp = Math.round(quoteTermValue(t.discountRate, 100, errors, 'discountRate') * 100);
   const amount = Math.round(quoteTermValue(t.discountAmount, null, errors, 'discountAmount'));
-  const vatBp = Math.round(quoteTermValue(t.vatRate, null, errors, 'vatRate') * 100);
+  const vatBp = Math.round(quoteTermValue(t.vatRate, 100, errors, 'vatRate') * 100);
   const div = (x, d) => (x - x % d) / d; /* 0 이상 정수의 몫 */
   let discount = 0, discountMode = null;
   if(amount > 0){ discount = amount; discountMode = 'amount'; if(rateBp > 0) errors.push('discountBothSet'); }
@@ -343,6 +343,8 @@ function quoteSummary(subtotal, terms, isComplete){
 /* 합계 단계 표시 줄(견적 패널·인쇄·CSV·고객 제안 공용). 할인·부가세가 모두 없으면 소계 한 줄(기존 표시와 같음).
    showDiscount=false(고객 제안에서 할인 줄 숨김)면 소계·할인 줄을 빼고 공급가부터 보인다 */
 function quoteTermsActive(s){ return !!s && (s.discount > 0 || s.vatRate > 0); }
+/* 목록 카드·요약 금액: 할인·부가세가 있으면 합계, 없으면 확정 소계(예전 그대로). estimate()가 summary를 함께 내므로 추가 계산 없음 */
+function quoteShown(e){ return quoteTermsActive(e && e.summary) ? e.summary.grand : e.total; }
 function quoteSummaryRows(s, showDiscount){
   if(!s) return [];
   const rows = [], hideDisc = showDiscount === false && s.discount > 0;
@@ -354,7 +356,7 @@ function quoteSummaryRows(s, showDiscount){
   rows.push({key: 'grand', label: s.provisional ? '확정 합계(잠정)' : '합계', value: s.grand});
   return rows;
 }
-const QUOTE_TERM_ERRORS = {discountRate: '할인 율은 0–100% 사이 숫자로 입력하세요.', discountAmount: '할인 금액은 0원 이상 숫자로 입력하세요.', vatRate: '부가세 율은 0% 이상 숫자로 입력하세요.',
+const QUOTE_TERM_ERRORS = {discountRate: '할인 율은 0–100% 사이 숫자로 입력하세요.', discountAmount: '할인 금액은 0원 이상 숫자로 입력하세요.', vatRate: '부가세 율은 0–100% 사이 숫자로 입력하세요.',
   discountBothSet: '할인 율과 금액이 함께 저장돼 있습니다. 금액을 적용했습니다. 하나만 남기세요.'};
 
 /* 포스트 ID를 보관해 좌표 추정과 치수 증분 누적 없이 연결 부품을 다시 계산한다. */

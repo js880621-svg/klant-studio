@@ -63,6 +63,11 @@ test('bad inputs are reported and treated safely', () => {
   assert.equal(s.discount, 1000); assert.equal(s.vat, 900); assert.equal(s.grand, 9900); assert.deepEqual(s.errors, []);
 });
 
+test('VAT rate above 100% is capped at 100% and reported, like the discount rate', () => {
+  const a = app(), s = plain(a.quoteSummary(10000, {vatRate: 1000}, true));
+  assert.equal(s.vatRate, 100); assert.equal(s.vat, 10000); assert.equal(s.grand, 20000); assert.deepEqual(s.errors, ['vatRate']);
+});
+
 test('integer rounding: discount rounds half up, VAT is truncated, at large amounts too', () => {
   const a = app();
   // 0.1% 단위·큰 금액에서도 정수 식과 같은지 무작위 대조
