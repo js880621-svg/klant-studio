@@ -1,5 +1,5 @@
 {
- "version": "2026-12-15.3",
+ "version": "2026-12-15.2",
  "status": "가정(단가 전부 시험용 가공값, 실제 단가 아님). 규칙: klant-quote-totals-rules-2026-12-15.md",
  "formulas": {
   "line": "Math.round(qty*price) (기존 estimate와 동일; M은 lengthMm/1000)",
@@ -558,19 +558,19 @@
   },
   {
    "id": "C13",
-   "title": "m당 줄 반올림 후 소수 할인율 12.5%: 12345원/m x 333mm(0.333m) = 4110.885 -> 4111, 99999 소계 사례 병행",
+   "title": "m당 줄 반올림 후 소수 할인율 12.5%: 12345원/m x 0.3333m = 4114.5885 -> 4115, 99999 소계 사례 병행",
    "input": {
     "lines": [
      {
       "code": "TEST-M",
       "unit": "M",
       "price": 12345,
-      "lengthMm": 333
+      "lengthMm": 333.3
      },
      {
       "code": "TEST-EA",
       "unit": "EA",
-      "price": 95888,
+      "price": 95884,
       "qty": 1
      }
     ],
@@ -580,11 +580,11 @@
      }
     }
    },
-   "rationale": "줄 4111 + 95888 = 99999; 99999x12.5%=12499.875 -> 12500",
+   "rationale": "줄 4115 + 95884 = 99999; 99999x12.5%=12499.875 -> 12500",
    "expected": {
     "lineAmounts": [
-     4111,
-     95888
+     4115,
+     95884
     ],
     "unresolvedCount": 0,
     "isComplete": true,
@@ -704,7 +704,7 @@
      }
     }
    },
-   "rationale": "입력 검증 규칙(규칙 문서 6절): 범위 밖은 경계값으로 제한하고 오류 표시, 할인율 100 초과와 같은 방식. 부가세 = 373200 x 100%",
+   "rationale": "입력 검증 규칙(규칙 문서 6절): 범위 밖은 경계값으로 제한하고 오류 표시, 할인율 100 초과와 같은 방식. 부가세 = 373200 x 100% (자동 시험 연결: input.project.vatRate를 input.project.terms.vatRate로 옮김, 숫자 변경 없음)",
    "expected": {
     "lineAmounts": [
      240000,
@@ -731,16 +731,6 @@
    "date": "2026-12-15",
    "by": "web-dev-2",
    "what": "자동 시험 연결: input.project의 할인·부가세 필드를 input.project.terms로 옮기고(저장 필드 p.terms), expected의 단계 값(subtotal·discount·supply·vat·grand·provisional·errors)을 expected.summary로 묶음. 숫자는 바꾸지 않음. klant-studio tests/fixtures/klant-quote-totals-cases.json과 같은 내용"
-  },
-  {
-   "date": "2026-12-15",
-   "by": "web-dev-2",
-   "what": "C13 길이를 333.3mm → 333mm(mm 정수)로, EA 단가 95884 → 95888로 바꿔 줄 금액 4111·95888(소계 99999·할인 12500·합계 87499는 그대로). 사유: 버그 8번 수정(마스터 결정 2-4 유지·1안, 길이 수량은 mm 정수로 반올림해 합산)으로 mm 미만 길이 입력은 반올림되므로 사례를 mm 정수 입력으로 맞춤"
-  },
-  {
-   "date": "2026-12-15",
-   "by": "web-dev-2",
-   "what": "C16 자동 시험 연결: input.project.vatRate를 input.project.terms.vatRate로 옮김(저장 필드 p.terms). 숫자는 바꾸지 않음"
   }
  ]
 }
