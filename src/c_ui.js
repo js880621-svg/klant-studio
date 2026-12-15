@@ -351,6 +351,31 @@ function previewItem(it){
   const part = partFromItem(it); if(!part){ return; }
   $('#nowTitle').textContent = it.name; $('#nowCap').textContent = [it.code, it.spec, priceText(it)].filter(Boolean).join(' · '); drawPV(part);
 }
+/* 공통 사양(S-DEFAULTS): 새 부품에 적용되는 마감. 바꾸면 공통을 따르던 부품만 바뀌고 예외는 남는다(되돌리기 한 칸). */
+function changeDefaults(next){
+  const p = S.cur, mark = HISTORY.edit, r = setProjectFinish(p, next); THUMBS.clear(); changed(); if(HISTORY.edit === mark) return;
+  toast('마감을 ' + finName(r.defaults) + '(으)로 바꿨습니다 · ' + r.changed + '개 부품' + (r.kept ? ' · 예외 ' + r.kept + '개 유지' : ''), '되돌리기', undoOnce(p));
+}
+/* 토스트의 되돌리기: 그 뒤에 다른 편집이 없을 때만 한 칸 되돌린다 */
+function undoOnce(p){ const mark = HISTORY.edit; return () => { if(S.cur === p && HISTORY.edit === mark) historyStep(false); else toast('그 뒤에 다른 편집이 있어 위쪽 실행 취소(↶)로 되돌려 주세요.'); }; }
+function askApplyAll(){
+  const p = S.cur, d = projectFinish(p), n = finishCounts(p).exceptions; if(!n) return;
+  const next = clone(p); applyFinishAll(next);
+  const before = estimate(p), after = estimate(next), diff = after.total - before.total, open = after.lines.filter(l => l.amount == null).length;
+  const ok = h('button', {type: 'button', class: 'btn primary', text: '예외도 모두 바꾸기', onclick: () => { closeDlg(); const c = applyFinishAll(S.cur); THUMBS.clear(); changed(); toast('예외 ' + c + '개 부품을 ' + finName(d) + '(으)로 바꿨습니다.', '되돌리기', undoOnce(p)); }});
+  openDlg('전체에 적용', [h('div', {id: 'S-APPLY-ALL'},
+    h('p', {text: '예외 ' + n + '개 부품의 마감을 공통 마감 ' + finName(d) + '(으)로 바꿉니다. 목재·유리 선반과 목재 서랍은 바꾸지 않습니다.'}),
+    h('p', {class: 'note', text: '확정 견적 변동 ' + (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmt(Math.abs(diff)) + '원' + (open ? ' · 미확정 ' + open + '줄(단가 확인 필요)' : '')}))],
+    [h('button', {type: 'button', class: 'btn quiet', text: '취소', onclick: closeDlg}), ok]);
+}
+function renderDefaults(p){
+  const d = projectFinish(p), c = finishCounts(p), ral = Object.assign({}, d);
+  return h('div', {class: 'group', id: 'S-DEFAULTS'}, h('h3', {text: '공통 사양 · 마감'}), h('p', {class: 'note', text: '새 부품에 적용되는 기본값입니다.'}),
+    swatches(d.finish, d.ral, k => { if(k !== d.finish) changeDefaults({finish: k}); }),
+    d.finish === 'ral' ? ralFields(ral, () => changeDefaults({ral: ral.ral, ralCode: ral.ralCode})) : null,
+    h('p', {class: 'note', text: c.target ? '공통 따름 ' + c.follow + '개 · 예외 ' + c.exceptions + '개' : '부품을 넣으면 공통 사양이 적용됩니다.'}),
+    c.exceptions ? h('button', {type: 'button', class: 'btn sm quiet', text: '전체에 적용', onclick: askApplyAll}) : null);
+}
 /* 왼쪽: 부품 추가 · 배치 목록 · 세부 수정 */
 function renderPal(){
   const p = S.cur, body = $('#palBody'), kit = catOf(p) === 'kitchen'; body.textContent = '';
@@ -365,9 +390,7 @@ function renderPal(){
     return;
   }
   if(S.ptab === 'list'){ renderList(body); return; }
-  const redo = () => { THUMBS.clear(); renderPal(); };
-  body.append(h('div', {class: 'group'}, h('h3', {text: '마감'}), swatches(S.fin, S.ral, k => { S.fin = k; redo(); }), S.fin === 'ral' ? ralFields(S, redo) : null,
-    h('button', {type: 'button', class: 'btn sm quiet', text: '배치한 금속 부품 전체에 적용', onclick: () => { p.parts.forEach(x => { x.finish = S.fin; x.ral = S.ral; x.ralCode = S.ralCode; }); changed(); }})));
+  body.append(renderDefaults(p));
   body.append(h('div', {class: 'group'}, h('h3', {text: '자동 배치'}),
     chipset('칸 폭', [600, 800, 900, 1000], S.bayW, v => { S.bayW = v; renderPal(); }),
     h('div', {class: 'grid2'}, h('button', {type: 'button', class: 'btn sm', text: '칸 추가', onclick: doAddBay}), h('button', {type: 'button', class: 'btn sm primary', text: '공간에 맞춰 채우기', onclick: doAutoLayout})),
@@ -524,7 +547,10 @@ function renderForm(body){
   const nf = (k, label, unit, lo, hi, step) => h('label', {class: 'fld'}, h('span', {text: label}), h('span', {class: 'inp'},
     h('input', {type: 'number', id: 'f_' + k, min: lo, max: hi, step: step || 10, inputmode: 'numeric', value: String(part[k]), oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)) set(k, clamp(v, lo, hi)); }, onchange: e => { e.target.value = part[k]; }}), unit ? h('i', {text: unit}) : null));
   const segBtns = (opts, cur, fn) => h('div', {class: 'chips'}, opts.map(o => chip(o[1], cur === o[0], () => fn(o[0]))));
-  const finishBox = title => h('div', {class: 'group'}, h('h3', {text: title}), swatches(part.finish, part.ral, k => set('finish', k, true)), part.finish === 'ral' ? ralFields(part, () => changed()) : null);
+  const finishMark = () => !finishTarget(part) ? null : finishException(p, part)
+    ? h('p', {class: 'note', id: 'P-FINISH-EXCEPTION'}, h('b', {text: '예외'}), ' · 공통 마감은 ' + finName(projectFinish(p)) + '입니다. ', h('button', {type: 'button', class: 'btn sm quiet', text: '공통으로 되돌리기', onclick: () => { setFinish(part, projectFinish(p)); changed(); }}))
+    : h('p', {class: 'note', text: '공통 따름'});
+  const finishBox = title => h('div', {class: 'group'}, h('h3', {text: title}), finishMark(), swatches(part.finish, part.ral, k => set('finish', k, true)), part.finish === 'ral' ? ralFields(part, () => changed()) : null);
   const woodBox = () => {
     const pic = h('div', {class: 'thumb'});
     if(part.woodTex){ const im = h('img', {alt: '재질 마감 이미지'}); Store.getImage(part.woodTex).then(u => { if(safeImg(u)) im.src = u; }); pic.append(im, h('button', {type: 'button', class: 'btn sm quiet', text: '이미지 빼기', onclick: () => set('woodTex', null, true)})); }
