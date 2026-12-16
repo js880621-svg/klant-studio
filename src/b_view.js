@@ -178,6 +178,7 @@ V.modelStatus = function(p){
 const FINISH_SLOTS = ['mat_frame', 'mat_body', 'mat_door', 'mat_top', 'mat_leg'];
 function finishMaterial(slot, p, ctx){
   if(!ctx || !FINISH_SLOTS.includes(slot)) return null;
+  if(p.type === 'cabinet' && slot === 'mat_top') return null;   /* 캐비닛 상판은 모델 재질 유지(2026-12-16 마스터 판단 ⑤) */
   if(slot === 'mat_frame' || p.mat === 'metal') return mMetal(ctx, finHex(p));
   if(p.mat === 'glass') return null;
   return mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p);

@@ -15,7 +15,7 @@ const same = (x, y, m) => assert.deepEqual(plain(x), plain(y), m);
 function core(){
   const ctx = {console, Date, Math};
   vm.createContext(ctx);
-  vm.runInContext(coreSource + '\nglobalThis.api={S,SAMPLE_CATALOG,EXAMPLE_MODELS,CABINET_WALL_Y,modelSnapshot,makeExample,bays,estimate,validateDesign,catFind,newPart,placeCabinet,proposeCatalogPlacement,swapPart,blankProject,describe,missingInfo,copyItem,stats};})();', ctx);
+  vm.runInContext(coreSource + '\nglobalThis.api={S,SAMPLE_CATALOG,EXAMPLE_MODELS,CABINET_WALL_Y,modelSnapshot,makeExample,bays,estimate,validateDesign,catFind,newPart,placeCabinet,paletteShows,proposeCatalogPlacement,swapPart,blankProject,describe,missingInfo,copyItem,stats};})();', ctx);
   ctx.api.S.catalog = ctx.api.SAMPLE_CATALOG;
   return ctx.api;
 }
@@ -37,7 +37,7 @@ function viewer(extra){
     num: (v, d = 0) => Number.isFinite(Number(v)) ? Number(v) : d, clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     rid: () => 'camera-test', lightingLength: p => p.ledLength || 0, THREE: {Vector2: class{}, Color, MeshStandardMaterial, Group: Obj}}, extra || {});
   vm.createContext(context);
-  vm.runInContext(viewSource + '\nthis.viewerAPI={V,sizedModel,detailedPart,mirrored,attachModels,MODEL_URL};', context);
+  vm.runInContext(viewSource + '\nthis.viewerAPI={V,sizedModel,detailedPart,mirrored,attachModels,finishMaterial,MODEL_URL};', context);
   return Object.assign(context.viewerAPI, {context});
 }
 const tick = async () => { for(let i = 0; i < 4; i++) await new Promise(r => setTimeout(r, 0)); };
@@ -57,7 +57,8 @@ test('existing part types do not change: the dressing-room example quote, checks
 
 test('example cabinet items: fixed size from the model, EA unit, sample mark, only one-door models pick a hinge side', () => {
   const a = core(), cabs = a.SAMPLE_CATALOG.filter(x => x.key === 'cabinet');
-  assert.equal(cabs.length, 8);
+  assert.equal(cabs.length, 10);
+  same(cabs.filter(x => /^KH-WR/.test(x.code)).map(x => x.size.w), [800, 1000, 1200], '옷장 3폭');
   for(const it of cabs){
     assert.equal(it.unit, 'EA'); assert.equal(it.sample, true); assert.ok(it.price > 0);
     same(plain(it.size), plain(it.model.nominal), it.code); same(plain(it.model.stretchAxes), [], '늘이지 않는다');
@@ -175,4 +176,31 @@ test('a cabinet whose example model cannot be read falls back to the box shape a
   same(plain(V.modelStatus(part)), {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델을 읽지 못해 상자로 표시합니다'});
   assert.equal(V.modelStatus(Object.assign({}, part, {w: 700})).status, 'procedural', '규격이 다르면 상자, 막지 않음');
   assert.equal(a.modelSnapshot({model: m}).url, m.url);
+});
+
+test('palette rule for now: Kitchen shows only kitchen cabinets, Walk-In & Wardrobe shows the dressing-room modules and wardrobes', () => {
+  const a = core(), kit = kitchen(a), ward = a.blankProject({cat: 'wardrobe'});
+  const codes = p => a.SAMPLE_CATALOG.filter(it => a.paletteShows(it, p)).map(it => it.code);
+  same(codes(kit), ['KH-KB12', 'KH-KD06', 'KH-KO06', 'KH-KS12', 'KH-KH06', 'KH-KW08', 'KH-KT06']);
+  same(codes(ward), a.SAMPLE_CATALOG.filter(it => it.key !== 'cabinet').map(it => it.code).concat(['KH-WR08', 'KH-WR10', 'KH-WR12']));
+  const loose = {id: 'x', code: 'X', key: 'cabinet'};
+  assert.equal(a.paletteShows(loose, kit), true); assert.equal(a.paletteShows(loose, ward), true, '파트 미지정 캐비닛은 두 곳 모두');
+});
+
+test('cabinet tops keep the model material; body, door and leg take the cabinet colour; other part types still repaint the top', () => {
+  const {finishMaterial} = viewer(), ctx = {mats: new Map(), grain: {}};
+  const cab = {type: 'cabinet', mat: 'wood', woodColor: '#334455', woodTex: null, w: 600, d: 600};
+  assert.equal(finishMaterial('mat_top', cab, ctx), null, '상판은 원본');
+  for(const slot of ['mat_body', 'mat_door', 'mat_leg']) assert.equal(finishMaterial(slot, cab, ctx).color.hex, '#334455', slot);
+  assert.equal(finishMaterial('mat_top', {type: 'drawer', mat: 'wood', woodColor: '#806040', woodTex: null, w: 900, d: 400}, ctx).color.hex, '#806040', '서랍(PR #30)은 그대로');
+});
+
+test('a wall cabinet added while a base cabinet is selected hangs right above it at 1400; if that spot is taken it is refused', () => {
+  const a = core(), p = kitchen(a), b1 = place(a, p, 'KH-KB12'), b2 = place(a, p, 'KH-KS12', b1.id);
+  const w = place(a, p, 'KH-KW08', b2.id);
+  same([w.x, w.y, w.mount], [b2.x, 1400, 'wall']);
+  const r = a.proposeCatalogPlacement(p, a.SAMPLE_CATALOG.find(x => x.code === 'KH-KW08'), null, b2.id);
+  assert.equal(r.valid, false); assert.match(r.err, /선택한 하부장 위에 이 상부장/);
+  const w2 = place(a, p, 'KH-KW08', w.id); assert.equal(w2.x, w.x + w.w, '상부장을 고른 채 넣으면 그 오른쪽');
+  const w3 = place(a, p, 'KH-KW08'); assert.equal(w3.x, 0, '선택이 없으면 왼쪽 벽부터');
 });

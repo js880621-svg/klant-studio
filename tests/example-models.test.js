@@ -52,7 +52,7 @@ const modelsOf = m => [m].concat((m.sizes || []).map(s => Object.assign({}, m, s
 
 test('every example GLB in models/examples passes the app GLB check, stays under 1 MB and needs only mesh quantization', () => {
   const {checkedGlb} = viewer(), list = files();
-  assert.equal(list.length, 15, '1단계 6개 + 2단계 캐비닛 8개·수전 1개');
+  assert.equal(list.length, 17, '1단계 6개 + 2단계 캐비닛 10개·수전 1개');
   for(const f of list){
     assert.match(f, /^example_[a-z0-9-]+_[a-z0-9-]+(_[lr])?_v\d\d_quantize\.glb$/, f + ': 파일 이름 규칙');
     const buf = arrayBuffer(path.join(DIR, f));

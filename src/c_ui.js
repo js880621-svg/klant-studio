@@ -424,8 +424,9 @@ function renderPal(){
     chipset('칸 폭', [600, 800, 900, 1000], S.bayW, v => { S.bayW = v; renderPal(); }),
     h('div', {class: 'grid2'}, h('button', {type: 'button', class: 'btn sm', text: '칸 추가', onclick: doAddBay}), h('button', {type: 'button', class: 'btn sm primary', text: '공간에 맞춰 채우기', onclick: doAutoLayout})),
     h('p', {class: 'note', text: '칸을 추가하면 포스트가 알아서 세워집니다. 아래 품목을 누르면 선택한 칸의 빈 자리에 놓입니다.'})));
-  const cats = [['all', '전체'], ['post', '포스트'], ['shelf', '선반'], ['hanger', '행거'], ['drawer', '서랍'], ['cabinet', '캐비닛'], ['led', '조명'], ['acc', '부속']];
-  const brands=Array.from(new Set(S.catalog.map(it=>it.brand||'미지정'))),models=Array.from(new Set(S.catalog.filter(it=>!S.brandFilter||(it.brand||'미지정')===S.brandFilter).map(it=>it.modelName||it.line||'미지정')));
+  const cats = kit ? [['all', '전체'], ['cabinet', '캐비닛']] : [['all', '전체'], ['post', '포스트'], ['shelf', '선반'], ['hanger', '행거'], ['drawer', '서랍'], ['cabinet', '옷장'], ['led', '조명'], ['acc', '부속']];
+  if(!cats.some(c => c[0] === S.cat)) S.cat = 'all';
+  const shown=S.catalog.filter(it=>paletteShows(it,p)),brands=Array.from(new Set(shown.map(it=>it.brand||'미지정'))),models=Array.from(new Set(shown.filter(it=>!S.brandFilter||(it.brand||'미지정')===S.brandFilter).map(it=>it.modelName||it.line||'미지정')));
   const filter=(label,value,values,update)=>h('label',{class:'fld'},h('span',{text:label}),h('span',{class:'inp'},h('select',{'aria-label':label,value:value||'',onchange:e=>{update(e.target.value);renderPal();}},h('option',{value:'',text:'전체'}),values.map(v=>h('option',{value:v,text:v})))));
   body.append(h('div',{class:'grid2'},filter('브랜드',S.brandFilter,brands,v=>{S.brandFilter=v;S.modelFilter='';}),filter('모델',S.modelFilter,models,v=>{S.modelFilter=v;})));
   body.append(h('div', {class: 'group'}, h('h3', null, '품목 ', S.catSample ? h('span', {class: 'tag', text: '샘플 단가'}) : null),
@@ -451,7 +452,7 @@ function updateCodePreview(){
 /* 품목 코드 입력: 치는 동안 아래 목록이 좁혀지고, Enter를 누르면 선택한 칸에 놓인다 */
 function codeBox(){
   const part = partById(S.sel), m = S.codeMsg;
-  const example = S.catalog.find(it => it.key === 'shelf-metal') || S.catalog[0];
+  const example = (catOf(S.cur) === 'kitchen' ? S.catalog.find(it => paletteShows(it, S.cur)) : S.catalog.find(it => it.key === 'shelf-metal')) || S.catalog[0];
   const inp = h('input', {type: 'text', id: 'codeIn', placeholder: example ? '예: ' + example.code + '*2' : '등록된 품목 코드', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 400, 'aria-label': '품목 코드 입력', 'aria-describedby': 'codeHelp codePreview', value: S.codeText || '',
     oninput: e => { S.codeText = e.target.value; if(S.codeMsg){ S.codeMsg = null; const el = $('#codeMsg'); if(el) el.hidden = true; } fillCards(true); updateCodePreview(); },
     onkeydown: e => {
@@ -469,7 +470,7 @@ function codeBox(){
 function fillCards(preview){
   const box = $('#cardsBox'); if(!box) return;
   const q = lastCode(S.codeText), chips = $('#catChips'); if(chips) chips.hidden = !!q;
-  const list = (q ? matchItems(q) : S.catalog.filter(it => S.cat === 'all' || String(it.key).indexOf(S.cat) === 0)).filter(it=>(!S.brandFilter||(it.brand||'미지정')===S.brandFilter)&&(!S.modelFilter||(it.modelName||it.line||'미지정')===S.modelFilter));
+  const list = (q ? matchItems(q) : S.catalog.filter(it => S.cat === 'all' || String(it.key).indexOf(S.cat) === 0)).filter(it => paletteShows(it, S.cur)).filter(it=>(!S.brandFilter||(it.brand||'미지정')===S.brandFilter)&&(!S.modelFilter||(it.modelName||it.line||'미지정')===S.modelFilter));
   box.textContent = '';
   if(list.length) list.forEach(it => box.append(card(it)));
   else box.append(h('p', {class: 'note', text: q ? '"' + q + '"에 맞는 품목이 없습니다. 코드를 확인하거나 Products에서 등록하세요.' : '이 분류에 등록된 품목이 없습니다. Products에서 등록하세요.'}));
@@ -844,7 +845,7 @@ function printQuote(){
 }
 function estRows(){
   const p = S.cur, e = estimate(p), rows = [['프로젝트', p.name], ['담당자', p.manager], ['제품군', CATS[catOf(p)]], ['구분', p.seg], ['모델 라인', p.line], ['공간(mm)', p.room.w + ' x ' + p.room.d + ' x ' + p.room.h], [], ['코드', '품목', '규격', '수량', '단위', '단가', '금액']];
-  e.lines.forEach(L => rows.push([L.item.code, L.item.name+(L.sample?' [샘플]':''), (L.item.spec||'')+' '+JSON.stringify(L.dimensions||{})+' '+(L.finishName||''), Math.round(L.qty * 100) / 100, L.item.unit, L.amount==null?'단가 확인 필요':L.item.price,L.amount==null?'미확정':L.amount]));
+  e.lines.forEach(L => rows.push([L.item.code, L.item.name+(L.sample?' [샘플]':''), (L.item.spec||'')+' '+JSON.stringify(L.dimensions||{})+' '+(L.finishName||'')+(HAND[L.hand]?' 경첩 '+HAND[L.hand]:''), Math.round(L.qty * 100) / 100, L.item.unit, L.amount==null?'단가 확인 필요':L.item.price,L.amount==null?'미확정':L.amount]));
   e.unresolved.forEach(x=>rows.push([x.code||'',KEYS[x.key]||x.key,x.reason,'','','','미확정']));
   rows.push([], ['조명 12V (1M : 10W)', '', '', Math.round(e.ledLen / 10) / 100, 'M', '', (Math.round(e.ledW * 10) / 10) + 'W'], ['확정 소계 (미확정 제외)', '', '', '', '', '', e.total]);
   /* 할인·부가세가 있을 때만 단계 줄을 더한다(없으면 예전 CSV와 같음) */

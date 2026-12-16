@@ -95,7 +95,9 @@ const EXAMPLE_MODELS = {
   'base-hob': EXAMPLE_MODEL('example_base-hob_w600_v01_quantize.glb', '예시 쿡탑 하부장', {w: 600, h: 850, d: 600}, []),
   'wall-2door': EXAMPLE_MODEL('example_wall-2door_w800_v01_quantize.glb', '예시 상부장 2문', {w: 800, h: 720, d: 320}, []),
   'tall-pantry': EXAMPLE_MODEL('example_tall-pantry_w600_l_v01_quantize.glb', '예시 키큰장', {w: 600, h: 2100, d: 600}, []),
-  'wardrobe-2door': EXAMPLE_MODEL('example_wardrobe-2door_w1000_v01_quantize.glb', '예시 옷장 2문', {w: 1000, h: 2200, d: 600}, [])
+  'wardrobe-2door': EXAMPLE_MODEL('example_wardrobe-2door_w1000_v01_quantize.glb', '예시 옷장 2문', {w: 1000, h: 2200, d: 600}, []),
+  'wardrobe-2door-w800': EXAMPLE_MODEL('example_wardrobe-2door_w800_v01_quantize.glb', '예시 옷장 2문', {w: 800, h: 2200, d: 600}, []),
+  'wardrobe-2door-w1200': EXAMPLE_MODEL('example_wardrobe-2door_w1200_v01_quantize.glb', '예시 옷장 2문', {w: 1200, h: 2200, d: 600}, [])
 };
 /* 캐비닛(하부장·상부장·키큰장·옷장): 벽(정면 벽)에 붙고 폭·높이·깊이가 고정인 가구. 포스트·칸에 연결하지 않는다.
    품목: size {w,h,d}(mm, 없으면 model.nominal), mountY(바닥에서 아랫면까지, 0 = 바닥 설치, 상부장은 벽 걸이 높이), hinged(문이 한쪽 = 경첩 방향을 고른다).
@@ -127,7 +129,9 @@ const SAMPLE_CATALOG = [
   CAB('kh-kh06', 'KH-KH06', '쿡탑 하부장', '600×850×600 · 쿡탑 자리', 'base-hob', 300000),
   CAB('kh-kw08', 'KH-KW08', '상부장 2문', '800×720×320 · 벽 걸이', 'wall-2door', 280000, {mountY: CABINET_WALL_Y.def}),
   CAB('kh-kt06', 'KH-KT06', '키큰장', '600×2100×600 · 문 2짝', 'tall-pantry', 620000, {hinged: true}),
-  CAB('kh-wr10', 'KH-WR10', '옷장 2문', '1000×2200×600 · 양문', 'wardrobe-2door', 750000, {areas: ['walkin', 'wardrobe']})
+  CAB('kh-wr08', 'KH-WR08', '옷장 2문', '800×2200×600 · 양문', 'wardrobe-2door-w800', 650000, {areas: ['walkin', 'wardrobe']}),
+  CAB('kh-wr10', 'KH-WR10', '옷장 2문', '1000×2200×600 · 양문', 'wardrobe-2door', 750000, {areas: ['walkin', 'wardrobe']}),
+  CAB('kh-wr12', 'KH-WR12', '옷장 2문', '1200×2200×600 · 양문', 'wardrobe-2door-w1200', 850000, {areas: ['walkin', 'wardrobe']})
 ].map(x => Object.assign({sample: true}, x, x.model ? {model: clone(x.model)} : {}));
 
 /* ───────── 상태 ───────── */
@@ -693,6 +697,12 @@ function autoPlace(p, item, bayIndex){
   }
   return {err: '배치할 수 없는 품목입니다.'};
 }
+/* 팔레트 임시 규칙(2026-12-16 마스터 판단 ④, 묶음 3분리는 사장 결정 후): Kitchen = 주방 캐비닛만, Walk-In & Wardrobe = 드레스룸 모듈 + 옷장.
+   캐비닛은 품목의 쓰는 파트(areas)로 가르고, 파트 미지정 캐비닛은 두 팔레트에 모두 보인다 */
+function paletteShows(it, p){
+  if(catOf(p) === 'kitchen') return it.key === 'cabinet' && visibleForProject(it, p);
+  return it.key !== 'cabinet' || visibleForProject(it, p);
+}
 /* 캐비닛 자동 배치: 정면 벽에 붙여, 왼쪽 벽부터 다른 부품과 겹치지 않는 첫 자리에 놓는다(선택한 캐비닛이 있으면 그 오른쪽부터).
    상부장은 품목의 벽 걸이 높이(mountY), 나머지는 바닥. 자리가 없으면 {err} */
 function placeCabinet(p, item, selectedId){
@@ -700,12 +710,15 @@ function placeCabinet(p, item, selectedId){
   const part = newPart('cabinet', {code: item.code, catalogId: item.id}), W = num(p.room && p.room.w);
   const others = (p.parts || []).filter(q => q.id !== part.id), sel = others.find(q => q.id === selectedId && q.type === 'cabinet');
   const edges = [0].concat(others.map(q => q.type === 'post' ? num(q.x) + POST.w / 2 : num(q.x) + num(q.w))).filter(x => x >= 0).sort((a, b) => a - b);
-  const xs = (sel ? [num(sel.x) + num(sel.w)] : []).concat(edges);
+  /* 하부장(바닥 캐비닛)을 선택한 채 상부장을 넣으면 그 하부장 위(같은 x, 품목의 벽 걸이 높이)에만 놓는다. 겹치거나 벽을 넘으면 거절(2026-12-16 마스터 판단 ⑦) */
+  const above = sel && part.mount === 'wall' && sel.mount !== 'wall';
+  const xs = above ? [num(sel.x)] : (sel ? [num(sel.x) + num(sel.w)] : []).concat(edges);
   for(const x of xs){
     if(x + size.w > W + .5) continue;
     const cand = clone(p); part.x = x; cand.parts.push(clone(part));
     if(!validateDesign(cand).errors.some(e => e.partId === part.id || e.relatedPartId === part.id)) return {part};
   }
+  if(above) return {err: '선택한 하부장 위에 이 상부장(폭 ' + fmt(size.w) + 'mm)을 놓을 수 없습니다. 다른 부품과 겹치거나 오른쪽 벽을 넘습니다.'};
   return {err: '벽을 따라 이 캐비닛(폭 ' + fmt(size.w) + 'mm)을 놓을 빈 자리가 없습니다. 공간 폭이나 다른 부품 위치를 확인하세요.'};
 }
 /* 코드 입력: 'KH-SM40*2, KH-HB01@2' 같은 글을 품목·수량·칸으로 푼다 */
