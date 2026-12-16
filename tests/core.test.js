@@ -60,3 +60,15 @@ test('an unregistered price is shown as unregistered and a registered zero as 0�
   assert.equal(a.priceText({price:0,unit:'EA'}),'0원 / 개');
   assert.equal(a.priceText({price:40000,unit:'M'}),'40,000원 / m');
 });
+test('length quantities are added in millimetres and converted to metres once',()=>{
+  const a=app();a.S.catalog=[{id:'shelf',key:'shelf-wood',code:'SHELF',unit:'M',price:45000},{id:'led',key:'led',code:'LED',unit:'M',price:20000},{id:'tape',key:'acc',code:'TAPE',unit:'M',price:1000}];
+  const shelf=(i,w)=>({id:'S'+w+'-'+i,type:'shelf',x:220,w,y:400+i*300,d:400,mat:'wood',code:'SHELF',finish:'titanium',led:w===890});
+  // five 890 mm shelves each carry an 830 mm LED run; three 100 mm shelves share one quote line
+  const e=a.estimate({room:{w:3000,d:1800,h:2700},parts:[0,1,2,3,4].map(i=>shelf(i,890)).concat([0,1,2].map(i=>shelf(i,100))),acc:[{ref:'tape',qty:0.1},{ref:'tape',qty:0.2}]});
+  const qty=code=>Array.from(e.lines).filter(l=>l.item.code===code).map(l=>l.qty);   // a plain array in this realm, so deepEqual compares values
+  assert.deepEqual(qty('LED'),[4.15]);
+  assert.deepEqual(qty('SHELF'),[4.45,0.3]);
+  assert.deepEqual(qty('TAPE'),[0.3]);
+  assert.equal(e.lines.find(l=>l.item.code==='LED').amount,83000);
+  assert.equal(e.isComplete,true);
+});
