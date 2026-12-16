@@ -352,7 +352,7 @@ function renderBar(){
 }
 function drawNow(){
   if(!S.cur) return; const part = partById(S.sel), title = $('#nowTitle'), cap = $('#nowCap');
-  if(part){ title.textContent = TYPE[part.type] + (part.type === 'shelf' ? ' · ' + MAT[part.mat] : ''); cap.textContent = describe(part) + ' · ' + finName(part); drawPV(part); }
+  if(part){ title.textContent = TYPE[part.type] + (part.type === 'shelf' ? ' · ' + MAT[part.mat] : ''); cap.textContent = describe(part) + (part.type === 'cabinet' ? '' : ' · ' + finName(part)); drawPV(part); }
   else {
     const b = S.bay != null ? bays(S.cur)[S.bay] : null;
     title.textContent = b ? (b.i + 1) + '번 칸' : '전체';
@@ -445,7 +445,7 @@ function renderCodeEntry(){
 function updateCodePreview(){
   const el = $('#codePreview'); if(!el) return;
   const tokens = parseCodes(S.codeText), bay = S.bay == null ? 0 : S.bay;
-  if(!tokens.length){ el.textContent = bays(S.cur).length ? (bay + 1) + '번 칸에 추가 · 부품을 선택하면 코드로 교체할 수 있습니다.' : '선반·행거바·서랍을 처음 넣으면 칸과 포스트가 함께 만들어집니다.'; return; }
+  if(!tokens.length){ el.textContent = catOf(S.cur) === 'kitchen' ? '캐비닛 코드를 넣으면 정면 벽을 따라 빈 자리에 놓입니다 · 부품을 선택하면 코드로 교체할 수 있습니다.' : bays(S.cur).length ? (bay + 1) + '번 칸에 추가 · 부품을 선택하면 코드로 교체할 수 있습니다.' : '선반·행거바·서랍을 처음 넣으면 칸과 포스트가 함께 만들어집니다.'; return; }
   el.textContent = tokens.slice(0,3).map(t => t.item && !t.why ? t.item.code + ' × ' + t.qty + ' · ' + (t.bay == null ? bay + 1 : t.bay) + '번 칸' : (t.code || t.raw) + ' · ' + t.why).join(' / ') + (tokens.length > 3 ? ' 외 ' + (tokens.length - 3) + '개' : '');
 }
 /* 품목 코드 입력: 치는 동안 아래 목록이 좁혀지고, Enter를 누르면 선택한 칸에 놓인다 */
@@ -496,6 +496,7 @@ function runCodes(replace){
   }
   const done = []; let next = clone(p), selection = S.sel, bay = S.bay, count = 0;
   for(const t of toks){
+    if(t.baySpecified && t.item.key === 'cabinet'){ stop(t.item.code + ': 캐비닛은 칸 없이 정면 벽을 따라 놓습니다. 칸 번호를 지정하지 마세요.'); return; }
     if(t.baySpecified && (t.item.key === 'post' || t.item.key === 'acc')){ stop(t.item.code + ': 포스트는 끝에 새 칸을 만들고, 부속은 프로젝트 수량으로 추가합니다. 이 품목에는 칸 번호를 지정하지 마세요.'); return; }
     if(t.bay != null){ bay = t.bay - 1; selection = null; }
     for(let i = 0; i < t.qty; i++){
@@ -624,10 +625,11 @@ function renderForm(body){
   } else if(part.type === 'cabinet'){
     /* 캐비닛: 폭·높이·깊이는 품목 규격(고정). 위치는 벽 기준 거리로: 왼쪽 벽에서 시작 / 오른쪽 벽까지(넣으면 왼쪽 위치로 바꿔 반영) */
     const right = h('label', {class: 'fld'}, h('span', {text: '오른쪽 벽까지'}), h('span', {class: 'inp'}, h('input', {type: 'number', id: 'f_xr', min: 0, max: rm.w - part.w, step: 10, inputmode: 'numeric', value: String(rm.w - part.x - part.w),
-      oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)) set('x', clamp(rm.w - part.w - v, 0, rm.w - part.w)); }, onchange: e => { e.target.value = rm.w - part.x - part.w; }}), h('i', {text: 'mm'})));
+      oninput: e => { const v = num(e.target.value, NaN); if(Number.isFinite(v)){ set('x', clamp(rm.w - part.w - v, 0, rm.w - part.w)); syncForm(part); } }, onchange: e => { e.target.value = rm.w - part.x - part.w; }}), h('i', {text: 'mm'})));
     body.append(h('div', {class: 'group'}, h('h3', {text: '위치'}), h('div', {class: 'grid2'}, nf('x', '왼쪽 벽에서 시작', 'mm', 0, rm.w - part.w), right,
       part.mount === 'wall' ? nf('y', '바닥에서 아랫면까지', 'mm', CABINET_WALL_Y.min, Math.max(CABINET_WALL_Y.min, rm.h - part.h)) : null),
       h('p', {class: 'note', id: 'cabSize', text: '규격 ' + fmt(part.w) + ' × ' + fmt(part.h) + ' × ' + fmt(part.d) + 'mm (고정) · 정면 벽에 붙음' + (part.mount === 'wall' ? ' · 벽 걸이' : ' · 바닥 설치')})));
+    const fx = body.querySelector('#f_x'); if(fx) fx.addEventListener('input', () => syncForm(part));   /* 왼쪽 벽 거리를 치면 오른쪽 벽 거리도 바로 */
     if(HAND[part.hand]) body.append(h('div', {class: 'group'}, h('h3', {text: '경첩 위치 (정면에서 볼 때)'}), segBtns([['L', '왼쪽'], ['R', '오른쪽']], part.hand, v => set('hand', v, true))));
     body.append(woodBox());
   } else {
@@ -963,7 +965,7 @@ function renderElev(){
       /* 캐비닛 입면: 외곽 + 문 나눔(양문은 가운데 선) + 경첩 표시(문 열림 삼각형, 꼭짓점이 경첩 쪽) */
       g.append(svg('rect', {x: x.x, y: Y(x.y + x.h), width: x.w, height: x.h, fill: x.woodColor || '#f2f0eb', stroke: '#000', 'stroke-width': 2}));
       if(HAND[x.hand]){ const hx = x.hand === 'L' ? x.x : x.x + x.w, ox = x.hand === 'L' ? x.x + x.w : x.x; g.append(svg('path', {d: 'M' + ox + ' ' + Y(x.y + x.h) + ' L' + hx + ' ' + Y(x.y + x.h / 2) + ' L' + ox + ' ' + Y(x.y), fill: 'none', stroke: '#6f6d69', 'stroke-width': 3, 'stroke-dasharray': '18 12'})); }
-      g.append(T(x.x + x.w / 2, Y(x.y + x.h / 2), (x.code || TYPE.cabinet) + ' ' + fmt(x.w), {size: fs * .8, fill: '#000'}));
+      g.append(T(x.x + x.w / 2, Y(x.y + x.h / 2), x.code || TYPE.cabinet, {size: fs * .7, fill: '#000'}));
       bb = [x.x, Y(x.y + x.h), x.w, x.h];
     } else {
       const fill = x.mat === 'metal' ? hex : (x.woodColor || '#b08d6a'), rows = clamp(Math.round(num(x.rows, 3)), 1, 6);
@@ -1604,7 +1606,7 @@ function onCatalog(){
 function start(data){
   useCatalog(); S.example = makeExample();
   const ok3d = initMain(); initPV();
-  V.onPick = select; V.onDrag = (part, state) => { syncForm(part); $('#nowCap').textContent = describe(part) + ' · ' + finName(part); const gl = $('#gl'); if(gl) gl.style.cursor = state && !state.valid && overlapBlocked(S.cur, partById(part.id)) ? 'not-allowed' : ''; };
+  V.onPick = select; V.onDrag = (part, state) => { syncForm(part); $('#nowCap').textContent = describe(part) + (part.type === 'cabinet' ? '' : ' · ' + finName(part)); const gl = $('#gl'); if(gl) gl.style.cursor = state && !state.valid && overlapBlocked(S.cur, partById(part.id)) ? 'not-allowed' : ''; };
   V.onInvalidMove = issues => overlapDropNote(S.cur, partById(S.sel), issues && issues[0] && issues[0].message); V.onDrop = () => changed();V.onAssets=()=>{if(S.cur&&inWork()){renderInspector();}};
   wire(); prodPressWire(document);
   Store.hooks = {
