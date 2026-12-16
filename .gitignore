@@ -1,3 +1,4 @@
 # Local preview copies and environment-specific hosting metadata only.
 .preview/
 .openai/
+*.pid

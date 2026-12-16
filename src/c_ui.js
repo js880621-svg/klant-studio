@@ -597,7 +597,7 @@ function renderForm(body){
       }});
       pic.append(h('label', {class: 'btn sm', htmlFor: 'f_tex', text: '재질 마감 이미지 넣기'}), inp);
     }
-    return h('div', {class: 'group'}, h('h3', {text: '목재 색상과 재질'}), h('label', {class: 'fld'}, h('span', {text: '색상'}), h('span', {class: 'inp'}, h('input', {type: 'color', value: part.woodColor || '#b08d6a', onchange: e => set('woodColor', e.target.value)}))), pic, h('p', {class: 'note', text: '무늬목이나 원단을 찍은 사진을 넣으면 선반 면에 그대로 입혀집니다.'}));
+    return h('div', {class: 'group'}, h('h3', {text: '목재 색상과 재질'}), h('label', {class: 'fld'}, h('span', {text: '색상'}), h('span', {class: 'inp'}, h('input', {type: 'color', value: part.woodColor || '#b08d6a', onchange: e => set('woodColor', e.target.value)}))), pic, h('p', {class: 'note', text: part.type === 'cabinet' ? '무늬목이나 원단을 찍은 사진을 넣으면 캐비닛 몸통과 문에 입혀집니다.' : '무늬목이나 원단을 찍은 사진을 넣으면 선반 면에 그대로 입혀집니다.'}));
   };
   const bayPick = () => {
     const bs = bays(p), cur = bs.find(b => b.x === part.x && b.w === part.w);
@@ -638,7 +638,7 @@ function renderForm(body){
     body.append(h('div', {class: 'group'}, h('h3', {text: '재질'}), segBtns([['wood', '목재'], ['metal', '금속']], part.mat, v => set('mat', v, true))));
     body.append(part.mat === 'wood' ? woodBox() : finishBox('마감'));
   }
-  const same = S.catalog.filter(i => i.key === keyOf(part));
+  const same = S.catalog.filter(i => i.key === keyOf(part) && paletteShows(i, p));   /* 교체 목록도 팔레트 임시 규칙대로 */
   if(same.length > 1) body.append(h('div', {class: 'group'}, h('h3', {text: '견적 품목'}), h('span', {class: 'inp'}, h('select', {'aria-label': '견적 품목', value: (catFind(keyOf(part), part.code) || {}).code || '', onchange: e => set('code', e.target.value)}, same.map(i => h('option', {value: i.code, text: i.code + ' · ' + i.name + ' ' + (i.spec || '')}))))));
   body.append(h('div', {class: 'grid2'}, part.type !== 'post' ? h('button', {type: 'button', class: 'btn sm', text: '복제', onclick: () => dup(part)}) : h('span'), h('button', {type: 'button', class: 'btn sm danger', text: '삭제', onclick: () => removePart(part.id)})));
 }

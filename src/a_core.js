@@ -128,10 +128,10 @@ const SAMPLE_CATALOG = [
   CAB('kh-ks12', 'KH-KS12', '싱크 하부장', '1200×850×600 · 수전 포함', 'base-sink', 520000),
   CAB('kh-kh06', 'KH-KH06', '쿡탑 하부장', '600×850×600 · 쿡탑 자리', 'base-hob', 300000),
   CAB('kh-kw08', 'KH-KW08', '상부장 2문', '800×720×320 · 벽 걸이', 'wall-2door', 280000, {mountY: CABINET_WALL_Y.def}),
-  CAB('kh-kt06', 'KH-KT06', '키큰장', '600×2100×600 · 문 2짝', 'tall-pantry', 620000, {hinged: true}),
-  CAB('kh-wr08', 'KH-WR08', '옷장 2문', '800×2200×600 · 양문', 'wardrobe-2door-w800', 650000, {areas: ['walkin', 'wardrobe']}),
-  CAB('kh-wr10', 'KH-WR10', '옷장 2문', '1000×2200×600 · 양문', 'wardrobe-2door', 750000, {areas: ['walkin', 'wardrobe']}),
-  CAB('kh-wr12', 'KH-WR12', '옷장 2문', '1200×2200×600 · 양문', 'wardrobe-2door-w1200', 850000, {areas: ['walkin', 'wardrobe']})
+  CAB('kh-kt06', 'KH-KT06', '키큰장', '600×2100×600 · 문 2짝(같은 방향)', 'tall-pantry', 620000, {hinged: true}),
+  CAB('kh-wr08', 'KH-WR08', '옷장 2문 800', '800×2200×600 · 양문', 'wardrobe-2door-w800', 650000, {areas: ['walkin', 'wardrobe']}),
+  CAB('kh-wr10', 'KH-WR10', '옷장 2문 1000', '1000×2200×600 · 양문', 'wardrobe-2door', 750000, {areas: ['walkin', 'wardrobe']}),
+  CAB('kh-wr12', 'KH-WR12', '옷장 2문 1200', '1200×2200×600 · 양문', 'wardrobe-2door-w1200', 850000, {areas: ['walkin', 'wardrobe']})
 ].map(x => Object.assign({sample: true}, x, x.model ? {model: clone(x.model)} : {}));
 
 /* ───────── 상태 ───────── */
@@ -703,11 +703,13 @@ function paletteShows(it, p){
   if(catOf(p) === 'kitchen') return it.key === 'cabinet' && visibleForProject(it, p);
   return it.key !== 'cabinet' || visibleForProject(it, p);
 }
+const paletteRefusal = p => catOf(p) === 'kitchen' ? 'Kitchen 프로젝트에는 주방 캐비닛(하부장·상부장·키큰장)만 넣을 수 있습니다.' : '주방 캐비닛은 Kitchen 프로젝트에서 넣습니다. 이 프로젝트에는 드레스룸 모듈과 옷장만 넣을 수 있습니다.';
 /* 캐비닛 자동 배치: 정면 벽에 붙여, 왼쪽 벽부터 다른 부품과 겹치지 않는 첫 자리에 놓는다(선택한 캐비닛이 있으면 그 오른쪽부터).
    상부장은 품목의 벽 걸이 높이(mountY), 나머지는 바닥. 자리가 없으면 {err} */
 function placeCabinet(p, item, selectedId){
   const size = cabinetSize(item); if(!size) return {err: '캐비닛 품목의 폭·높이·깊이가 등록되지 않았습니다. Products에서 치수를 확인하세요.'};
   const part = newPart('cabinet', {code: item.code, catalogId: item.id}), W = num(p.room && p.room.w);
+  if(part.y + size.h > num(p.room && p.room.h) + .5) return {err: '천장 높이가 부족합니다. 이 캐비닛은 ' + (part.y ? '바닥에서 아랫면 ' + fmt(part.y) + ' + 높이 ' + fmt(size.h) + ' = ' : '높이 ') + fmt(part.y + size.h) + 'mm가 필요한데 공간 높이는 ' + fmt(p.room && p.room.h) + 'mm입니다.'};
   const others = (p.parts || []).filter(q => q.id !== part.id), sel = others.find(q => q.id === selectedId && q.type === 'cabinet');
   const edges = [0].concat(others.map(q => q.type === 'post' ? num(q.x) + POST.w / 2 : num(q.x) + num(q.w))).filter(x => x >= 0).sort((a, b) => a - b);
   /* 하부장(바닥 캐비닛)을 선택한 채 상부장을 넣으면 그 하부장 위(같은 x, 품목의 벽 걸이 높이)에만 놓는다. 겹치거나 벽을 넘으면 거절(2026-12-16 마스터 판단 ⑦) */
@@ -719,7 +721,7 @@ function placeCabinet(p, item, selectedId){
     if(!validateDesign(cand).errors.some(e => e.partId === part.id || e.relatedPartId === part.id)) return {part};
   }
   if(above) return {err: '선택한 하부장 위에 이 상부장(폭 ' + fmt(size.w) + 'mm)을 놓을 수 없습니다. 다른 부품과 겹치거나 오른쪽 벽을 넘습니다.'};
-  return {err: '벽을 따라 이 캐비닛(폭 ' + fmt(size.w) + 'mm)을 놓을 빈 자리가 없습니다. 공간 폭이나 다른 부품 위치를 확인하세요.'};
+  return {err: '벽을 따라 이 캐비닛(폭 ' + fmt(size.w) + 'mm)을 놓을 빈 자리가 없습니다. ' + (posts(p).length ? '칸을 지우거나 공간 폭을 늘린 뒤 다시 놓으세요.' : '다른 캐비닛을 옮기거나 공간 폭을 늘린 뒤 다시 놓으세요.')};
 }
 /* 코드 입력: 'KH-SM40*2, KH-HB01@2' 같은 글을 품목·수량·칸으로 푼다 */
 const normCode = s => String(s == null ? '' : s).toUpperCase().replace(/[\s\-_.·]/g, '');
@@ -789,6 +791,8 @@ function proposeCatalogPlacement(p, item, bayIndex, selectedId){
   const fail = (err, errors, warnings) => ({valid: false, project: clone(baseline), err, errors: errors || [], warnings: warnings || []});
   if(resolved.err) return fail(resolved.err);
   const it = resolved.item, priorIds = new Set(project.parts.map(part => part.id));
+  /* 팔레트 임시 규칙(마스터 판단 ④)을 코드 입력에도: 이 프로젝트 팔레트에 없는 품목은 넣지 않는다 */
+  if(!paletteShows(it, project)) return fail(paletteRefusal(project));
   /* 조명·부속 자체의 치수·재질·조합 조건을 선반 치수나 임의 형상으로 대신 검증하지 않는다.
      전용 조건 검토가 구현되기 전에는 출처만 기록된 경우 외의 개별 조건을 차단한다. */
   if(it.key === 'led' || it.key === 'acc'){
@@ -841,6 +845,7 @@ function swapPart(p, part, it){
   const index = p.parts.findIndex(q => part && q.id === part.id);
   if(index < 0) return {err: '바꿀 부품이 없습니다. 부품을 다시 선택하세요.'};
   const baseline = clone(p), project = clone(p), old = project.parts[index], k = String(it.key);
+  if(!paletteShows(it, p)) return {err: paletteRefusal(p)};
   if(k === 'acc' || k === 'led') return {err: '부속과 조명은 바꾸기가 아니라 넣기로 추가합니다.'};
   if(!['post', 'shelf-metal', 'shelf-wood', 'shelf-glass', 'hanger', 'drawer', 'cabinet'].includes(k)) return {err: '바꿀 수 없는 품목 종류입니다.'};
   if((old.type === 'cabinet') !== (k === 'cabinet')) return {err: old.type === 'cabinet' ? '캐비닛은 캐비닛 품목으로만 바꿀 수 있습니다.' : '캐비닛 품목으로는 바꿀 수 없습니다. 넣기로 추가하세요.'};

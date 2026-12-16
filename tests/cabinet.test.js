@@ -118,9 +118,13 @@ test('swapping: a cabinet changes only to another cabinet, keeping its place and
   assert.equal(r.err, undefined); same([r.part.x, r.part.w, r.part.h, r.part.d, r.part.hand, r.part.code], [0, 600, 2100, 600, 'R', 'KH-KT06']);
   const r2 = a.swapPart(p, p.parts[0], a.SAMPLE_CATALOG.find(x => x.code === 'KH-KB12'));
   assert.equal(r2.part.hand, undefined, '양문으로 바꾸면 경첩 방향을 지운다'); assert.equal(r2.part.w, 1200);
-  assert.match(a.swapPart(p, p.parts[0], a.SAMPLE_CATALOG.find(x => x.code === 'KH-SM40')).err, /캐비닛은 캐비닛 품목으로만/);
+  assert.match(a.swapPart(p, p.parts[0], a.SAMPLE_CATALOG.find(x => x.code === 'KH-SM40')).err, /Kitchen 프로젝트에는 주방 캐비닛/, '팔레트 임시 규칙');
   const w = a.makeExample(), shelf = w.parts.find(x => x.type === 'shelf');
-  assert.match(a.swapPart(w, shelf, a.SAMPLE_CATALOG.find(x => x.code === 'KH-KB12')).err, /캐비닛 품목으로는 바꿀 수 없습니다/);
+  assert.match(a.swapPart(w, shelf, a.SAMPLE_CATALOG.find(x => x.code === 'KH-KB12')).err, /주방 캐비닛은 Kitchen 프로젝트에서/);
+  assert.match(a.swapPart(w, shelf, a.SAMPLE_CATALOG.find(x => x.code === 'KH-WR10')).err, /캐비닛 품목으로는 바꿀 수 없습니다/);
+  const wr = a.blankProject({cat: 'wardrobe'}); wr.room.w = 3000; const o = place(a, wr, 'KH-WR08');
+  assert.match(a.swapPart(wr, wr.parts[0], a.SAMPLE_CATALOG.find(x => x.code === 'KH-SM40')).err, /캐비닛은 캐비닛 품목으로만/);
+  assert.equal(a.swapPart(wr, wr.parts[0], a.SAMPLE_CATALOG.find(x => x.code === 'KH-WR12')).part.w, 1200); assert.ok(o);
   assert.equal(b.id, p.parts[0].id);
 });
 
@@ -203,4 +207,41 @@ test('a wall cabinet added while a base cabinet is selected hangs right above it
   assert.equal(r.valid, false); assert.match(r.err, /선택한 하부장 위에 이 상부장/);
   const w2 = place(a, p, 'KH-KW08', w.id); assert.equal(w2.x, w.x + w.w, '상부장을 고른 채 넣으면 그 오른쪽');
   const w3 = place(a, p, 'KH-KW08'); assert.equal(w3.x, 0, '선택이 없으면 왼쪽 벽부터');
+});
+
+test('typed codes follow the palette rule too, and a missing spot or a low ceiling says exactly why', () => {
+  const a = core(), kit = kitchen(a), ward = a.makeExample(), it = c => a.SAMPLE_CATALOG.find(x => x.code === c);
+  const r1 = a.proposeCatalogPlacement(ward, it('KH-KB12'), 0, null); assert.equal(r1.valid, false); assert.match(r1.err, /주방 캐비닛은 Kitchen 프로젝트에서 넣습니다/);
+  const r2 = a.proposeCatalogPlacement(kit, it('KH-SM40'), 0, null); assert.equal(r2.valid, false); assert.match(r2.err, /Kitchen 프로젝트에는 주방 캐비닛\(하부장·상부장·키큰장\)만/);
+  assert.equal(kit.parts.length, 0, '거절하면 바꾸지 않는다');
+  const r3 = a.proposeCatalogPlacement(ward, it('KH-WR08'), 0, null); assert.equal(r3.valid, false);
+  assert.match(r3.err, /빈 자리가 없습니다\. 칸을 지우거나 공간 폭을 늘린 뒤 다시 놓으세요\./, '예시 구성은 벽이 칸으로 다 찬다(자리 찾기 규칙은 맞음)');
+  const wide = a.makeExample(); wide.room.w = 5000; assert.equal(a.proposeCatalogPlacement(wide, it('KH-WR08'), 0, null).valid, true, '공간을 넓히면 놓인다');
+  const low = kitchen(a); low.room.h = 2000;
+  assert.equal(a.proposeCatalogPlacement(low, it('KH-KW08'), null, null).err, '천장 높이가 부족합니다. 이 캐비닛은 바닥에서 아랫면 1,400 + 높이 720 = 2,120mm가 필요한데 공간 높이는 2,000mm입니다.');
+  assert.match(a.proposeCatalogPlacement(low, it('KH-KT06'), null, null).err, /^천장 높이가 부족합니다\. 이 캐비닛은 높이 2,100mm가 필요한데/);
+  assert.equal(a.proposeCatalogPlacement(low, it('KH-KB12'), null, null).valid, true);
+});
+
+/* 카탈로그·견적데이터팀 사례 K01–K04(work/web-data/klant-cabinet-cases-2026-12-16.json 사본): 줄 금액과 합계 단계 */
+test('cabinet quote cases K01-K04 from the data team match estimate()', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/klant-cabinet-cases.json'), 'utf8'));
+  assert.deepEqual(data.cases.map(c => c.id), ['K01', 'K02', 'K03', 'K04']);
+  for(const c of data.cases){
+    const a = core(), p = a.blankProject({cat: 'kitchen'}); p.terms = c.input.project.terms;
+    for(const L of c.input.lines){
+      const it = a.SAMPLE_CATALOG.find(x => x.code === L.code); assert.ok(it, c.id + ' ' + L.code);
+      assert.equal(it.price, L.price, c.id + ' ' + L.code + ' 단가'); assert.equal(it.unit, L.unit);
+      if(it.key === 'acc'){ p.acc.push({ref: it.id, qty: L.qty}); continue; }
+      const type = it.key.indexOf('shelf') === 0 ? 'shelf' : it.key, base = {code: it.code, catalogId: it.id};
+      if(L.unit === 'M'){ const len = type === 'post' ? {h: L.lengthMm} : {w: L.lengthMm}; p.parts.push(a.newPart(type, Object.assign(base, len, type === 'shelf' ? {mat: it.key.split('-')[1]} : {}))); }
+      else for(let i = 0; i < L.qty; i++) p.parts.push(a.newPart(type, Object.assign({}, base, L.hand ? {hand: L.hand} : {})));
+    }
+    const e = a.estimate(p), amt = x => x.slice().sort((m, n) => m - n);
+    same(amt(e.lines.map(l => l.amount)), amt(c.expected.lineAmounts), c.id + ' 줄 금액');
+    assert.equal(e.unresolved.length, c.expected.unresolvedCount, c.id); assert.equal(e.isComplete, c.expected.isComplete, c.id);
+    const s = e.summary; same({subtotal: s.subtotal, discount: s.discount, supply: s.supply, vat: s.vat, grand: s.grand, provisional: s.provisional, errors: s.errors},
+      {subtotal: c.expected.summary.subtotal, discount: c.expected.summary.discount, supply: c.expected.summary.supply, vat: c.expected.summary.vat, grand: c.expected.summary.grand, provisional: c.expected.summary.provisional, errors: c.expected.summary.errors}, c.id + ' 합계');
+    for(const L of c.input.lines.filter(x => x.hand)) assert.ok(e.lines.some(l => l.item.code === L.code && l.hand === L.hand && l.qty === L.qty), c.id + ' 경첩 줄');
+  }
 });
