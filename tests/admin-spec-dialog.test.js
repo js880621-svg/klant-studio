@@ -233,6 +233,20 @@ test('the dialog warns that saving an example makes its current price real, and 
   assert.equal(a.node('toast').textContent, '제품을 저장했습니다. 이미 놓인 제품의 형상은 바꾸지 않습니다.');
 });
 
+test('a product with an example 3D model says the link is saved to the catalogue with it; other products do not', async () => {
+  const withModel = Object.assign(savedExample(), {model: {format: 'glb', url: 'models/examples/example_post_h2400_v02_quantize.glb', name: '예시 포스트', unit: 'm', nominal: {w: 40, h: 2400, d: 30}, stretchAxes: ['h'], example: true}});
+  const a = harness([withModel, realShelf()]);
+  a.catalogueSpecs(a.S.catalog.find(x => x.id === 'c-post'));
+  const note = dialog(a).querySelector('#specModelNote');
+  assert.ok(note); assert.equal(note.textContent, '예시 3D 모델이 연결되어 있습니다. 제품을 저장하면 이 예시 모델 연결도 카탈로그에 함께 저장됩니다.');
+  assert.equal(dialog(a).querySelector('.body').children[0].id, 'specSampleNote', '예시 단가 안내가 여전히 첫 줄');
+  await saveButton(a).onclick(); await flush();
+  const saved = a.S.catalog.find(x => x.id === 'c-post');
+  assert.equal(saved.model.url, withModel.model.url); assert.equal(saved.model.example, true);
+  a.catalogueSpecs(a.S.catalog.find(x => x.id === 'c-shelf'));
+  assert.equal(dialog(a).querySelector('#specModelNote'), null);
+});
+
 test('the quote note says how example prices become real', () => {
   assert.match(sourceBetween(ui, 'function renderEst()', 'function openQuote()'), /Products에서 단가를 확인하고 '사양·3D'에서 제품을 저장하면 실제 단가로 바뀝니다\./);
 });

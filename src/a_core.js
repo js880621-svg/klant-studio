@@ -74,18 +74,30 @@ const visibleForProject = (it, p) => { const a = areasOf(it); return !a.length |
 /* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
 const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지', folders: []}, {id: 'ref', name: '클란트 디테일 이미지', folders: []}, {id: 'doc', name: '설치시방서 자료', folders: []}];
 const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
+/* 예시 3D 모델(저장소 models/examples/, 같은 출처 정적 파일). 파일은 덮어쓰지 않고 고칠 때 _vNN 새 이름으로 더한다.
+   nominal = 카탈로그 치수(mm), 파일 바운딩 박스와 ±1mm(tests/example-models.test.js). example: 예시 모델은 규격이 안 맞거나 못 읽어도
+   기본 형상으로 돌아갈 뿐 제안 발행을 막지 않는다. sizes: 고정 규격 여러 개 중 부품 치수에 맞는 파일을 고른다 */
+const EXAMPLE_MODEL = (file, name, nominal, stretchAxes, sizes) => Object.assign({format: 'glb', url: 'models/examples/' + file, name, unit: 'm', rotation: [0, 0, 0], nominal, stretchAxes, revision: 1, source: '예시 모델', example: true}, sizes ? {sizes} : {});
+const EXAMPLE_MODELS = {
+  post: EXAMPLE_MODEL('example_post_h2400_v02_quantize.glb', '예시 포스트', {w: 40, h: 2400, d: 30}, ['h']),
+  'shelf-metal': EXAMPLE_MODEL('example_shelf-metal_w900_v02_quantize.glb', '예시 금속 선반', {w: 900, h: 20, d: 400}, [],
+    [{url: 'models/examples/example_shelf-metal_w600_v02_quantize.glb', nominal: {w: 600, h: 20, d: 400}}]),
+  'shelf-wood': EXAMPLE_MODEL('example_shelf-wood_w900_v01_quantize.glb', '예시 목재 선반', {w: 900, h: 22, d: 400}, ['w', 'd']),
+  hanger: EXAMPLE_MODEL('example_hanger_w900_v02_quantize.glb', '예시 행거바', {w: 900, h: 25, d: 25}, ['w']),
+  drawer: Object.assign(EXAMPLE_MODEL('example_drawer-3tier_w900_v01_quantize.glb', '예시 서랍 유닛', {w: 900, h: 560, d: 400}, ['d']), {rows: 3})
+};
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
-  {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통'},
-  {id: 'kh-sm40', code: 'KH-SM40', name: '금속 선반', key: 'shelf-metal', spec: '깊이 400', dim: 400, unit: 'M', price: 60000, line: '공통'},
-  {id: 'kh-sw40', code: 'KH-SW40', name: '목재 선반', key: 'shelf-wood', spec: '깊이 400 · 22T', dim: 400, unit: 'M', price: 45000, line: '공통'},
+  {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통', model: EXAMPLE_MODELS['post']},
+  {id: 'kh-sm40', code: 'KH-SM40', name: '금속 선반', key: 'shelf-metal', spec: '깊이 400', dim: 400, unit: 'M', price: 60000, line: '공통', model: EXAMPLE_MODELS['shelf-metal']},
+  {id: 'kh-sw40', code: 'KH-SW40', name: '목재 선반', key: 'shelf-wood', spec: '깊이 400 · 22T', dim: 400, unit: 'M', price: 45000, line: '공통', model: EXAMPLE_MODELS['shelf-wood']},
   {id: 'kh-sg35', code: 'KH-SG35', name: '유리 선반', key: 'shelf-glass', spec: '깊이 350 · 10T', dim: 350, unit: 'M', price: 70000, line: '공통'},
-  {id: 'kh-hb01', code: 'KH-HB01', name: '행거바', key: 'hanger', spec: 'Ø25', dim: 280, unit: 'M', price: 25000, line: '공통'},
-  {id: 'kh-dr03', code: 'KH-DR03', name: '서랍 유닛', key: 'drawer', spec: '3단 · 높이 560', dim: 560, unit: 'EA', price: 180000, line: '공통'},
+  {id: 'kh-hb01', code: 'KH-HB01', name: '행거바', key: 'hanger', spec: 'Ø25', dim: 280, unit: 'M', price: 25000, line: '공통', model: EXAMPLE_MODELS['hanger']},
+  {id: 'kh-dr03', code: 'KH-DR03', name: '서랍 유닛', key: 'drawer', spec: '3단 · 높이 560', dim: 560, unit: 'EA', price: 180000, line: '공통', model: EXAMPLE_MODELS['drawer']},
   {id: 'kh-led1', code: 'KH-LED1', name: 'LED 조명 12V', key: 'led', spec: '1M : 10W', dim: 0, unit: 'M', price: 20000, line: '공통'},
   {id: 'kh-ac01', code: 'KH-AC01', name: '조명 컨버터 12V', key: 'acc', spec: '60W', dim: 0, unit: 'EA', price: 30000, line: '공통'},
   {id: 'kh-ac02', code: 'KH-AC02', name: '포스트 엔드캡', key: 'acc', spec: '', dim: 0, unit: 'EA', price: 2000, line: '공통'}
-].map(x => Object.assign({sample: true}, x));
+].map(x => Object.assign({sample: true}, x, x.model ? {model: clone(x.model)} : {}));
 
 /* ───────── 상태 ───────── */
 const S = {
@@ -231,7 +243,7 @@ function copyItem(src, input, all, newId){
   const it = {id: newId, code, name}, notes = [];
   COPY_ALWAYS.forEach(k => { if(src[k] !== undefined) it[k] = copy(src[k]); });
   if(o.model && src.model){
-    if(src.model.ref && !src.model.data && !src.model.dataUrl) it.model = copy(src.model);
+    if((src.model.ref || src.model.url) && !src.model.data && !src.model.dataUrl) it.model = copy(src.model);
     else notes.push('3D 파일은 옛 형식이라 가져오지 않았습니다. 사양·3D에서 다시 등록하세요.');
   }
   if(o.model && src.modelRef) it.modelRef = src.modelRef;
@@ -479,7 +491,7 @@ function modelSnapshot(item){
   if(!item || !item.model) return null;
   const out = {}, model = item.model;
   /* 파일 본문은 별도 저장소에 둔다. 프로젝트에는 당시 모델의 참조·규격만 고정한다. */
-  ['format', 'ref', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'revision', 'hash', 'source'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
+  ['format', 'ref', 'url', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'sizes', 'rows', 'revision', 'hash', 'source', 'example'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
   return out;
 }
 /* ───────── 프로젝트 공통 사양(마감) ─────────
@@ -792,7 +804,8 @@ function blankProject(o){
 }
 function makeExample(){
   const p = blankProject({id: 'example', example: true, name: '예시 구성', manager: '', cat: 'wardrobe', line: 'PAAVO+LASDUN'});
-  autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
+  /* 공간 폭 3240: 칸 피치가 940(포스트 40 + 안쪽 900)으로 떨어져 고정 규격 예시 모델(서랍·금속 선반 폭 900)이 그대로 3D로 보인다. 3200이면 안쪽 890 */
+  p.room.w = 3240; autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
   return p;
 }
 function stats(list){
