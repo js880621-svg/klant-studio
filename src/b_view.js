@@ -189,6 +189,25 @@ function finishModel(root, p, ctx){
     o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
   });
 }
+/* 붙는 모델(attach, 예: 싱크 하부장 pt_faucet의 수전): 같은 출처 예시 폴더의 GLB를 따로 읽어 캐시한다. 못 읽으면 본체만 그린다(막지 않음) */
+function attachedModel(a){
+  if(!a || typeof a.url !== 'string' || typeof a.at !== 'string') return null;
+  let c = V.modelCache.get(a.url);
+  if(!c){
+    c = {status: 'loading'}; V.modelCache.set(a.url, c);
+    Promise.resolve().then(() => fetchModel(a.url)).then(buf => parseGlb(buf, {unit: 'm'})).then(parsed => { Object.assign(c, {status: 'ready', parsed}); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); })
+      .catch(e => { if(typeof console !== 'undefined') console.warn('붙는 예시 3D 모델을 읽지 못했습니다:', a.url, e && e.message); Object.assign(c, {status: 'error', message: e && e.message || ''}); });
+  }
+  return c.status === 'ready' ? c.parsed : null;
+}
+function attachModels(visual, model){
+  (Array.isArray(model.attach) ? model.attach : []).forEach(a => {
+    const parsed = attachedModel(a), at = parsed && visual.getObjectByName(a.at); if(!at) return;
+    const extra = parsed.scene.clone(true); extra.userData.attach = a.at; at.add(extra);
+  });
+}
+/* 문 방향: 경첩 왼쪽(_l) 파일을 오른쪽(R)으로 쓸 때 감싸는 그룹을 x로 뒤집는다(model-spec 2.2·8.5). model.mirror === false면 뒤집지 않는다 */
+const mirrored = (p, model) => p.type === 'cabinet' && p.hand === 'R' && !!model && model.mirror !== false;
 function detailedPart(p, ctx){
   let model = sizedModel(p, modelData(p)); if(!model || (!model.data && !model.ref && !model.url)) return null;
   const key = modelKey(model); let cached = V.modelCache.get(key);
@@ -202,9 +221,11 @@ function detailedPart(p, ctx){
   const parsed = cached.parsed, target = modelTarget(p, model), local = new THREE.Group(), visual = parsed.scene.clone(true), wrapper = new THREE.Group();
   local.add(visual); local.scale.set(target.w * MM / parsed.size.x, target.h * MM / parsed.size.y, target.d * MM / parsed.size.z);
   local.position.set(-parsed.bounds.min.x * local.scale.x, -parsed.bounds.min.y * local.scale.y, -parsed.bounds.min.z * local.scale.z);
+  if(mirrored(p, model)){ local.position.x = parsed.bounds.max.x * local.scale.x; local.scale.x = -local.scale.x; }
   wrapper.add(local); wrapper.userData.partId = p.id; wrapper.userData.model = true;
   const zb = POST.gap + POST.d;
-  wrapper.position.set((p.type === 'post' ? p.x - target.w / 2 : p.x) * MM, (p.type === 'post' ? 0 : (p.type === 'shelf' ? p.y - target.h : (p.type === 'hanger' ? p.y - target.h / 2 : p.y))) * MM, (p.type === 'post' ? POST.gap : (p.type === 'hanger' ? zb + num(p.z, 280) - target.d / 2 : zb)) * MM);
+  wrapper.position.set((p.type === 'post' ? p.x - target.w / 2 : p.x) * MM, (p.type === 'post' ? 0 : (p.type === 'shelf' ? p.y - target.h : (p.type === 'hanger' ? p.y - target.h / 2 : p.y))) * MM, (p.type === 'post' ? POST.gap : (p.type === 'hanger' ? zb + num(p.z, 280) - target.d / 2 : (p.type === 'cabinet' ? 0 : zb))) * MM);
+  attachModels(visual, model);
   visual.traverse(o => { if(o.isMesh){ o.geometry = o.geometry.clone(); o.castShadow = true; o.receiveShadow = true; } });
   finishModel(visual, p, ctx);
   if(p.type === 'shelf' && p.led && lightingLength(p) > 0){ const lw = lightingLength(p), yl = p.y - target.h - 4, zl = zb + p.d - clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)) - 6; wrapper.userData.led = {x:p.x + p.w / 2,y:yl - 3,z:zl,w:lw}; }
@@ -241,6 +262,13 @@ function buildPart(p, ctx){
     const zc = zb + num(p.z, 280), cyl = new THREE.Mesh(new THREE.CylinderGeometry(12.5 * MM, 12.5 * MM, p.w * MM, 24), metal);
     cyl.rotation.z = Math.PI / 2; cyl.position.set((p.x + p.w / 2) * MM, p.y * MM, zc * MM); cyl.castShadow = true; cyl.receiveShadow = true; g.add(cyl);
     const arm = num(p.z, 280) + 14; g.add(box(6, 26, arm, metal, p.x + 3, p.y, zb + arm / 2)); g.add(box(6, 26, arm, metal, p.x + p.w - 3, p.y, zb + arm / 2));
+  } else if(p.type === 'cabinet'){
+    /* 기본 상자 캐비닛: 벽에 붙은 몸통 + 앞판(문) + 손잡이. 경첩 왼쪽이면 손잡이는 오른쪽 */
+    const body = mWood(ctx, p.woodColor || '#f2f0eb', p.woodTex, p), cx = p.x + p.w / 2, front = 20, bd = Math.max(40, p.d - front);
+    g.add(box(p.w, p.h, bd, body, cx, p.y + p.h / 2, bd / 2));
+    g.add(box(p.w - 4, p.h - 4, front - 2, body, cx, p.y + p.h / 2, bd + front / 2));
+    const hx = p.hand === 'R' ? p.x + 50 : p.hand === 'L' ? p.x + p.w - 50 : cx, hy = p.mount === 'wall' ? p.y + 60 : p.y + p.h - Math.min(120, p.h * .15);
+    g.add(box(12, 128, 12, mDark(ctx), hx, hy, p.d + 6));
   } else {
     const body = p.mat === 'metal' ? metal : mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p), cx = p.x + p.w / 2, rows = clamp(Math.round(num(p.rows, 3)), 1, 6), rh = p.h / rows;
     g.add(box(p.w, p.h, Math.max(40, p.d - 20), body, cx, p.y + p.h / 2, zb + (p.d - 20) / 2));
@@ -318,7 +346,9 @@ function initMain(){
   canvas.addEventListener('pointermove', ev => {
     if(!drag) return; if(S.cur !== drag.project){ resetDrag(); return; } aim(ev); const pt = new THREE.Vector3(); if(!ray.ray.intersectPlane(drag.plane, pt)) return;
     const part = partById(drag.id); if(!part) return;
-    const patch = part.type === 'post' ? {x: snap10(drag.x0 + (pt.x - drag.start.x) / MM)} : {y: snap10(drag.y0 + (pt.y - drag.start.y) / MM)};
+    const dx = snap10(drag.x0 + (pt.x - drag.start.x) / MM), dy = snap10(drag.y0 + (pt.y - drag.start.y) / MM);
+    /* 캐비닛은 벽을 따라 옆으로 움직이고, 상부장만 높이도 바뀐다 */
+    const patch = part.type === 'post' ? {x: dx} : part.type === 'cabinet' ? (part.mount === 'wall' ? {x: dx, y: dy} : {x: dx}) : {y: dy};
     drag.moved = drag.moved || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 4;
     drag.proposal = proposalMove(S.cur, drag.id, patch);
     V.dragState = {valid: drag.proposal.valid, issues: drag.proposal.issues || []}; redrawDrag();
@@ -477,7 +507,7 @@ function hatchTexture(){
 }
 V.markOverlaps = function(p){
   if(!V.ok || !p || typeof validateDesign !== 'function') return;
-  const zb = POST.gap + POST.d, zr = q => q.type === 'post' ? [POST.gap, POST.gap + POST.d] : [zb, zb + (q.type === 'hanger' ? num(q.z, 280) + 13 : Math.max(num(q.d, 0), 40))];
+  const zb = POST.gap + POST.d, zr = q => q.type === 'post' ? [POST.gap, POST.gap + POST.d] : q.type === 'cabinet' ? [0, num(q.d, 600)] : [zb, zb + (q.type === 'hanger' ? num(q.z, 280) + 13 : Math.max(num(q.d, 0), 40))];
   overlapMarks(validateDesign(p)).forEach(m => {
     const a = p.parts.find(q => q.id === m.aId), b = p.parts.find(q => q.id === m.bId); if(!a || !b) return;
     [a, b].forEach(q => { const g = V.partsG.children.find(c => c.userData.partId === q.id); if(!g) return; const bh = new THREE.BoxHelper(g, 0x000000); bh.material.depthTest = false; bh.renderOrder = 4; bh.visible = V.markG.visible; V.scene.add(bh); V.selObjs.push(bh); });
@@ -561,7 +591,7 @@ function sceneHash(p){
   return hsh.toString(16).padStart(8, '0');
 }
 const wallKey = (side, alt) => side && side.far ? 'wall:far' : side && side.near ? 'wall:near' : side && side.left ? 'wall:left' : side && side.right ? 'wall:right' : alt;
-const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽', 'wall:inner': '안쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍'};
+const ROOM_KO = {floor: '바닥', ceiling: '천장', base: '걸레받이', 'wall:far': '정면 벽', 'wall:near': '뒤쪽 벽', 'wall:left': '왼쪽 벽', 'wall:right': '오른쪽 벽', 'wall:inner': '안쪽 벽'}, PART_KO = {post: '포스트', shelf: '선반', hanger: '행거바', drawer: '서랍', cabinet: '캐비닛'};
 /* 캡처 부위 목록(색 순서): 공간 면(바닥·천장·벽·걸레받이, roomG의 idKey) → 부품(p.parts 순서, 1색 = 1부품 = userData.partId). 개구부는 벽에 뚫린 구멍이라 따로 메쉬가 없다 */
 function idEntries(p){
   const list = [], seen = new Set(), add = (id, kind, name) => { if(id == null || seen.has(String(id))) return; seen.add(String(id)); list.push({id: String(id), kind, name}); };
@@ -670,6 +700,7 @@ function partFromItem(it){
   else if(k.indexOf('shelf') === 0) part = newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: num(it.dim, 400) || 400, mat: k.split('-')[1]}, base));
   else if(k === 'hanger') part = newPart('hanger', Object.assign({x: 0, w: 860, y: 100, z: num(it.dim, 280) || 280}, base));
   else if(k === 'drawer') part = newPart('drawer', Object.assign({x: 0, w: 860, y: 0, h: num(it.dim, 560) || 560}, base));
+  else if(k === 'cabinet') part = newPart('cabinet', Object.assign({x: 0, y: 0}, base, {finish: '', ral: '', ralCode: ''}));
   else if(k === 'led') part = newPart('shelf', Object.assign({x: 0, w: 860, y: 100, d: 400, mat: 'metal', led: true}, base));
   if(part && it.model && it.model.nominal){ const n = it.model.nominal; ['w','h','d'].forEach(axis => { if(part[axis] != null) part[axis] = n[axis]; }); if(part.type === 'shelf') part.y = n.h + 30; }
   return part;

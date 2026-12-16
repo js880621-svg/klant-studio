@@ -52,9 +52,9 @@ const modelsOf = m => [m].concat((m.sizes || []).map(s => Object.assign({}, m, s
 
 test('every example GLB in models/examples passes the app GLB check, stays under 1 MB and needs only mesh quantization', () => {
   const {checkedGlb} = viewer(), list = files();
-  assert.equal(list.length, 6);
+  assert.equal(list.length, 15, '1단계 6개 + 2단계 캐비닛 8개·수전 1개');
   for(const f of list){
-    assert.match(f, /^example_[a-z0-9-]+_[a-z0-9-]+_v\d\d_quantize\.glb$/, f + ': 파일 이름 규칙');
+    assert.match(f, /^example_[a-z0-9-]+_[a-z0-9-]+(_[lr])?_v\d\d_quantize\.glb$/, f + ': 파일 이름 규칙');
     const buf = arrayBuffer(path.join(DIR, f));
     assert.ok(buf.byteLength <= 1024 * 1024, f + ': 1 MB 이하');
     const json = checkedGlb(buf);
@@ -67,7 +67,7 @@ test('every example GLB in models/examples passes the app GLB check, stays under
 test('example catalogue models point at files that exist, and each file box matches the written nominal size within 1 mm', () => {
   const a = core(), {MODEL_URL} = viewer(), used = new Set();
   const withModel = a.SAMPLE_CATALOG.filter(x => x.model);
-  assert.deepEqual(plain(withModel.map(x => x.key).sort()), ['drawer', 'hanger', 'post', 'shelf-metal', 'shelf-wood']);
+  assert.deepEqual([...new Set(withModel.map(x => x.key))].sort(), ['cabinet', 'drawer', 'hanger', 'post', 'shelf-metal', 'shelf-wood']);
   for(const it of withModel){
     assert.equal(it.sample, true, it.code + ': 예시 꼬리표 유지');
     assert.equal(it.model.example, true); assert.equal(it.model.format, 'glb'); assert.equal(it.model.data, undefined, 'base64 본문을 품목에 두지 않는다');
@@ -77,8 +77,10 @@ test('example catalogue models point at files that exist, and each file box matc
       const box = bboxMm(glbJson(arrayBuffer(file)));
       for(const k of ['w', 'h', 'd']) assert.ok(Math.abs(box[k] - m.nominal[k]) <= 1, `${m.url} ${k}: 파일 ${box[k].toFixed(2)} / 카탈로그 ${m.nominal[k]}`);
     }
+    /* 붙는 모델(싱크 수전): 같은 예시 폴더의 파일이 있어야 한다 */
+    for(const at of it.model.attach || []){ assert.match(at.url, MODEL_URL, at.url); assert.ok(fs.existsSync(path.join(root, at.url)), at.url); used.add(path.basename(at.url)); }
   }
-  assert.deepEqual([...used].sort(), files(), '폴더의 파일 6개를 모두 카탈로그가 쓴다');
+  assert.deepEqual([...used].sort(), files(), '폴더의 파일을 모두 카탈로그가 쓴다');
 });
 
 test('static model paths are limited to the example folder: no scheme, parent folder, absolute path or query', async () => {
