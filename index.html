@@ -551,18 +551,30 @@ const visibleForProject = (it, p) => { const a = areasOf(it); return !a.length |
 /* 자료실 분류의 처음 값. 관리자가 이름을 바꾸거나 분류를 더하면 저장소의 library/_cats 문서에 적힌다 */
 const LIB_CATS = [{id: 'site', name: '프로젝트 현장 이미지', folders: []}, {id: 'ref', name: '클란트 디테일 이미지', folders: []}, {id: 'doc', name: '설치시방서 자료', folders: []}];
 const LIB_MAX = 10 * 1024 * 1024;   /* 자료실 파일 1개 크기 한도 */
+/* 예시 3D 모델(저장소 models/examples/, 같은 출처 정적 파일). 파일은 덮어쓰지 않고 고칠 때 _vNN 새 이름으로 더한다.
+   nominal = 카탈로그 치수(mm), 파일 바운딩 박스와 ±1mm(tests/example-models.test.js). example: 예시 모델은 규격이 안 맞거나 못 읽어도
+   기본 형상으로 돌아갈 뿐 제안 발행을 막지 않는다. sizes: 고정 규격 여러 개 중 부품 치수에 맞는 파일을 고른다 */
+const EXAMPLE_MODEL = (file, name, nominal, stretchAxes, sizes) => Object.assign({format: 'glb', url: 'models/examples/' + file, name, unit: 'm', rotation: [0, 0, 0], nominal, stretchAxes, revision: 1, source: '예시 모델', example: true}, sizes ? {sizes} : {});
+const EXAMPLE_MODELS = {
+  post: EXAMPLE_MODEL('example_post_h2400_v02_quantize.glb', '예시 포스트', {w: 40, h: 2400, d: 30}, ['h']),
+  'shelf-metal': EXAMPLE_MODEL('example_shelf-metal_w900_v02_quantize.glb', '예시 금속 선반', {w: 900, h: 20, d: 400}, [],
+    [{url: 'models/examples/example_shelf-metal_w600_v02_quantize.glb', nominal: {w: 600, h: 20, d: 400}}]),
+  'shelf-wood': EXAMPLE_MODEL('example_shelf-wood_w900_v01_quantize.glb', '예시 목재 선반', {w: 900, h: 22, d: 400}, ['w', 'd']),
+  hanger: EXAMPLE_MODEL('example_hanger_w900_v02_quantize.glb', '예시 행거바', {w: 900, h: 25, d: 25}, ['w']),
+  drawer: Object.assign(EXAMPLE_MODEL('example_drawer-3tier_w900_v01_quantize.glb', '예시 서랍 유닛', {w: 900, h: 560, d: 400}, ['d']), {rows: 3})
+};
 /* 실제 단가표가 등록되기 전까지 쓰는 예시 품목. 화면에 '샘플 단가'로 표시된다. */
 const SAMPLE_CATALOG = [
-  {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통'},
-  {id: 'kh-sm40', code: 'KH-SM40', name: '금속 선반', key: 'shelf-metal', spec: '깊이 400', dim: 400, unit: 'M', price: 60000, line: '공통'},
-  {id: 'kh-sw40', code: 'KH-SW40', name: '목재 선반', key: 'shelf-wood', spec: '깊이 400 · 22T', dim: 400, unit: 'M', price: 45000, line: '공통'},
+  {id: 'kh-po01', code: 'KH-PO01', name: '포스트', key: 'post', spec: '알루미늄 40×30', dim: 2300, unit: 'M', price: 40000, line: '공통', model: EXAMPLE_MODELS['post']},
+  {id: 'kh-sm40', code: 'KH-SM40', name: '금속 선반', key: 'shelf-metal', spec: '깊이 400', dim: 400, unit: 'M', price: 60000, line: '공통', model: EXAMPLE_MODELS['shelf-metal']},
+  {id: 'kh-sw40', code: 'KH-SW40', name: '목재 선반', key: 'shelf-wood', spec: '깊이 400 · 22T', dim: 400, unit: 'M', price: 45000, line: '공통', model: EXAMPLE_MODELS['shelf-wood']},
   {id: 'kh-sg35', code: 'KH-SG35', name: '유리 선반', key: 'shelf-glass', spec: '깊이 350 · 10T', dim: 350, unit: 'M', price: 70000, line: '공통'},
-  {id: 'kh-hb01', code: 'KH-HB01', name: '행거바', key: 'hanger', spec: 'Ø25', dim: 280, unit: 'M', price: 25000, line: '공통'},
-  {id: 'kh-dr03', code: 'KH-DR03', name: '서랍 유닛', key: 'drawer', spec: '3단 · 높이 560', dim: 560, unit: 'EA', price: 180000, line: '공통'},
+  {id: 'kh-hb01', code: 'KH-HB01', name: '행거바', key: 'hanger', spec: 'Ø25', dim: 280, unit: 'M', price: 25000, line: '공통', model: EXAMPLE_MODELS['hanger']},
+  {id: 'kh-dr03', code: 'KH-DR03', name: '서랍 유닛', key: 'drawer', spec: '3단 · 높이 560', dim: 560, unit: 'EA', price: 180000, line: '공통', model: EXAMPLE_MODELS['drawer']},
   {id: 'kh-led1', code: 'KH-LED1', name: 'LED 조명 12V', key: 'led', spec: '1M : 10W', dim: 0, unit: 'M', price: 20000, line: '공통'},
   {id: 'kh-ac01', code: 'KH-AC01', name: '조명 컨버터 12V', key: 'acc', spec: '60W', dim: 0, unit: 'EA', price: 30000, line: '공통'},
   {id: 'kh-ac02', code: 'KH-AC02', name: '포스트 엔드캡', key: 'acc', spec: '', dim: 0, unit: 'EA', price: 2000, line: '공통'}
-].map(x => Object.assign({sample: true}, x));
+].map(x => Object.assign({sample: true}, x, x.model ? {model: clone(x.model)} : {}));
 
 /* ───────── 상태 ───────── */
 const S = {
@@ -708,7 +720,7 @@ function copyItem(src, input, all, newId){
   const it = {id: newId, code, name}, notes = [];
   COPY_ALWAYS.forEach(k => { if(src[k] !== undefined) it[k] = copy(src[k]); });
   if(o.model && src.model){
-    if(src.model.ref && !src.model.data && !src.model.dataUrl) it.model = copy(src.model);
+    if((src.model.ref || src.model.url) && !src.model.data && !src.model.dataUrl) it.model = copy(src.model);
     else notes.push('3D 파일은 옛 형식이라 가져오지 않았습니다. 사양·3D에서 다시 등록하세요.');
   }
   if(o.model && src.modelRef) it.modelRef = src.modelRef;
@@ -726,12 +738,16 @@ function estimate(p){
   const by = new Map(), missing = new Set(), unresolved = [], autoBy = new Map(), manualBy = new Map(); let ledLen = 0;
   const issue = (key, part, reason) => { missing.add(key); unresolved.push({partId: part && part.id || null, key, code: part && part.code || '', reason}); };
   /* src: 'auto' = 추가 부속, 'manual' = 직접 넣은 부속. 자동 부속이 들어간 줄에만 autoQty·manualQty를 남긴다 */
+  /* 길이 품목(M)은 mm 정수로 더한 뒤 m로 바꾼다(버그 8번, 2026-12-11 결정 2-4). m로 더하면 0.83m 다섯 번이 4.1499999999999995가 된다 */
+  const lengthMm = new Map();
   const add = (it, qty, part, key, src) => {
     const dims = part && part.type ? {w: part.w == null ? null : part.w, h: part.h == null ? null : part.h, d: part.d == null ? null : part.d} : null;
     const finish = part && part.finish || '', token = JSON.stringify([it.id, dims, finish, part && part.ralCode || '']);
     const L = by.get(token) || {item: clone(it), qty: 0, partIds: [], dimensions: dims, finish, finishName: part && (part.type || part.finishOf) ? finName(part) : '', sample: !!it.sample};
     if(!registeredNumber(qty) || Number(qty) <= 0){ issue(key, part, '수량 또는 길이를 확인하세요.'); return; }
-    L.qty += Number(qty); if(part && part.id) L.partIds.push(part.id);
+    if(it.unit === 'M'){ const mm = (lengthMm.get(token) || 0) + Math.round(Number(qty) * 1000); lengthMm.set(token, mm); L.qty = mm / 1000; }
+    else L.qty += Number(qty);
+    if(part && part.id) L.partIds.push(part.id);
     const tally = src === 'auto' ? autoBy : src === 'manual' ? manualBy : null; if(tally) tally.set(it.id, round6((tally.get(it.id) || 0) + Number(qty)));
     if(src === 'auto' || L.autoQty != null){
       if(L.autoQty == null){ L.autoQty = 0; L.manualQty = round6(L.qty - Number(qty)); }
@@ -952,7 +968,7 @@ function modelSnapshot(item){
   if(!item || !item.model) return null;
   const out = {}, model = item.model;
   /* 파일 본문은 별도 저장소에 둔다. 프로젝트에는 당시 모델의 참조·규격만 고정한다. */
-  ['format', 'ref', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'revision', 'hash', 'source'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
+  ['format', 'ref', 'url', 'name', 'unit', 'rotation', 'nominal', 'stretchAxes', 'sizes', 'rows', 'revision', 'hash', 'source', 'example'].forEach(k => { if(model[k] !== undefined) out[k] = clone(model[k]); });
   return out;
 }
 /* ───────── 프로젝트 공통 사양(마감) ─────────
@@ -1265,7 +1281,8 @@ function blankProject(o){
 }
 function makeExample(){
   const p = blankProject({id: 'example', example: true, name: '예시 구성', manager: '', cat: 'wardrobe', line: 'PAAVO+LASDUN'});
-  autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
+  /* 공간 폭 3240: 칸 피치가 940(포스트 40 + 안쪽 900)으로 떨어져 고정 규격 예시 모델(서랍·금속 선반 폭 900)이 그대로 3D로 보인다. 3200이면 안쪽 890 */
+  p.room.w = 3240; autoLayout(p, 900); p.acc = [{ref: 'kh-ac01', qty: 1}];
   return p;
 }
 function stats(list){
@@ -1754,7 +1771,8 @@ async function parseGlb(buffer, meta){
   const rotation = Array.isArray(meta.rotation) ? meta.rotation : [0, 0, 0]; holder.rotation.set(...rotation.map(x => num(x) * Math.PI / 180)); holder.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(holder), size = bounds.getSize(new THREE.Vector3());
   if(![size.x, size.y, size.z].every(x => Number.isFinite(x) && x > 0)) throw new Error('부품의 폭·높이·깊이를 읽을 수 없습니다.');
-  return {scene: holder, bounds, size};
+  const finishSlots = []; holder.traverse(o => { if(o.isMesh) [].concat(o.material).forEach(m => { if(m && FINISH_SLOTS.includes(m.name) && !finishSlots.includes(m.name)) finishSlots.push(m.name); }); });
+  return {scene: holder, bounds, size, finishSlots};
 }
 /* 읽은 크기가 가구 부품으로 보기 어려우면(모든 축 10mm 미만, 또는 한 축이라도 10m 초과) 단위를 잘못 골랐을 가능성이 크다. 저장 값 규칙은 그대로, 저장 전에 확인만 받는다 */
 function glbUnitDoubt(n){ const v = [n && n.w, n && n.h, n && n.d].map(Number); return v.every(x => x < 10) || v.some(x => x > 10000); }
@@ -1771,24 +1789,71 @@ function modelTarget(p, model){
   const n = model.nominal || {}, post = p.type === 'post', shelf = p.type === 'shelf', hanger = p.type === 'hanger';
   return {w: post ? n.w : p.w, h: post ? p.h : (shelf ? n.h : (hanger ? n.h : p.h)), d: post ? n.d : (hanger ? n.d : p.d)};
 }
+/* 모델 파일 열쇠: 자료실 참조(ref) / 저장소 정적 파일(url) / 옛 base64(data) */
+const modelKey = m => m && (m.ref || m.url || m.data);
+/* 정적 모델은 이 저장소의 예시 폴더 상대 경로만 읽는다(스킴·상위 경로·쿼리 금지). 운영 데이터에 임의 주소를 넣어 외부를 부르는 길을 막는다 */
+const MODEL_URL = /^models\/examples\/[a-z0-9_-]+\.glb$/;
+async function fetchModel(url){
+  if(typeof url !== 'string' || !MODEL_URL.test(url)) throw new Error('허용하지 않는 모델 경로입니다.');
+  const res = await fetch(url, {credentials: 'same-origin'});
+  if(!res.ok) throw new Error('모델 파일을 찾을 수 없습니다.');
+  return res.arrayBuffer();
+}
+const nominalOk = m => !!(m && m.format === 'glb' && m.nominal && ['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0));
+/* 서랍 모델에 단 수(rows)가 적혀 있으면 부품 단 수와 같아야 그 모델을 쓴다(3단 모델을 2·4단 서랍에 그리지 않는다) */
+const drawerRows = p => clamp(Math.round(num(p.rows, 3)), 1, 6);
+const modelMismatch = (p, m) => { const target = modelTarget(p, m), axes = m.stretchAxes || []; const out = ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001)); if(p.type === 'drawer' && m.rows != null && drawerRows(p) !== Number(m.rows)) out.push('rows'); return out; };
+/* 고정 규격 여러 개(sizes): 부품 치수에 맞는 파일을 고른다. 맞는 것이 없으면 대표 파일(고정 규격 안내) */
+function sizedModel(p, m){
+  if(!m || !Array.isArray(m.sizes) || !m.sizes.length || !nominalOk(m)) return m;
+  const all = [m].concat(m.sizes.filter(x => x && x.url && x.nominal).map(x => Object.assign({}, m, {url: x.url, nominal: x.nominal})));
+  return all.find(x => nominalOk(x) && !modelMismatch(p, x).length) || m;
+}
+/* 예시 모델이 보이는 규격(고정 규격 여러 개면 모두): '폭 600 또는 900mm', '3단' */
+function exampleFit(m, axes){
+  const all = [m].concat((m.sizes || []).filter(x => x && x.nominal)), name = {w: '폭', h: '높이', d: '깊이'};
+  return axes.map(k => k === 'rows' ? m.rows + '단' : name[k] + ' ' + [...new Set(all.map(x => Math.round(x.nominal[k])))].sort((a, b) => a - b).join(' 또는 ') + 'mm').join(', ');
+}
 V.modelStatus = function(p){
-  let m = modelData(p); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
-  const c = V.modelCache.get(m.ref || m.data);
+  let m = sizedModel(p, modelData(p)); if(!m) return {status: 'procedural', message: '기본 검토 형상'};
+  const c = V.modelCache.get(modelKey(m));
   if(!m.nominal && c && c.model) m = c.model;
   if(m.ref && !m.nominal) return {status: c ? c.status : 'loading', message: c && c.message || '등록 모델 정보 불러오는 중'};
-  if(m.format !== 'glb' || !m.nominal || !['w', 'h', 'd'].every(k => Number.isFinite(m.nominal[k]) && m.nominal[k] > 0)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
-  const target = modelTarget(p, m), axes = m.stretchAxes || [];
-  const mismatch = ['w', 'h', 'd'].filter(k => !axes.includes(k) && Math.abs(target[k] - m.nominal[k]) > Math.max(.5, m.nominal[k] * .001));
-  if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(k => ({w:'폭',h:'높이',d:'깊이'})[k]).join('·') + ' 변경 불가'};
-  const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef;
-  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · 원본 재질 유지' : '등록 GLB 형상 · 원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
+  if(!nominalOk(m)) return {status: 'error', message: '모델 규격 정보 확인 필요'};
+  const mismatch = modelMismatch(p, m), axisName = k => ({w:'폭',h:'높이',d:'깊이',rows:'단 수'})[k];
+  /* 예시 모델은 시연용 형상이다. 규격이 다르거나 아직 못 읽었으면 기본 형상으로 보이고, 제안 발행 같은 다음 단계를 막지 않는다 */
+  if(m.example){
+    if(mismatch.length) return {status: 'procedural', message: '기본 검토 형상 · 예시 3D 모델은 ' + exampleFit(m, mismatch) + '일 때만 보여 상자로 표시합니다'};
+    if(!c || c.status !== 'ready') return {status: 'procedural', message: c && c.status === 'error' ? '기본 검토 형상 · 예시 3D 모델을 읽지 못해 상자로 표시합니다' : '기본 검토 형상 · 예시 3D 모델 불러오는 중'};
+    return {status: 'ready', message: '예시 3D 모델' + (c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length ? ' · 마감 색 적용' : '')};
+  }
+  if(mismatch.length) return {status: 'fixed', message: '고정 규격 모델: ' + mismatch.map(axisName).join('·') + ' 변경 불가'};
+  const legacy = !Object.prototype.hasOwnProperty.call(p, 'model') && !p.modelRef, finish = c && c.parsed && c.parsed.finishSlots && c.parsed.finishSlots.length;
+  return {status: c ? c.status : 'loading', message: c && c.message || (c && c.status === 'ready' ? (legacy ? '기존 배치: 현재 카탈로그 모델 참조 · ' : '등록 3D 모델 형상 · ') + (finish ? '마감 색 적용(재질 이름 기준)' : '원본 재질 유지 (마감 자동 변환 없음)') : '3D 모델 불러오는 중')};
 };
-function detailedPart(p){
-  let model = modelData(p); if(!model || (!model.data && !model.ref)) return null;
-  const key = model.ref || model.data; let cached = V.modelCache.get(key);
+/* 재질 이름(3D 제작 기준 model-spec 2.3)으로 부품 마감을 입힌다. 이름이 없는 재질과 mat_handle·mat_seam·mat_glass 등은 원본 그대로.
+   mat_frame → 금속 마감(티타늄그레이·로즈골드·RAL, 기본 상자와 같은 재질), mat_body·mat_door·mat_top·mat_leg → 부품 재질(목재 색·결 / 금속).
+   mat_top·mat_leg는 model-spec 2.3대로 따로 고른 옵션이 없으면 몸통과 같은 마감 */
+const FINISH_SLOTS = ['mat_frame', 'mat_body', 'mat_door', 'mat_top', 'mat_leg'];
+function finishMaterial(slot, p, ctx){
+  if(!ctx || !FINISH_SLOTS.includes(slot)) return null;
+  if(slot === 'mat_frame' || p.mat === 'metal') return mMetal(ctx, finHex(p));
+  if(p.mat === 'glass') return null;
+  return mWood(ctx, p.woodColor || '#b08d6a', p.woodTex, p);
+}
+function finishModel(root, p, ctx){
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    const pick = m => (m && finishMaterial(m.name, p, ctx)) || m;
+    o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
+  });
+}
+function detailedPart(p, ctx){
+  let model = sizedModel(p, modelData(p)); if(!model || (!model.data && !model.ref && !model.url)) return null;
+  const key = modelKey(model); let cached = V.modelCache.get(key);
   if(!cached){
     cached = {status: 'loading'}; V.modelCache.set(key, cached);
-    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const parsed = await parseGlb(glbBuffer(descriptor.data || descriptor.dataUrl), descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
+    Promise.resolve().then(async () => { const descriptor = model.ref ? await Store.getModel(model.ref) : model; if(!descriptor) throw new Error('등록 모델 파일을 찾을 수 없습니다.'); const buffer = descriptor.url && !descriptor.data && !descriptor.dataUrl ? await fetchModel(descriptor.url) : glbBuffer(descriptor.data || descriptor.dataUrl); const parsed = await parseGlb(buffer, descriptor); return {parsed, model: descriptor}; }).then(result => { Object.assign(cached, {status: 'ready'}, result); THUMBS.clear(); if(V.ok) V.rebuild(); if(PV.ok && PV.last) drawPV(PV.last); if(V.onAssets)V.onAssets(); }).catch(e => { if(model.example && typeof console !== 'undefined') console.warn('예시 3D 모델을 읽지 못했습니다:', key, e && e.message); Object.assign(cached, {status: 'error', message: e.message || '모델을 읽을 수 없습니다.'}); V.need = true; if(V.onAssets)V.onAssets(); });
     return null;
   }
   if(V.modelStatus(p).status !== 'ready') return null;
@@ -1800,11 +1865,12 @@ function detailedPart(p){
   const zb = POST.gap + POST.d;
   wrapper.position.set((p.type === 'post' ? p.x - target.w / 2 : p.x) * MM, (p.type === 'post' ? 0 : (p.type === 'shelf' ? p.y - target.h : (p.type === 'hanger' ? p.y - target.h / 2 : p.y))) * MM, (p.type === 'post' ? POST.gap : (p.type === 'hanger' ? zb + num(p.z, 280) - target.d / 2 : zb)) * MM);
   visual.traverse(o => { if(o.isMesh){ o.geometry = o.geometry.clone(); o.castShadow = true; o.receiveShadow = true; } });
+  finishModel(visual, p, ctx);
   if(p.type === 'shelf' && p.led && lightingLength(p) > 0){ const lw = lightingLength(p), yl = p.y - target.h - 4, zl = zb + p.d - clamp(num(p.ledOff, 30), 0, Math.max(0, p.d - 14)) - 6; wrapper.userData.led = {x:p.x + p.w / 2,y:yl - 3,z:zl,w:lw}; }
   return wrapper;
 }
 function buildPart(p, ctx){
-  const detail = detailedPart(p);
+  const detail = detailedPart(p, ctx);
   if(detail){
     if(detail.userData.led){ const L = detail.userData.led, g = new THREE.Group(), bar = box(L.w, 5, 12, mLed(ctx), L.x, L.y + 3, L.z); bar.castShadow = false; bar.receiveShadow = false; bar.userData.ledBar = true; g.userData.partId = p.id; g.userData.led = L; g.add(detail, bar); return g; }
     return detail;
@@ -3485,9 +3551,11 @@ function svgElevation(p){
   return root;
 }
 function redrawFlat(){ if(S.stage==='plan') renderPlan(); else if(S.stage==='elev') renderElev(); }
+function modelStatusText(part){const st=typeof V!=='undefined'&&V.modelStatus?V.modelStatus(part):null;return st?'3D 모델: '+(st.message||st.status):'';}
 function renderInspector(){
   const body=$('#inspectorBody'); if(!body || !S.cur) return;
-  if(body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { renderValidationBadge(); return; }
+  /* 입력 중에는 패널을 다시 그리지 않는다. 치수에 따라 바뀌는 3D 모델 줄만 고친다 */
+  if(body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { const note=$('#inspModelNote'),sel=partById(S.sel),line=sel?modelStatusText(sel):'';if(note&&line)note.textContent=line; renderValidationBadge(); return; }
   body.textContent=''; const part=partById(S.sel);
   if(!part){ body.append(h('h3',{text:'부품을 선택하세요'}),h('p',{class:'note',text:'평면·입면·3D에서 부품을 누르면 치수, 마감과 제작 조건을 확인할 수 있습니다.'})); renderValidationBadge(); return; }
   const tabs=h('div',{class:'tabs',role:'group','aria-label':'선택 부품 속성'}), detail=h('div');
@@ -3498,7 +3566,7 @@ function renderInspector(){
     body.append(h('p',{class:'note overlap-note',role:'status'},h('b',{text:'겹침 '}),name+' · 가로 '+fmt(m.overlap.w)+' × 높이 '+fmt(m.overlap.h)+'mm ',h('button',{type:'button',class:'btn sm quiet',text:'상대 부품 보기',onclick:()=>select(other.id)})));});
   if(typeof overlapBlocked==='function'&&overlapBlocked(S.cur,part))body.append(overlapFixNote(part));
   body.append(tabs,detail);
-  const modelStatus=V.modelStatus?V.modelStatus(part):null;if(modelStatus)body.append(h('p',{class:'note',text:'3D 모델: '+(modelStatus.message||modelStatus.status)}));
+  const modelLine=modelStatusText(part);if(modelLine)body.append(h('p',{class:'note',id:'inspModelNote',text:modelLine}));
   if(tab==='rules'){
     const v=validateDesign(S.cur), list=v.errors.concat(v.warnings).filter(x=>x.partId===part.id||((x.code==='collision'||x.code==='post-collision')&&x.relatedPartId===part.id));
     detail.append(h('p',{class:'note',text:'기하 검토와 등록된 제작 조건을 함께 확인합니다. 미등록 규격은 제작 가능 여부를 보증하지 않습니다.'}));
@@ -3607,7 +3675,9 @@ function catalogueSpecs(it){
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
-  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
+  /* 예시 3D 모델(저장소 models/examples/)이 붙은 제품은 저장하면 그 연결도 실제 카탈로그에 남는다 */
+  const modelNote=it.model&&it.model.example?h('p',{class:'note',id:'specModelNote',text:'예시 3D 모델이 연결되어 있습니다. 제품을 저장하면 이 예시 모델 연결도 카탈로그에 함께 저장됩니다.'}):null;
+  const body=[sampleNote,modelNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
     /* 5단계: 분류·공급 구분·제조사(모두 선택, 보여 주기·찾기 전용). 빈 값은 ''로 저장한다 */
     h('div',{class:'grid2 specpair'},h('label',{class:'fld'},h('span',{text:'분류 (선택)'}),h('span',{class:'inp'},h('input',{id:'specCategory',maxlength:40,list:'specCategoryList',value:d.category||'',onchange:e=>{d.category=e.target.value.trim();}}),h('datalist',{id:'specCategoryList'},[...new Set(S.catalog.map(x=>String(x.category||'').trim()).filter(Boolean))].map(c=>h('option',{value:c}))))),
     h('label',{class:'fld'},h('span',{text:'공급 구분 (선택)'}),h('select',{id:'specSupply',value:SUPPLY[d.supplyType]!=null?(d.supplyType||''):'',onchange:e=>{d.supplyType=e.target.value;}},Object.keys(SUPPLY).map(k=>h('option',{value:k,text:SUPPLY[k]}))))),
@@ -3656,6 +3726,12 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
+/* 견적에 미확정 품목이 하나라도 있으면 고객 제안을 내지 않고, 어떤 품목인지 보여 준다(고객에게 금액이 빠진 제안이 나가지 않게) */
+function showUnresolved(list){
+  const body=h('div',null,h('p',{text:'단가나 품목이 정해지지 않은 항목이 있어 고객 제안을 발행하지 않았습니다. 아래 항목을 확정한 뒤 다시 발행하세요.'}));
+  list.forEach(x=>body.append(h('p',{class:'note',text:(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
+  openDlg('견적 미확정 '+list.length+'건',body);
+}
 /* proposalRefs:start — 고객 제안의 "참고" 이미지(사장 결정 2026-12-12): 프로젝트에 첨부한 Render 이미지 중 AI 결과만(ai:true),
    "가구·소품 추가"(aiTask 'add' 또는 noProposal) 결과와 작업 종류를 모르는 것(불러온 외부 이미지·예전 첨부, aiTask 없음)은 뺀다(개발3팀 N3).
    불러온 이미지는 사람이 "제안서 참고로 넣기"를 체크했을 때만 aiTask 'external'. 이미지 참조만 담고 견적(quote)에는 손대지 않는다. 최근 4장까지 */
@@ -3668,10 +3744,11 @@ async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
   const v=validateDesign(S.cur);if(v.errors.length)return toast('설계 점검 '+v.errors.length+'건을 먼저 수정하세요.');
+  const open=estimate(S.cur).unresolved;if(open.length)return showUnresolved(open);
   const p=S.cur;if(S.dirty){const saved=await saveCurrent();if(!saved||S.cur!==p||S.dirty)return toast('제안 기준 설계를 먼저 저장해 주세요.');}
   const pending=p.parts.map(q=>V.modelStatus?V.modelStatus(q):null).filter(s=>s&&['loading','error','mismatch','fixed'].includes(s.status));
   if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');
-  const proposal=issueData(p);
+  const proposal=issueData(p);if(!proposal.quote.isComplete)return showUnresolved(proposal.quote.unresolved);   /* 저장을 기다리는 사이 카탈로그가 바뀔 수 있어 발행할 스냅샷으로 다시 판정 */
   if(V.ok){try{const image=V.snap(1280,800,{mode:'render',q:.85});proposal.imageRef=await Store.putImage(image);}catch(e){toast('3D 이미지는 만들지 못했습니다. 도면과 견적 제안은 계속할 수 있습니다.');}}
   /* 참고 이미지는 제안 전용 사본으로 보관한다(첨부를 나중에 "빼기"해도 발행한 제안의 이미지가 남도록). 사본을 못 만들면 그 장은 뺀다 */
   for(const r of proposal.refs){try{const u=await Store.getImage(r.imageRef);r.imageRef=safeImg(u)?await Store.putImage(u):null;}catch(e){r.imageRef=null;}}
