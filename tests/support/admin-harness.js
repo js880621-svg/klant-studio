@@ -38,6 +38,7 @@ function dom(){
       remove(){ if(this.parentNode){ const list = this.parentNode.children; list.splice(list.indexOf(this), 1); this.parentNode = null; } },
       setAttribute(k, v){ this[k] = String(v); if(k.startsWith('data-')) this.dataset[k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = String(v); },
       getAttribute(k){ return this[k] == null ? null : String(this[k]); },
+      removeAttribute(k){ delete this[k]; },
       addEventListener(k, fn){ this['on' + k] = fn; },
       contains(node){ return node === this || this.children.some(c => c === node || (c.contains && c.contains(node))); },
       querySelectorAll(selector){
@@ -56,6 +57,7 @@ function dom(){
     return e;
   }
   document.createElement = element;
+  document.createElementNS = (ns, tag) => element(tag);
   document.createTextNode = text => ({nodeType: 3, textContent: String(text), parentNode: null, remove(){ if(this.parentNode){ const l = this.parentNode.children; l.splice(l.indexOf(this), 1); this.parentNode = null; } }});
   document.body = element('body');
   document.querySelector = s => document.body.querySelector(s);
@@ -77,7 +79,7 @@ function harness(rows, admin = true){
   };
   vm.createContext(context);
   vm.runInContext(core + '\n' + workflow + '\n' + uiSource + `
-globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, copyDialog, estimate, renderEst};
+globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogItem, catalogueSpecs, copyDialog, estimate, renderEst, commitTerms, termsWire, HISTORY, showProposal, issueData, overlapBlocked, overlapDropNote, overlapFixNote};
 })();`, context);
   const a = context.api, saves = [];
   a.S.admin = admin; a.Store.mode = 'local';
@@ -86,7 +88,7 @@ globalThis.api = {S, Store, LS, AREAS, useCatalog, renderProducts, addCatalogIte
   a.Store.useCatalogRows(a.LS.get('klant.catalog.v1', [])); a.useCatalog();
   const real = a.Store.saveItem.bind(a.Store);
   a.Store.saveItem = item => { saves.push(JSON.parse(JSON.stringify(item))); return real(item); };
-  const out = {...a, document, saves, node: id => document.querySelector('#' + id), saved: id => (a.S.catalogDb || []).find(x => x.id === id)};
+  const out = {...a, context, document, saves, node: id => document.querySelector('#' + id), saved: id => (a.S.catalogDb || []).find(x => x.id === id)};
   a.node = out.node;
   return out;
 }

@@ -679,6 +679,51 @@
      "errors": []
     }
    }
+  },
+  {
+   "id": "C16",
+   "title": "부가세율 상한 초과(150%): 100%로 제한 + 오류 vatRate (PR #26 구현과 같음)",
+   "input": {
+    "lines": [
+     {
+      "code": "TEST-EA",
+      "unit": "EA",
+      "price": 120000,
+      "qty": 2
+     },
+     {
+      "code": "TEST-M",
+      "unit": "M",
+      "price": 37000,
+      "lengthMm": 3600
+     }
+    ],
+    "project": {
+     "terms": {
+      "vatRate": 150
+     }
+    }
+   },
+   "rationale": "입력 검증 규칙(규칙 문서 6절): 범위 밖은 경계값으로 제한하고 오류 표시, 할인율 100 초과와 같은 방식. 부가세 = 373200 x 100% (자동 시험 연결: input.project.vatRate를 input.project.terms.vatRate로 옮김, 숫자 변경 없음)",
+   "expected": {
+    "lineAmounts": [
+     240000,
+     133200
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 373200,
+     "discount": 0,
+     "supply": 373200,
+     "vat": 373200,
+     "grand": 746400,
+     "provisional": false,
+     "errors": [
+      "vatRate"
+     ]
+    }
+   }
   }
  ],
  "changes": [

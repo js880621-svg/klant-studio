@@ -1,6 +1,6 @@
 'use strict';
 // 견적 합계 단계(소계 → 할인 → 공급가 → 부가세 → 합계), 2026-12-15 사장 결정.
-// 사례 C01-C15는 카탈로그·견적데이터팀 사례(tests/fixtures/klant-quote-totals-cases.json, 시험용 가공 단가).
+// 사례 C01-C16은 카탈로그·견적데이터팀 사례(tests/fixtures/klant-quote-totals-cases.json, 시험용 가공 단가).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
@@ -107,4 +107,92 @@ test('the quote panel shows the steps only when terms exist; the label says prov
   a.renderEst();
   assert.equal(a.node('discUnit').textContent, '원', 'a stored amount switches the field to amount');
   assert.match(a.node('termsNote').textContent, /금액을 적용했습니다/);
+});
+
+// 후속 묶음 1(웹디자인팀 명세 1-1·1-2·1-3, 개발3팀 PR #26 R3·R4·R5): 견적 조건 입력칸의 실제 commitTerms·termsWire를 화면 대역으로 돌린다.
+function termsPanel(){
+  const {harness} = require('./support/admin-harness');
+  const item = {id: 'c-shelf', code: 'T-SH01', name: '시험 선반', key: 'acc', unit: 'EA', price: 100000, line: '공통', constraints: {}};
+  const a = harness([item]);
+  for(const id of ['quoteTerms', 'discModeRate', 'discModeAmt', 'discUnit', 'discValue', 'vatRateIn', 'termsNote', 'termsHint', 'totalLabel', 'stageQuoteLabel']){ const e = a.document.createElement(id === 'discValue' || id === 'vatRateIn' ? 'input' : 'span'); e.id = id; a.document.body.append(e); }
+  a.S.cur = {id: 'p1', room: {w: 3000, d: 1800, h: 2400}, parts: [], acc: [{ref: 'c-shelf', qty: 1}]};
+  let saves = 0; a.context.changed = () => { saves++; a.renderEst(); };
+  a.termsWire(); a.renderEst();
+  const type = (id, v) => { a.node(id).value = v; a.node(id).onchange(); };
+  const click = id => a.node(id).onclick();
+  return {a, type, click, saves: () => saves, total: () => a.node('totalWon').textContent, note: () => a.node('termsNote').textContent, hint: () => a.node('termsHint').textContent};
+}
+
+test('rates take two decimal places at most: 12.345 is refused and the field goes back to the saved value (spec 1-1)', () => {
+  const t = termsPanel();
+  t.type('discValue', '12.5');
+  assert.deepEqual(plain(t.a.S.cur.terms), {discountRate: 12.5, discountAmount: 0, vatRate: 0});
+  assert.equal(t.a.node('discValue').value, '12.5'); assert.equal(t.total(), '87,500원');
+  t.type('discValue', '12.345');
+  assert.equal(t.a.S.cur.terms.discountRate, 12.5, 'not saved');
+  assert.equal(t.note(), '율은 소수 둘째 자리까지 입력하세요. 합계는 이전 값입니다.');
+  assert.equal(t.a.node('discValue').value, '12.5', 'field shows the previous value again');
+  assert.equal(t.a.node('discValue')['aria-invalid'], 'true');
+  for(const bad of ['1.005', '0.001']){ t.type('discValue', bad); assert.equal(t.a.S.cur.terms.discountRate, 12.5, bad); }
+  t.type('discValue', '12.35'); assert.equal(t.a.S.cur.terms.discountRate, 12.35); assert.equal(t.note(), ''); assert.equal(t.a.node('discValue')['aria-invalid'], undefined);
+  t.type('vatRateIn', '10.125'); assert.equal(t.a.S.cur.terms.vatRate, 0, 'VAT rate follows the same rule'); assert.equal(t.a.node('vatRateIn').value, '');
+  t.type('vatRateIn', '10'); assert.equal(t.a.S.cur.terms.vatRate, 10);
+  assert.match(t.a.node('estBody').querySelector('.qsum').textContent, /할인 12\.35%/);
+});
+
+test('an old saved rate with three decimals is shown as the rate used, and is not rewritten by other edits', () => {
+  const t = termsPanel();
+  t.a.S.cur.terms = {discountRate: 12.345, discountAmount: 0, vatRate: 0}; t.a.renderEst();
+  const used = t.a.estimate(t.a.S.cur).summary.discountRate;
+  assert.equal(t.a.node('discValue').value, String(used), 'field = the rate in the step line');
+  t.type('vatRateIn', '10');
+  assert.equal(t.a.S.cur.terms.discountRate, 12.345, 'saved value untouched');
+  assert.equal(t.a.S.cur.terms.vatRate, 10);
+});
+
+test('switching rate/amount only changes the view; the saved discount stays until a new value is entered (spec 1-2)', () => {
+  const t = termsPanel();
+  t.type('discValue', '10'); const n = t.saves(); assert.equal(t.total(), '90,000원');
+  t.click('discModeAmt');
+  assert.equal(t.saves(), n, 'no save on switch'); assert.deepEqual(plain(t.a.S.cur.terms), {discountRate: 10, discountAmount: 0, vatRate: 0});
+  assert.equal(t.total(), '90,000원'); assert.equal(t.a.node('discValue').value, ''); assert.equal(t.a.node('discUnit').textContent, '원');
+  assert.equal(t.hint(), '지금은 할인 율 10%가 적용 중입니다. 금액을 입력하면 율 대신 적용됩니다.');
+  t.type('vatRateIn', '10');
+  assert.deepEqual(plain(t.a.S.cur.terms), {discountRate: 10, discountAmount: 0, vatRate: 10}, 'other edits keep the rate while the amount field is empty');
+  assert.equal(t.a.node('discUnit').textContent, '원', 'still looking at the amount field');
+  t.click('discModeRate');
+  assert.equal(t.hint(), '', 'back to the saved way: no hint'); assert.equal(t.a.node('discValue').value, '10');
+  t.click('discModeAmt'); t.type('discValue', '20,000');
+  assert.deepEqual(plain(t.a.S.cur.terms), {discountRate: 0, discountAmount: 20000, vatRate: 10}, 'the new amount replaces the rate');
+  assert.equal(t.hint(), ''); assert.equal(t.total(), '88,000원');
+  t.click('discModeRate');
+  assert.equal(t.hint(), '지금은 할인 금액 20,000원이 적용 중입니다. 율을 입력하면 금액 대신 적용됩니다.');
+  assert.equal(t.a.S.cur.terms.discountAmount, 20000);
+  t.type('discValue', '0');
+  assert.deepEqual(plain(t.a.S.cur.terms), {discountRate: 0, discountAmount: 0, vatRate: 10}, 'an entered 0 clears the discount');
+});
+
+test('no hint when there is no discount to keep', () => {
+  const t = termsPanel();
+  t.click('discModeAmt'); assert.equal(t.hint(), ''); assert.equal(t.a.node('discUnit').textContent, '원');
+  t.type('discValue', '5000'); assert.equal(t.a.S.cur.terms.discountAmount, 5000);
+});
+
+test('undo/redo after a refused value clears the error and refills the fields (spec 1-3)', () => {
+  const t = termsPanel();
+  t.type('discValue', '10');
+  t.type('discValue', '150');
+  assert.match(t.note(), /할인 율은 0–100% 사이 숫자로 입력하세요\. 합계는 이전 값입니다\./); assert.equal(t.a.node('discValue').value, '150');
+  // historyStep()와 같은 순서: 저장 값을 바꾼 뒤 HISTORY.applying 상태에서 다시 그린다
+  t.a.S.cur.terms = {discountRate: 5, discountAmount: 0, vatRate: 0};
+  t.a.HISTORY.applying = true; t.a.renderEst(); t.a.HISTORY.applying = false;
+  assert.equal(t.a.node('discValue').value, '5'); assert.equal(t.note(), ''); assert.equal(t.a.node('discValue')['aria-invalid'], undefined);
+  assert.equal(t.total(), '95,000원');
+});
+
+test('case C16 on screen: a VAT rate of 150 is refused at input, the saved rate stays (S3: 0–100 kept)', () => {
+  const t = termsPanel();
+  t.type('vatRateIn', '10'); t.type('vatRateIn', '150');
+  assert.equal(t.a.S.cur.terms.vatRate, 10); assert.match(t.note(), /^부가세 율은 0–100% 사이 숫자로 입력하세요\./);
+  assert.equal(t.a.node('vatRateIn')['aria-invalid'], 'true');
 });
