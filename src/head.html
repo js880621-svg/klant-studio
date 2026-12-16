@@ -361,6 +361,7 @@ body.locked .top, body.locked #main{display:none}
 .zone-empty{padding:24px 8px;border-bottom:1px solid var(--line)} .zone-empty>b{font-size:var(--fs-big);font-weight:600} .zone-empty .note{margin:6px 0 14px;max-width:70ch;word-break:keep-all} .zone-empty .acts{display:flex;gap:8px;flex-wrap:wrap}
 .specsec .areatog{display:flex;width:max-content;margin:8px 0 6px} .specsec .note{word-break:keep-all}
 @media (pointer:coarse){.areatog button,.linkbtn{min-height:44px}}
+@media (pointer:coarse){.inp{height:auto;min-height:44px}.inp input,.inp select{min-height:44px}}
 .accsec .sechead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap} .acclist{margin-top:8px;border:1px solid var(--line);border-radius:6px;padding:4px 10px 10px}
 .accrow{display:grid;grid-template-columns:minmax(0,1fr) auto 34px;gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)} .accrow.head{color:var(--mute);font-weight:600;padding:6px 0} .accrow .accwho{display:grid;min-width:0} .accrow .accwho b{font-weight:600} .accrow .q{display:flex;gap:8px;align-items:center;flex-wrap:wrap} .accrow .q .inp{width:96px;height:34px} .accrow .q .inp input{text-align:right} .accrow .q select{height:34px;border:1px solid var(--line);border-radius:6px;background:var(--paper);padding:0 6px} .accrow .unit{color:var(--soft)} .accrow .err{grid-column:1/-1;margin:0}
 .accrow.gone .accwho b{color:var(--danger)} .accrow.bad .inp{border-color:var(--danger)} .accadd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}

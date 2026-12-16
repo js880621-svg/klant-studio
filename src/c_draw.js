@@ -282,7 +282,7 @@ function dwgRun(){
   ['w','d','h'].forEach(k=>{if(o[k]!=null)next[k]=o[k];});
   const accepted=h('input',{type:'checkbox'}), replace=h('input',{type:'checkbox'}), apply=h('button',{type:'button',class:'btn primary',text:'검토한 도면·벽체 반영',disabled:true,onclick:()=>{closeDlg();dwgRunCommit(p,signature,replace.checked);}});
   const ready=()=>{apply.disabled=!accepted.checked||(hasManual&&!replace.checked);};accepted.addEventListener('change',ready);replace.addEventListener('change',ready);
-  const outside=p.parts.filter(x=>x.type==='post'?x.x+POST.w/2>next.w||x.h>next.h:x.x<0||x.x+x.w>next.w||num(x.y)+(x.type==='drawer'?num(x.h):0)>next.h);
+  const outside=p.parts.filter(x=>x.type==='post'?x.x+POST.w/2>next.w||x.h>next.h:x.x<0||x.x+x.w>next.w||num(x.y)+(boxType(x)?num(x.h):0)>next.h);
   const body=h('div',{class:'dside'},h('p',{text:'현재 '+[p.room.w,p.room.d,p.room.h].map(fmt).join(' × ')+' mm'}),h('b',{text:'변경 '+[next.w,next.d,next.h].map(fmt).join(' × ')+' mm'}),
     h('p',{text:'적용 우선순위: 벽체 JSON → 평면도(폭·깊이) → 정면 입면도(높이).'}),
     h('p',{text:'선택된 자료: '+o.src.map(k=>({wall:'벽체 JSON',plan:'평면도',elev:'정면 입면도'}[k])).join(', ')}),
@@ -310,7 +310,7 @@ function dwgProposal(kind){
   D.over = dm[0] < ra.lo || dm[0] > ra.hi ? K.a : (dm[1] < rb.lo || dm[1] > rb.hi ? K.b : '');
   if(D.over) return {valid: false, reason: D.over + ' 값이 지원하는 공간 범위를 벗어납니다.'};
   const room = Object.assign({}, p.room, {w: dm[0]}); room[K.kb] = dm[1];
-  const outside = p.parts.filter(x => x.type === 'post' ? x.x + POST.w / 2 > room.w || x.h > room.h : x.x < 0 || x.x + x.w > room.w || num(x.y) + (x.type === 'drawer' ? num(x.h) : 0) > room.h);
+  const outside = p.parts.filter(x => x.type === 'post' ? x.x + POST.w / 2 > room.w || x.h > room.h : x.x < 0 || x.x + x.w > room.w || num(x.y) + (boxType(x) ? num(x.h) : 0) > room.h);
   return {valid: true, room, dims: dm, outside, signature: dwgSignature(D)};
 }
 function dwgApply(kind){

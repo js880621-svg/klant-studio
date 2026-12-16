@@ -30,10 +30,10 @@ function svgPlan(p){
   root.append(label(r.w/2,-90,fmt(r.w)+' mm'),label(r.w/2,r.d+150,'깊이 '+fmt(r.d)+' mm · 천장 '+fmt(r.h)+' mm'));
   drawPlanWalls(root,p);
   const shown=new Set();p.parts.slice().sort((a,b)=>num(b.y)-num(a.y)).forEach(q=>{
-    const post=q.type==='post', d=post?POST.d:(q.type==='hanger'?26:num(q.d,30)), x=post?q.x-POST.w/2:q.x, z=POST.gap+(post?0:POST.d)+(q.type==='hanger'?num(q.z,280)-13:0), w=post?POST.w:q.w;
+    const post=q.type==='post', d=post?POST.d:(q.type==='hanger'?26:num(q.d,30)), x=post?q.x-POST.w/2:q.x, z=q.type==='cabinet'?0:POST.gap+(post?0:POST.d)+(q.type==='hanger'?num(q.z,280)-13:0), w=post?POST.w:q.w;
     const key=[q.type,x,z,w,d].join(':');if(shown.has(key)&&q.id!==S.sel)return;shown.add(key);
     const g=svg('g',{style:'cursor:pointer'}); g.append(svg('rect',{x,y:z,width:w,height:d,fill:finHex(q),'fill-opacity':q.type==='shelf'?.35:.7,stroke:q.id===S.sel?'#b66c09':'#333','stroke-width':q.id===S.sel?12:3}));
-    if(!post && (q.id===S.sel || q.type==='drawer')) g.append(label(x+w/2,z+d/2,TYPE[q.type]+' '+fmt(q.w)));
+    if(!post && (q.id===S.sel || boxType(q))) g.append(label(x+w/2,z+d/2,TYPE[q.type]+' '+fmt(q.w)));
     g.addEventListener('click',()=>select(q.id)); root.append(g);
   });
   return root;
@@ -85,7 +85,7 @@ function renderPlan(){renderInteractivePlan();}
 function svgElevation(p){
   const r=p.room,root=svg('svg',{viewBox:[-100,-150,r.w+200,r.h+350].join(' '),role:'img','aria-label':'제안 입면도, 단위 mm'});
   root.append(svg('rect',{x:0,y:0,width:r.w,height:r.h,fill:'#fff',stroke:'#666','stroke-width':5}));
-  p.parts.forEach(q=>{const post=q.type==='post',w=post?POST.w:q.w,hh=post?q.h:(q.type==='shelf'?THICK[q.mat]:q.type==='hanger'?25:q.h),x=post?q.x-POST.w/2:q.x,y=post?r.h-q.h:r.h-num(q.y)-(q.type==='drawer'?q.h:0);root.append(svg('rect',{x,y,width:w,height:hh,fill:q.mat==='wood'?(q.woodColor||'#b08d6a'):finHex(q),stroke:'#444','stroke-width':2}));if(q.led){const l=lightingLength(q);root.append(svg('line',{x1:q.x+(q.w-l)/2,y1:y+hh+8,x2:q.x+(q.w+l)/2,y2:y+hh+8,stroke:'#dba645','stroke-width':12}));}});
+  p.parts.forEach(q=>{const post=q.type==='post',w=post?POST.w:q.w,hh=post?q.h:(q.type==='shelf'?THICK[q.mat]:q.type==='hanger'?25:q.h),x=post?q.x-POST.w/2:q.x,y=post?r.h-q.h:r.h-num(q.y)-(boxType(q)?q.h:0);root.append(svg('rect',{x,y,width:w,height:hh,fill:q.mat==='wood'?(q.woodColor||'#b08d6a'):finHex(q),stroke:'#444','stroke-width':2}));if(q.led){const l=lightingLength(q);root.append(svg('line',{x1:q.x+(q.w-l)/2,y1:y+hh+8,x2:q.x+(q.w+l)/2,y2:y+hh+8,stroke:'#dba645','stroke-width':12}));}});
   root.append(svg('text',{x:r.w/2,y:-50,'font-size':Math.max(50,r.w/55),'text-anchor':'middle'},fmt(r.w)+' × '+fmt(r.h)+' mm'));
   return root;
 }
@@ -313,8 +313,8 @@ async function showProposal(proposal){
   (proposal.refs||[]).forEach(r=>{const im=h('img',{class:'bigimg',alt:r.label});body.append(h('h3',{text:r.label+(r.demo?' · 미리보기 시연(실제 AI 아님)':'')}),im);Store.getImage(r.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});});
   body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));const specLine=proposalSpecLine(p);if(specLine)body.append(h('p',{id:'P-SPEC-LINE',text:specLine}));
   const ft=h('table',null,h('thead',null,h('tr',null,['코드','품목','폭×높이×깊이 (mm)','마감'].map(x=>h('th',{text:x}))))),fb=h('tbody');
-  p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · '+proposalAmount(quote)}));
-  const table=h('table',null,h('thead',null,h('tr',null,['코드','품목','수량','금액'].map(x=>h('th',{text:x}))))),tb=h('tbody');quote.lines.forEach(l=>tb.append(h('tr',null,h('td',{text:l.item.code}),h('td',{text:l.item.name+(l.item.sample?' [샘플]':'')}),h('td',{text:qtyText(l)}),h('td',{text:l.amount==null?'단가 확인 필요':won(l.amount)}))));table.append(tb);body.append(table);
+  p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:x.type==='cabinet'?(MAT[x.mat]||'')+(HAND[x.hand]?' · 경첩 '+HAND[x.hand]:''):finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · '+proposalAmount(quote)}));
+  const table=h('table',null,h('thead',null,h('tr',null,['코드','품목','수량','금액'].map(x=>h('th',{text:x}))))),tb=h('tbody');quote.lines.forEach(l=>tb.append(h('tr',null,h('td',{text:l.item.code}),h('td',{text:l.item.name+(l.item.sample?' [샘플]':'')+(HAND[l.hand]?' · 경첩 '+HAND[l.hand]:'')}),h('td',{text:qtyText(l)}),h('td',{text:l.amount==null?'단가 확인 필요':won(l.amount)}))));table.append(tb);body.append(table);
   /* 합계 단계(Q-PRINT-TOTAL). 할인 줄 표시는 제안마다 고른다(기본 표시, showDiscount:false면 숨김). 제안 파일 저장은 지금 보이는 대로 */
   if(quoteTermsActive(quote.summary)){const show=proposal.showDiscount!==false;if(!show&&quote.summary.discount>0)body.append(h('p',{class:'note',id:'Q-ADJUSTED-NOTE',text:PROPOSAL_HIDDEN_DISCOUNT_NOTE}));body.append(quoteSummaryBlock(quote.summary,show,(quote.unresolved||[]).length));
     if(quote.summary.discount>0){const cb=h('input',{type:'checkbox'});cb.checked=show;cb.addEventListener('change',()=>{const live=(S.cur.proposals||[]).find(x=>x.id===proposal.id);if(!live)return;if(cb.checked)delete live.showDiscount;else live.showDiscount=false;changed();showProposal(live);});body.append(h('label',{class:'check no-export'},cb,h('span',{text:'고객 제안에 할인 줄 표시(끄면 공급가부터 보입니다)'})));}}

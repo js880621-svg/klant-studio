@@ -1,0 +1,250 @@
+{
+ "version": "2026-12-16.1",
+ "status": "가정(예시 캐비닛 단가, 실제 단가 아님). 기준: klant-studio PR #34 feat-example-models-2 head 27a0436 src/a_core.js 125-134행 단가. 규칙: klant-quote-totals-rules-2026-12-15.md",
+ "formulas": {
+  "line": "Math.round(qty*price) (기존 estimate와 동일; M은 lengthMm/1000)",
+  "subtotal": "확정 줄 금액 합",
+  "discount": "amount>0 ? amount : rate>0 ? roundHalfUp(subtotal*rateBp/10000) : 0; min(discount, subtotal)",
+  "supply": "subtotal-discount",
+  "vat": "floor(supply*vatBp/10000)",
+  "grand": "supply+vat",
+  "rateBp": "round(rate*100)"
+ },
+ "lineFieldNote": "hand: L/R은 캐비닛 경첩 방향(가격 무관, 줄만 방향별로 나뉨). lengthMm는 M 품목의 합산 길이",
+ "cases": [
+  {
+   "id": "K01",
+   "title": "캐비닛만(할인·부가세 없음): 5종, 1문 하부장 왼쪽 2개는 한 줄",
+   "input": {
+    "lines": [
+     {
+      "code": "KH-KB12",
+      "unit": "EA",
+      "price": 420000,
+      "qty": 1
+     },
+     {
+      "code": "KH-KD06",
+      "unit": "EA",
+      "price": 380000,
+      "qty": 1
+     },
+     {
+      "code": "KH-KO06",
+      "unit": "EA",
+      "price": 250000,
+      "qty": 2,
+      "hand": "L"
+     },
+     {
+      "code": "KH-KS12",
+      "unit": "EA",
+      "price": 520000,
+      "qty": 1
+     },
+     {
+      "code": "KH-KH06",
+      "unit": "EA",
+      "price": 300000,
+      "qty": 1
+     }
+    ],
+    "project": {}
+   },
+   "rationale": "420000+380000+2x250000+520000+300000=2120000. 캐비닛은 개당(EA), 폭·높이는 가격에 영향 없음",
+   "expected": {
+    "lineAmounts": [
+     420000,
+     380000,
+     500000,
+     520000,
+     300000
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 2120000,
+     "discount": 0,
+     "supply": 2120000,
+     "vat": 0,
+     "grand": 2120000,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "K02",
+   "title": "캐비닛+드레스룸 모듈 혼합(옷장 1000 + 포스트 2개 + 선반 3장 + 행거 + 서랍 + 엔드캡 4)",
+   "input": {
+    "lines": [
+     {
+      "code": "KH-WR10",
+      "unit": "EA",
+      "price": 750000,
+      "qty": 1
+     },
+     {
+      "code": "KH-PO01",
+      "unit": "M",
+      "price": 40000,
+      "lengthMm": 4600
+     },
+     {
+      "code": "KH-SW40",
+      "unit": "M",
+      "price": 45000,
+      "lengthMm": 2700
+     },
+     {
+      "code": "KH-HB01",
+      "unit": "M",
+      "price": 25000,
+      "lengthMm": 900
+     },
+     {
+      "code": "KH-DR03",
+      "unit": "EA",
+      "price": 180000,
+      "qty": 1
+     },
+     {
+      "code": "KH-AC02",
+      "unit": "EA",
+      "price": 2000,
+      "qty": 4
+     }
+    ],
+    "project": {}
+   },
+   "rationale": "포스트 2300mm x2 -> 4600mm(합산 mm) 4.6x40000=184000; 선반 900mm x3 -> 2.7x45000=121500; 행거 0.9x25000=22500; 서랍 180000; 엔드캡 4x2000=8000; 옷장 750000. 줄은 같은 품목끼리 합친 모양(estimate의 줄 합산과 같음)",
+   "expected": {
+    "lineAmounts": [
+     750000,
+     184000,
+     121500,
+     22500,
+     180000,
+     8000
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 1266000,
+     "discount": 0,
+     "supply": 1266000,
+     "vat": 0,
+     "grand": 1266000,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "K03",
+   "title": "할인율 7.5% + 부가세 10%: 하부장 2문 2, 싱크 1, 상부장 3, 키큰장 1(오른쪽), 목재 선반 833mm",
+   "input": {
+    "lines": [
+     {
+      "code": "KH-KB12",
+      "unit": "EA",
+      "price": 420000,
+      "qty": 2
+     },
+     {
+      "code": "KH-KS12",
+      "unit": "EA",
+      "price": 520000,
+      "qty": 1
+     },
+     {
+      "code": "KH-KW08",
+      "unit": "EA",
+      "price": 280000,
+      "qty": 3
+     },
+     {
+      "code": "KH-KT06",
+      "unit": "EA",
+      "price": 620000,
+      "qty": 1,
+      "hand": "R"
+     },
+     {
+      "code": "KH-SW40",
+      "unit": "M",
+      "price": 45000,
+      "lengthMm": 833
+     }
+    ],
+    "project": {
+     "terms": {
+      "discountRate": 7.5,
+      "vatRate": 10
+     }
+    }
+   },
+   "rationale": "줄 840000+520000+840000+620000+37485(0.833x45000=37485)=2857485. 할인 2857485x7.5%=214311.375->214311(반올림). 공급가 2643174. 부가세 264317.4->264317(절사). 합계 2907491",
+   "expected": {
+    "lineAmounts": [
+     840000,
+     520000,
+     840000,
+     620000,
+     37485
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 2857485,
+     "discount": 214311,
+     "supply": 2643174,
+     "vat": 264317,
+     "grand": 2907491,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  },
+  {
+   "id": "K04",
+   "title": "경첩 오른쪽 1문 하부장 2개 + 상부장 1: 경첩 방향은 가격 무관",
+   "input": {
+    "lines": [
+     {
+      "code": "KH-KO06",
+      "unit": "EA",
+      "price": 250000,
+      "qty": 2,
+      "hand": "R"
+     },
+     {
+      "code": "KH-KW08",
+      "unit": "EA",
+      "price": 280000,
+      "qty": 1
+     }
+    ],
+    "project": {}
+   },
+   "rationale": "오른쪽도 왼쪽과 같은 250000 -> 500000+280000=780000. 같은 입력의 방향만 L로 바꿔도 합계 780000(estimate는 방향별 줄만 나눈다, tests/cabinet.test.js 94행)",
+   "expected": {
+    "lineAmounts": [
+     500000,
+     280000
+    ],
+    "unresolvedCount": 0,
+    "isComplete": true,
+    "summary": {
+     "subtotal": 780000,
+     "discount": 0,
+     "supply": 780000,
+     "vat": 0,
+     "grand": 780000,
+     "provisional": false,
+     "errors": []
+    }
+   }
+  }
+ ]
+}
