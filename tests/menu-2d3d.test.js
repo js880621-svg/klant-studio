@@ -56,4 +56,5 @@ test('buttons and notes use the new menu name', () => {
   assert.match(plug, /\['#render', '2D·3D'\]/);
   assert.doesNotMatch(draw, /3D Render/);
   assert.doesNotMatch(ui + site, /3D Render로 보기|Projects와 3D Render/);
+  assert.doesNotMatch(plug, /3D Render/, 'the plug-in list uses the new menu name');
 });

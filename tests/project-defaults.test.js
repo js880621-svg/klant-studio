@@ -131,6 +131,8 @@ test('공통값 변경: 따르던 마감 품목만 바뀌고 예외·비대상�
   assert.equal(fin(p, 'hg'), 'ral', '예외 유지');
   same(OTHERS.map(id => fin(p, id)), ['titanium', 'titanium', 'titanium']);
   assert.match(h.toasts.at(-1)[0], /로즈골드.*4개 부품.*예외 1개 유지/);
+  const delta = h.estimate(p).total - h.estimate(JSON.parse(start)).total; assert.ok(delta > 0);
+  assert.equal(h.toasts.at(-1)[0], '공통 마감을 바꿨습니다: 로즈골드 · 4개 부품 · 예외 1개 유지 · 확정 소계 +' + delta.toLocaleString('ko-KR') + '원', '견적 변동 = 견적 패널 소계 차이(명세 2-3)');
   assert.equal(h.HISTORY.undo.length, 1, '기록 한 칸');
   h.toasts.at(-1)[2]();   /* 토스트 되돌리기 */
   assert.equal(JSON.stringify(h.S.cur), start, '한 번에 모두 돌아감(defaults 포함)');
@@ -153,10 +155,13 @@ test('전체에 적용: 대화상자에 건수·견적 변동, 확인하면 예�
   const p = h.tidy(room()); p.defaults = {finish: 'titanium', ral: '#2f3a44', ralCode: ''};
   p.parts.find(x => x.id === 'dm').finish = 'rosegold'; p.parts.find(x => x.id === 'sw').finish = 'rosegold';
   h.S.cur = p; h.historyBegin(); const start = JSON.stringify(p), total = h.estimate(p).total;
-  h.askApplyAll(); const d = h.dialogs.at(-1); assert.equal(d.title, '전체에 적용');
+  h.askApplyAll(); const d = h.dialogs.at(-1); assert.equal(d.title, '예외 1개 부품의 마감을 바꿉니다');
   const txt = JSON.stringify(d.body, (k, v) => k === 'listeners' ? undefined : v);
-  assert.match(txt, /예외 1개 부품/); assert.match(txt, /−10,000원/, '금속 서랍 로즈골드 60,000 → 티타늄 50,000');
+  assert.match(txt, /공통 마감: 티타늄그레이\. 목재·유리 선반과 목재 서랍은 바꾸지 않습니다\./);
+  assert.match(txt, new RegExp('확정 소계 ' + total.toLocaleString('ko-KR') + '원 → ' + (total - 10000).toLocaleString('ko-KR') + '원 \\('));
+  assert.match(txt, /−10,000원/, '금속 서랍 로즈골드 60,000 → 티타늄 50,000');
   d.foot[1].listeners.click();
+  assert.match(h.toasts.at(-1)[0], /^예외 부품의 마감을 바꿨습니다: 티타늄그레이 · 1개 부품 · 확정 소계 −10,000원$/);
   assert.equal(fin(p, 'dm'), 'titanium'); assert.equal(fin(p, 'sw'), 'rosegold', '목재 선반 받침 마감은 그대로');
   assert.equal(h.estimate(p).total, total - 10000);
   assert.equal(h.HISTORY.undo.length, 1);
@@ -225,4 +230,20 @@ test('칸 추가: 새 포스트는 마지막 포스트가 아니라 공통값으
   np.room.w = 6000; assert.equal(h.addBay(np, 600), true, h.addBay.lastError);
   const added = np.parts.filter(x => x.type === 'post').sort((a, b) => a.x - b.x).at(-1);
   assert.notEqual(added.id, posts.at(-1).id); assert.equal(added.finish, 'titanium');
+});
+
+/* 후속 묶음 1(웹디자인 명세 2-3·2-4·2-6) */
+test('공통값 토스트: 결과 기준 건수, 예외가 새 공통값과 같아지면 "예외 없음", 미확정 증가 안내', () => {
+  const h = harness(); catalog(h);
+  const p = h.tidy(room()); p.defaults = {finish: 'titanium', ral: '#2f3a44', ralCode: ''}; p.parts.find(x => x.id === 'hg').finish = 'rosegold';
+  h.S.cur = p; h.historyBegin();
+  h.changeDefaults({finish: 'rosegold'});
+  assert.match(h.toasts.at(-1)[0], /^공통 마감을 바꿨습니다: 로즈골드 · 5개 부품 · 예외 없음 · 확정 소계 \+/);
+  const before = h.estimate(p).unresolved.length;
+  h.changeDefaults({finish: 'ral', ralCode: '7016'});
+  const grew = h.estimate(p).unresolved.length - before; assert.ok(grew > 0);
+  assert.match(h.toasts.at(-1)[0], new RegExp('· 미확정 ' + grew + '건 늘었습니다$'));
+});
+test('문구에 "(으)로"·"(이)가"·"(은)는" 같은 조사 선택 표기를 쓰지 않음', () => {
+  for(const f of fs.readdirSync(path.join(root, 'src'))) assert.doesNotMatch(fs.readFileSync(path.join(root, 'src', f), 'utf8'), /\((으|이|은)\)(로|가|는)/, f);
 });

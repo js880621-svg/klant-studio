@@ -90,9 +90,11 @@ function svgElevation(p){
   return root;
 }
 function redrawFlat(){ if(S.stage==='plan') renderPlan(); else if(S.stage==='elev') renderElev(); }
+function modelStatusText(part){const st=typeof V!=='undefined'&&V.modelStatus?V.modelStatus(part):null;return st?'3D 모델: '+(st.message||st.status):'';}
 function renderInspector(){
   const body=$('#inspectorBody'); if(!body || !S.cur) return;
-  if(body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { renderValidationBadge(); return; }
+  /* 입력 중에는 패널을 다시 그리지 않는다. 치수에 따라 바뀌는 3D 모델 줄만 고친다 */
+  if(body.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { const note=$('#inspModelNote'),sel=partById(S.sel),line=sel?modelStatusText(sel):'';if(note&&line)note.textContent=line; renderValidationBadge(); return; }
   body.textContent=''; const part=partById(S.sel);
   if(!part){ body.append(h('h3',{text:'부품을 선택하세요'}),h('p',{class:'note',text:'평면·입면·3D에서 부품을 누르면 치수, 마감과 제작 조건을 확인할 수 있습니다.'})); renderValidationBadge(); return; }
   const tabs=h('div',{class:'tabs',role:'group','aria-label':'선택 부품 속성'}), detail=h('div');
@@ -101,8 +103,9 @@ function renderInspector(){
   /* P-OVERLAP-NOTE: 선택 부품이 겹친 상대(어느 쪽에서 검사됐든)와 겹친 크기, 상대 부품으로 가기 */
   overlapMarks(validateDesign(S.cur)).filter(m=>m.aId===part.id||m.bId===part.id).forEach(m=>{const other=partById(m.aId===part.id?m.bId:m.aId);if(!other)return;const name=(other.code||TYPE[other.type]||'부품');
     body.append(h('p',{class:'note overlap-note',role:'status'},h('b',{text:'겹침 '}),name+' · 가로 '+fmt(m.overlap.w)+' × 높이 '+fmt(m.overlap.h)+'mm ',h('button',{type:'button',class:'btn sm quiet',text:'상대 부품 보기',onclick:()=>select(other.id)})));});
+  if(typeof overlapBlocked==='function'&&overlapBlocked(S.cur,part))body.append(overlapFixNote(part));
   body.append(tabs,detail);
-  const modelStatus=V.modelStatus?V.modelStatus(part):null;if(modelStatus)body.append(h('p',{class:'note',text:'3D 모델: '+(modelStatus.message||modelStatus.status)}));
+  const modelLine=modelStatusText(part);if(modelLine)body.append(h('p',{class:'note',id:'inspModelNote',text:modelLine}));
   if(tab==='rules'){
     const v=validateDesign(S.cur), list=v.errors.concat(v.warnings).filter(x=>x.partId===part.id||((x.code==='collision'||x.code==='post-collision')&&x.relatedPartId===part.id));
     detail.append(h('p',{class:'note',text:'기하 검토와 등록된 제작 조건을 함께 확인합니다. 미등록 규격은 제작 가능 여부를 보증하지 않습니다.'}));
@@ -211,7 +214,9 @@ function catalogueSpecs(it){
   /* 예시(sample) 제품은 이 창의 '제품 저장'으로 실제 제품이 되고 지금 단가가 실제 견적에 쓰인다. 저장 전에 그 사실을 알린다 */
   const wasSample=!!it.sample, priced=registeredNumber(it.price), accEd=accessoryEditor(d);
   const sampleNote=wasSample?h('p',{class:'note',id:'specSampleNote'},h('b',{text:"이 제품은 '예시'입니다."}),priced?" '제품 저장'을 누르면 실제 제품이 되고, 지금 단가 "+fmt(it.price)+'원('+(it.unit==='M'?'m당':'개당')+')도 실제 단가로 쓰입니다. 단가가 맞는지 단가표에서 먼저 확인하세요.':" '제품 저장'을 누르면 실제 제품이 됩니다. 단가는 단가표에서 넣으세요."):null;
-  const body=[sampleNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
+  /* 예시 3D 모델(저장소 models/examples/)이 붙은 제품은 저장하면 그 연결도 실제 카탈로그에 남는다 */
+  const modelNote=it.model&&it.model.example?h('p',{class:'note',id:'specModelNote',text:'예시 3D 모델이 연결되어 있습니다. 제품을 저장하면 이 예시 모델 연결도 카탈로그에 함께 저장됩니다.'}):null;
+  const body=[sampleNote,modelNote,h('p',{class:'note',text:'제조사 확인 자료에 있는 값만 등록하세요. 빈 값은 제작 확인 필요로 남습니다.'}),h('div',{class:'grid2 specpair'},field('brand','브랜드'),field('modelName','모델')),
     /* 5단계: 분류·공급 구분·제조사(모두 선택, 보여 주기·찾기 전용). 빈 값은 ''로 저장한다 */
     h('div',{class:'grid2 specpair'},h('label',{class:'fld'},h('span',{text:'분류 (선택)'}),h('span',{class:'inp'},h('input',{id:'specCategory',maxlength:40,list:'specCategoryList',value:d.category||'',onchange:e=>{d.category=e.target.value.trim();}}),h('datalist',{id:'specCategoryList'},[...new Set(S.catalog.map(x=>String(x.category||'').trim()).filter(Boolean))].map(c=>h('option',{value:c}))))),
     h('label',{class:'fld'},h('span',{text:'공급 구분 (선택)'}),h('select',{id:'specSupply',value:SUPPLY[d.supplyType]!=null?(d.supplyType||''):'',onchange:e=>{d.supplyType=e.target.value;}},Object.keys(SUPPLY).map(k=>h('option',{value:k,text:SUPPLY[k]}))))),
@@ -260,6 +265,12 @@ async function showAdminProjects(){
   try{const rows=await Store.listAdminProjects();body.textContent='';body.append(h('p',{class:'note',text:'읽기 전용 취합 목록입니다. 타인의 설계 변경은 원 소유자에게 요청하세요.'}));rows.forEach(p=>body.append(h('div',{class:'group'},h('b',{text:p.name||p.id}),h('p',{text:'담당 '+(p.manager||'미정')+' · '+p.ownerUid+' · v'+num(p.revision)}),h('p',{text:'부품 '+(p.parts||[]).length+'개 · '+(p.deletedAt?'휴지통':day(p.updatedAt))}))));if(!rows.length)body.append(h('p',{text:'취합할 프로젝트가 없습니다.'}));}
   catch(e){body.textContent=e.code==='permission-denied'?'서버의 관리자 취합 규칙이 아직 적용되지 않았거나 권한이 없습니다. Firebase에 저장소 규칙을 배포한 뒤 다시 확인하세요.':saveError(e);}
 }
+/* 견적에 미확정 품목이 하나라도 있으면 고객 제안을 내지 않고, 어떤 품목인지 보여 준다(고객에게 금액이 빠진 제안이 나가지 않게) */
+function showUnresolved(list){
+  const body=h('div',null,h('p',{text:'단가나 품목이 정해지지 않은 항목이 있어 고객 제안을 발행하지 않았습니다. 아래 항목을 확정한 뒤 다시 발행하세요.'}));
+  list.forEach(x=>body.append(h('p',{class:'note',text:(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
+  openDlg('견적 미확정 '+list.length+'건',body);
+}
 /* proposalRefs:start — 고객 제안의 "참고" 이미지(사장 결정 2026-12-12): 프로젝트에 첨부한 Render 이미지 중 AI 결과만(ai:true),
    "가구·소품 추가"(aiTask 'add' 또는 noProposal) 결과와 작업 종류를 모르는 것(불러온 외부 이미지·예전 첨부, aiTask 없음)은 뺀다(개발3팀 N3).
    불러온 이미지는 사람이 "제안서 참고로 넣기"를 체크했을 때만 aiTask 'external'. 이미지 참조만 담고 견적(quote)에는 손대지 않는다. 최근 4장까지 */
@@ -272,10 +283,11 @@ async function issueProposal(){
   if(!S.cur || S.cur.example)return toast('프로젝트 이름과 담당자를 입력하고 먼저 저장하세요.');
   if((S.cur.proposals||[]).length>=5){showProposalList();return toast('제안본은 프로젝트당 5개까지 보관합니다. 기존 제안을 파일로 저장한 뒤 목록을 정리하세요.');}
   const v=validateDesign(S.cur);if(v.errors.length)return toast('설계 점검 '+v.errors.length+'건을 먼저 수정하세요.');
+  const open=estimate(S.cur).unresolved;if(open.length)return showUnresolved(open);
   const p=S.cur;if(S.dirty){const saved=await saveCurrent();if(!saved||S.cur!==p||S.dirty)return toast('제안 기준 설계를 먼저 저장해 주세요.');}
   const pending=p.parts.map(q=>V.modelStatus?V.modelStatus(q):null).filter(s=>s&&['loading','error','mismatch','fixed'].includes(s.status));
   if(pending.length)return toast('3D 모델을 아직 출력할 수 없습니다. 선택 속성의 모델 상태를 확인하세요.');
-  const proposal=issueData(p);
+  const proposal=issueData(p);if(!proposal.quote.isComplete)return showUnresolved(proposal.quote.unresolved);   /* 저장을 기다리는 사이 카탈로그가 바뀔 수 있어 발행할 스냅샷으로 다시 판정 */
   if(V.ok){try{const image=V.snap(1280,800,{mode:'render',q:.85});proposal.imageRef=await Store.putImage(image);}catch(e){toast('3D 이미지는 만들지 못했습니다. 도면과 견적 제안은 계속할 수 있습니다.');}}
   /* 참고 이미지는 제안 전용 사본으로 보관한다(첨부를 나중에 "빼기"해도 발행한 제안의 이미지가 남도록). 사본을 못 만들면 그 장은 뺀다 */
   for(const r of proposal.refs){try{const u=await Store.getImage(r.imageRef);r.imageRef=safeImg(u)?await Store.putImage(u):null;}catch(e){r.imageRef=null;}}
@@ -288,6 +300,10 @@ function showProposalList(){
   list.forEach(q=>body.append(h('div',{class:'group'},h('b',{text:day(q.at)+' · 기준 v'+q.revision}),h('p',{text:q.id+' · '+proposalAmount(q.quote)}),h('div',{class:'grid2'},h('button',{class:'btn',text:'제안 열기',onclick:()=>showProposal(q)}),delBtn(()=>{if(S.cur!==p)return;askDelete('제안본 삭제','제안본과 기록한 의견을 프로젝트에서 제거합니다. 필요한 제안은 먼저 제안 파일 저장으로 보관하세요.',async()=>{p.proposals=p.proposals.filter(x=>x.id!==q.id);changed();closeDlg();showProposalList();});},'제안 삭제')))));
   if(!list.length)body.append(h('p',{text:'저장된 제안이 없습니다.'}));openDlg('고객 제안 목록',body,[h('button',{class:'btn primary',text:'새 제안 저장',onclick:issueProposal})]);
 }
+/* 고객 제안에서 할인 줄을 끈 경우 품목 표 아래 한 줄(웹디자인 명세 1-4, 마스터 확정 문구). 표현을 바꿀 때는 이 상수만 고친다 */
+const PROPOSAL_HIDDEN_DISCOUNT_NOTE='품목 금액의 합은 조정 전 금액입니다. 공급가는 조정 후 금액입니다.';
+/* 고객 제안의 공통 사양 한 줄(명세 2-1: 고객 쪽은 한 줄만, 표 전체는 직원용 인쇄). 발행 당시 설계 스냅샷으로 센다 */
+function proposalSpecLine(design){const c=finishCounts(design);return c.target?'마감: '+finName(projectFinish(design))+', '+(c.exceptions?'예외 '+c.exceptions+'개':'예외 없음'):'';}
 /* 발행 당시 견적 스냅샷의 금액. summary가 없는 옛 제안은 다시 계산하지 않고 확정 소계만 보인다(AGENTS.md) */
 function proposalAmount(quote){const s=quote&&quote.summary;return quoteTermsActive(s)?(s.provisional?'확정 합계(잠정) ':'합계 ')+won(s.grand):'확정 소계 '+won(quote.total);}
 async function showProposal(proposal){
@@ -295,12 +311,12 @@ async function showProposal(proposal){
   body.append(h('p',{text:'발행 기준 v'+proposal.revision+' · '+day(proposal.at)+' · 제안 '+proposal.id}),h('h2',{text:p.name}),h('p',{text:'담당 '+p.manager+' · '+(p.line||'')}));
   if(proposal.imageRef){const im=h('img',{class:'bigimg',alt:'발행 시점 3D 검토 이미지'});body.append(im);Store.getImage(proposal.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});}
   (proposal.refs||[]).forEach(r=>{const im=h('img',{class:'bigimg',alt:r.label});body.append(h('h3',{text:r.label+(r.demo?' · 미리보기 시연(실제 AI 아님)':'')}),im);Store.getImage(r.imageRef).then(u=>{if(safeImg(u))im.src=u;else im.alt='저장된 이미지를 불러오지 못했습니다.';}).catch(()=>{im.alt='저장된 이미지를 불러오지 못했습니다.';});});
-  body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));
+  body.append(h('h3',{text:'평면 · 발행 시점의 배치'}),svgPlan(p),h('h3',{text:'입면 · 발행 시점의 치수'}),svgElevation(p),h('h3',{text:'마감표'}));const specLine=proposalSpecLine(p);if(specLine)body.append(h('p',{id:'P-SPEC-LINE',text:specLine}));
   const ft=h('table',null,h('thead',null,h('tr',null,['코드','품목','폭×높이×깊이 (mm)','마감'].map(x=>h('th',{text:x}))))),fb=h('tbody');
   p.parts.forEach(x=>fb.append(h('tr',null,h('td',{text:x.code||'미지정'}),h('td',{text:TYPE[x.type]}),h('td',{text:[x.w||POST.w,x.h||(x.type==='shelf'?THICK[x.mat]:26),x.d||POST.d].map(fmt).join(' × ')}),h('td',{text:finName(x)+(x.mat?' · '+(MAT[x.mat]||x.mat):'')}))));ft.append(fb);body.append(ft,h('h3',{text:'견적 · '+proposalAmount(quote)}));
   const table=h('table',null,h('thead',null,h('tr',null,['코드','품목','수량','금액'].map(x=>h('th',{text:x}))))),tb=h('tbody');quote.lines.forEach(l=>tb.append(h('tr',null,h('td',{text:l.item.code}),h('td',{text:l.item.name+(l.item.sample?' [샘플]':'')}),h('td',{text:qtyText(l)}),h('td',{text:l.amount==null?'단가 확인 필요':won(l.amount)}))));table.append(tb);body.append(table);
   /* 합계 단계(Q-PRINT-TOTAL). 할인 줄 표시는 제안마다 고른다(기본 표시, showDiscount:false면 숨김). 제안 파일 저장은 지금 보이는 대로 */
-  if(quoteTermsActive(quote.summary)){const show=proposal.showDiscount!==false;body.append(quoteSummaryBlock(quote.summary,show,(quote.unresolved||[]).length));
+  if(quoteTermsActive(quote.summary)){const show=proposal.showDiscount!==false;if(!show&&quote.summary.discount>0)body.append(h('p',{class:'note',id:'Q-ADJUSTED-NOTE',text:PROPOSAL_HIDDEN_DISCOUNT_NOTE}));body.append(quoteSummaryBlock(quote.summary,show,(quote.unresolved||[]).length));
     if(quote.summary.discount>0){const cb=h('input',{type:'checkbox'});cb.checked=show;cb.addEventListener('change',()=>{const live=(S.cur.proposals||[]).find(x=>x.id===proposal.id);if(!live)return;if(cb.checked)delete live.showDiscount;else live.showDiscount=false;changed();showProposal(live);});body.append(h('label',{class:'check no-export'},cb,h('span',{text:'고객 제안에 할인 줄 표시(끄면 공급가부터 보입니다)'})));}}
   (quote.unresolved||[]).forEach(x=>body.append(h('p',{class:'note',text:'미확정: '+(x.code||KEYS[x.key]||'품목')+' · '+x.reason})));
   body.append(h('p',{class:'note',text:'발행 당시 품목·단가를 보관한 제안입니다. 카탈로그 변경은 이 견적을 다시 계산하지 않습니다. 3D 이미지는 형상·마감 검토용이며 제조·전기 확정 자료와 별도로 확인하세요.'}));

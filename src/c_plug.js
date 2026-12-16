@@ -15,9 +15,9 @@ const PLUG_BASE = [
     {where: '사이트 전체', note: 'js880621-svg.github.io/klant-studio 주소로 열림', go: ''},
     {where: '올리기', note: 'src 폴더를 고쳐 올리면 자동 시험을 거친 뒤 index.html을 다시 만들어 게시함', go: ''}]},
   {id: 'three', kind: 'site', name: 'three.js 0.147', what: '브라우저에서 3D를 그리는 라이브러리', uses: [
-    {where: '3D Render', note: '3D 작업 화면과 렌더링(조명, 재질, 그림자, PNG 저장)', go: '#render'},
-    {where: '3D Render · 벽체', note: '벽체 파일의 벽 세우기, 카메라 쪽 벽 숨기기', go: '#render'},
-    {where: '3D Render · 부품 모델', note: '등록한 부품 3D 모델(GLB 파일) 읽기. 읽는 도구(GLTFLoader)는 사이트에 함께 올려 둠', go: '#render'},
+    {where: '2D·3D', note: '3D 작업 화면과 렌더링(조명, 재질, 그림자, PNG 저장)', go: '#render'},
+    {where: '2D·3D · 벽체', note: '벽체 파일의 벽 세우기, 카메라 쪽 벽 숨기기', go: '#render'},
+    {where: '2D·3D · 부품 모델', note: '등록한 부품 3D 모델(GLB 파일) 읽기. 읽는 도구(GLTFLoader)는 사이트에 함께 올려 둠', go: '#render'},
     {where: 'Design', note: '왼쪽 부품 미리보기와 프로젝트 썸네일', go: '#design'}]},
   {id: 'pdfjs', kind: 'site', name: 'pdf.js 4.10', what: 'PDF를 읽는 라이브러리', uses: [
     {where: 'Design · 도면 칸', note: '평면도·입면도 PDF를 그림으로 바꾸고 치수 글자 읽기', go: '#design'},
@@ -34,12 +34,12 @@ const PLUG_BASE = [
     {where: 'Design', note: '카탈로그·무대·속성 배치, 부품 연결과 제작 조건 확인, 실행 취소, 저장 이력과 휴지통', go: '#design'},
     {where: 'Design · 견적', note: '견적 소계 표시, 견적 인쇄·PDF 저장, 고객 제안', go: '#design'},
     {where: 'Design · 도면 칸', note: '도면과 벽체를 검토한 뒤 반영하는 창', go: '#design'},
-    {where: '3D Render', note: '부품 3D 모델(GLB) 읽기', go: '#render'},
+    {where: '2D·3D', note: '부품 3D 모델(GLB) 읽기', go: '#render'},
     {where: '올리기', note: '자동 시험(node --test)과 GitHub Actions 검증', go: ''}]},
   {id: 'superpowers', kind: 'build', name: 'Superpowers (Claude 플러그인)', what: '설계 문서, 구현 계획, 시험 먼저 순서로 일하게 하는 플러그인', uses: [
     {where: 'Design · 도면 칸', note: '실행 버튼, 벽체 탭, 입면도 여러 장', go: '#design'},
     {where: 'Design · 무대', note: '평면·입면 버튼', go: '#design'},
-    {where: '3D Render', note: '벽체 세우기', go: '#render'},
+    {where: '2D·3D', note: '벽체 세우기', go: '#render'},
     {where: 'Plug-in', note: '이 화면', go: '#plugin'}]},
   {id: 'webdesign', kind: 'build', name: 'website-design (Claude 플러그인)', what: '디자인 방향을 정해 DESIGN.md로 적는 플러그인', uses: [
     {where: '사이트 전체', note: '블랙&화이트, 한 가지 서체, 굵은 숫자라는 디자인 기준', go: ''}]},
